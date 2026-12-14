@@ -1,0 +1,47 @@
+menu "devui example: call through the API"
+    config API_CHAMADA_HOST
+        string "API host"
+        default "api.thingface.com"
+        help
+            The cloud's API (api.<brand>). The example speaks HTTPS only, checked against the IDF's certificate bundle.
+    config API_CHAMADA_DEVICE_ID
+        string "device_id of the device called (26 characters of base32)"
+        default ""
+        help
+            The id on the device's page in the portal. The key below is valid for this device only.
+    config API_CHAMADA_KEY
+        string "Access key of the device (bwd_...): a secret, in sdkconfig.local only"
+        default ""
+        help
+            The key the device's owner created on its page in the portal ("Acesso por API"), shown once. A secret:
+            put it in sdkconfig.local (git ignores it), never in the code nor in sdkconfig.defaults. The example never
+            prints it. Anyone with a copy of the firmware's flash can read it: revoke it on the device's page when a
+            board is lost or given away.
+    config API_CHAMADA_ACAO
+        string "Value of the payload's \"acao\" field"
+        default "pulso"
+        help
+            The payload is {"acao":"<this>","nonce":"<16 hex>"}: the gate example takes "pulso". Letters,
+            digits, '_' and '-' only.
+    choice API_CHAMADA_WAIT
+        prompt "What the call waits for (?wait=)"
+        default API_CHAMADA_WAIT_REPLY
+        config API_CHAMADA_WAIT_REPLY
+            bool "reply: the device's answer (200 with its body)"
+        config API_CHAMADA_WAIT_DELIVERED
+            bool "delivered: the device's callback got it (202)"
+        config API_CHAMADA_WAIT_ACCEPTED
+            bool "accepted: the cloud's queue took it (202)"
+    endchoice
+    config API_CHAMADA_TIMEOUT_MS
+        int "How long the cloud waits for the device (?timeout_ms=)"
+        range 1000 10000
+        default 10000
+    config API_CHAMADA_BUTTON_GPIO
+        int "Button that makes a new call (-1: only the call at boot)"
+        range -1 48
+        default 0
+        help
+            Pressed (to ground, with the internal pull-up), it makes one more call. GPIO 0 is the BOOT button of the
+            DevKits.
+endmenu

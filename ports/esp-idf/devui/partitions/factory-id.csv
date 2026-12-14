@@ -1,0 +1,15 @@
+# Name,   Type, SubType, Offset,   Size, Flags
+# The SDK's table (../partitions.csv) with the factory identity (F3 T5.1, CONFIG_DEVUI_FACTORY_ID): the same partitions
+# at the same offsets, so a board on the SDK's table keeps its nvs, its devui and its apps, plus two in the free room
+# between devui and the coredump. devui_id holds the factory key, in an NVS encrypted by keys derived from the HMAC key
+# in eFuse (C3, S3, C6) or kept in devui_keys under flash encryption (ESP32, which encrypts that partition);
+# devui_factory_reset() never touches either. The P4 keeps its key in the eFuse and needs neither (they cost 16 KB of
+# room that nothing else used). tests/test_partitions.py keeps the shared rows equal to the SDK's table.
+nvs,        data, nvs,      0x9000,   0x5000
+otadata,    data, ota,      0xe000,   0x2000
+ota_0,      app,  ota_0,    0x10000,  0x1e0000
+ota_1,      app,  ota_1,    0x1f0000, 0x1e0000
+devui,      data, nvs,      0x3d0000, 0x4000
+devui_id,   data, nvs,      0x3d4000, 0x3000
+devui_keys, data, nvs_keys, 0x3d7000, 0x1000, encrypted
+coredump,   data, coredump, 0x3f0000, 0x10000

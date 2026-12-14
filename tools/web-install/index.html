@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Everything from the page's own origin: ESP Web Tools 10.4.0 is in ewt/, taken by montar.py from the npm tarball
+     whose sha512 it checks (its chunks and the flasher stubs load by relative import(), which no SRI would cover). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Instalar a placa</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #ffffff; --fg: #1b1f24; --muted: #5b6470; --line: #dde1e6;
+  --accent: #0b6bcb; --accent-fg: #ffffff; --ok: #146c2e; --ok-bg: #e6f4ea; --stop: #a8071a; --stop-bg: #fdecee;
+  --code-bg: #eef1f4;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --card: #1a1f25; --fg: #e8ebef; --muted: #a0a9b4; --line: #2c333b;
+    --accent: #5aa9f0; --accent-fg: #0b1622; --ok: #7bd88f; --ok-bg: #12301c; --stop: #ff8a95; --stop-bg: #3a1419;
+    --code-bg: #232a32;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --card: #1a1f25; --fg: #e8ebef; --muted: #a0a9b4; --line: #2c333b;
+  --accent: #5aa9f0; --accent-fg: #0b1622; --ok: #7bd88f; --ok-bg: #12301c; --stop: #ff8a95; --stop-bg: #3a1419;
+  --code-bg: #232a32;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+h1 { font-size: 1.6rem; margin: 0 0 4px; }
+h2 { font-size: 1.15rem; margin: 0 0 8px; }
+p { margin: 0 0 12px; }
+.sub { color: var(--muted); margin-bottom: 24px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+.step { display: inline-block; min-width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--accent); color: var(--accent-fg); text-align: center; font-weight: 700; font-size: .9rem; line-height: 1.6em; margin-right: 6px; }
+button, .btn { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 18px; background: var(--accent); color: var(--accent-fg); cursor: pointer; text-decoration: none; display: inline-block; }
+button:disabled { opacity: .55; cursor: default; }
+button:focus-visible, .btn:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.note { color: var(--muted); font-size: .92rem; }
+.banner { border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; background: var(--stop-bg); color: var(--stop); }
+ol { margin: 0 0 12px; padding-left: 1.3em; }
+label { display: block; font-weight: 600; margin: 10px 0 4px; }
+input { width: 100%; font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); }
+.result-ok { background: var(--ok-bg); border-color: transparent; }
+.result-stop { background: var(--stop-bg); border-color: transparent; }
+.result-stop h2 { color: var(--stop); }
+.result-ok h2 { color: var(--ok); }
+.code { font: 700 2rem/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .08em; margin: 8px 0 12px; }
+.url { font: .85rem ui-monospace, Consolas, monospace; overflow-wrap: anywhere; color: var(--muted); }
+pre { background: var(--code-bg); border-radius: 8px; padding: 10px; overflow-x: auto; font-size: .8rem; max-height: 280px; }
+details summary { cursor: pointer; color: var(--muted); }
+esp-web-install-button { display: inline-block; }
+</style>
+<script type="module" src="ewt/install-button.js"></script>
+<script type="module" src="pagina.js"></script>
+</head>
+<body>
+<main>
+  <h1>Instalar a placa</h1>
+  <p class="sub">Grave o exemplo do LED numa placa ESP32, coloque-a no seu Wi-Fi e abra o pareamento no portal. Precisa
+    do Chrome ou do Edge num computador, com a placa no USB.</p>
+
+  <div class="banner" id="sem-serial" hidden>Este navegador não fala com a porta serial. Use o Chrome ou o Edge num
+    computador (no celular não funciona).</div>
+  <div class="banner" id="aviso-controle" hidden><strong>Firmware de controle.</strong> Este firmware procura um
+    gateway que não existe, então a placa nunca recebe a base de pareamento: a página tem de parar antes do pareamento
+    e dizer por quê.</div>
+
+  <section>
+    <h2><span class="step">1</span>Gravar e configurar o Wi-Fi</h2>
+    <ol>
+      <li>Ligue a placa no USB e clique em <strong>Conectar e gravar</strong>; escolha a porta da placa.</li>
+      <li>Na janela do instalador, clique em <strong>Install</strong> e aceite <strong>Erase device</strong> (apagar a
+        placa): ela ganha uma identidade nova.</li>
+      <li>Quando a gravação terminar, o instalador pede o Wi-Fi (rede de 2,4 GHz). Depois, <strong>feche a janela do
+        instalador</strong> (o X): o passo 2 abaixo pergunta à placa e abre o pareamento. Não use o <strong>Visit
+        Device</strong> do instalador: a placa reinicia quando a janela solta a porta, e cada início gera um código
+        novo, então o link dele perde a validade.</li>
+    </ol>
+    <esp-web-install-button id="instalar" manifest="manifest.json">
+      <button slot="activate">Conectar e gravar</button>
+      <span slot="unsupported">Este navegador não grava placas: use o Chrome ou o Edge num computador.</span>
+      <span slot="not-allowed">A página precisa estar em https (ou em http://localhost) para gravar.</span>
+    </esp-web-install-button>
+  </section>
+
+  <section>
+    <h2><span class="step">2</span>Conferir a placa e abrir o pareamento</h2>
+    <p>Quando o instalador fecha, a página pergunta à própria placa pelo link de pareamento. Para uma placa já gravada,
+      clique aqui:</p>
+    <button id="conferir" type="button">Conferir a placa</button>
+  </section>
+
+  <section id="resultado" hidden aria-live="polite">
+    <div id="r-conferindo" hidden>
+      <h2>Conferindo…</h2>
+      <p id="conferindo-texto"></p>
+    </div>
+
+    <div id="r-wifi" hidden>
+      <h2>A placa ainda não está no Wi-Fi</h2>
+      <p>Informe a rede (2,4 GHz) e a senha. Elas vão pela porta USB direto para a placa; a página não guarda nada.</p>
+      <p class="banner" id="wifi-erro" hidden></p>
+      <form id="form-wifi">
+        <label for="ssid">Rede</label>
+        <input id="ssid" name="ssid" autocomplete="off" required maxlength="32">
+        <label for="senha">Senha</label>
+        <input id="senha" name="senha" type="password" autocomplete="off" maxlength="63">
+        <p style="margin-top:14px"><button id="conectar" type="submit">Conectar</button></p>
+      </form>
+    </div>
+
+    <div id="r-link" hidden>
+      <h2>Pronta para parear</h2>
+      <p>O código de pareamento da placa é:</p>
+      <p class="code" id="codigo"></p>
+      <p>Abra o pareamento e confira, no portal, que o código é este mesmo. Ele vale por 10 minutos.</p>
+      <p><a class="btn" id="abrir" href="#" rel="noopener">Abrir o pareamento</a></p>
+      <p class="url" id="abrir-url"></p>
+    </div>
+
+    <div id="r-parou" hidden>
+      <h2 id="parou-titulo"></h2>
+      <p id="parou-texto"></p>
+      <p class="note">A página parou aqui e não abriu o pareamento.</p>
+    </div>
+
+    <details id="log-box" hidden>
+      <summary>O que a placa escreveu na serial</summary>
+      <pre id="log"></pre>
+    </details>
+  </section>
+
+  <p class="note">O firmware desta página é um build de desenvolvimento (raízes de staging, gateway
+    <code>gw.thingface.com</code>). O link de pareamento não vem do firmware: a nuvem manda a base dele na primeira
+    conexão, e a placa só junta o código.</p>
+</main>
+</body>
+</html>

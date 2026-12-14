@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuração da placa</title>
+<style>
+  :root { color-scheme: light dark; --fundo: #fff; --texto: #1d1d1f; --fraco: #6b6b70; --borda: #d8d8dc; --ok: #1a7f37; --erro: #b42318; }
+  @media (prefers-color-scheme: dark) { :root { --fundo: #161618; --texto: #ececf0; --fraco: #a0a0a8; --borda: #3a3a40; --ok: #4ac26b; --erro: #ff8a80; } }
+  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: var(--fundo); color: var(--texto); max-width: 36rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
+  .fraco { color: var(--fraco); }
+  label { display: block; margin: .6rem 0 .1rem; font-weight: 500; }
+  input[type=text], input[type=number] { font: inherit; padding: .3rem .5rem; width: 16rem; max-width: 100%; }
+  .erro { color: var(--erro); font-size: .9rem; min-height: 1.2em; }
+  #resultado[data-r="ok"] { color: var(--ok); }
+  #resultado[data-r="erro"] { color: var(--erro); }
+  button { font: inherit; margin-top: 1rem; }
+</style>
+<h1 id="titulo">Configuração da placa</h1>
+<p class="fraco">Canal: <strong id="canal">?</strong> · revisão na placa: <span id="rev">-</span> <span id="papel"></span></p>
+<form id="f" novalidate>
+  <label for="nome">Nome da placa</label>
+  <input type="text" id="nome" maxlength="32" autocomplete="off" required>
+  <div class="erro" id="e-nome"></div>
+  <label for="intervalo_s">Intervalo de leitura (s, de 1 a 3600)</label>
+  <input type="number" id="intervalo_s" min="1" max="3600" step="1" required>
+  <div class="erro" id="e-intervalo_s"></div>
+  <label for="limite_c">Limite do alarme (°C, de -40 a 125)</label>
+  <input type="number" id="limite_c" min="-40" max="125" step="1" required>
+  <div class="erro" id="e-limite_c"></div>
+  <label><input type="checkbox" id="alarme"> Alarme ligado</label>
+  <div class="erro" id="e-alarme"></div>
+  <button id="salvar" disabled>Salvar na placa</button>
+  <span id="resultado" role="status"></span>
+</form>
+<p class="fraco" id="aviso" role="status"></p>
+<script type="module">
+  // The "Formulário" example (F2 T12.1): the whole form goes as one request with the revision it was filled from; the
+  // page says "salvo" only with the board's answer, after it wrote the flash (D8). The fields come from the board's
+  // state (absolute, D20) while the user is not editing them; another tab's save shows up here as a new revision. The
+  // form goes with the revision its fields were filled from (revForm), never the newest one seen while editing: so a
+  // form filled before another tab saved is refused as a conflict, and never writes over that save.
+  import { connect } from '/_devui/v1.js';
+  const $ = (id) => document.getElementById(id), dev = await connect();
+  const campos = ['nome', 'intervalo_s', 'limite_c', 'alarme'];
+  let atual = null, rev = null, revForm = null, editando = false;
+  const preencher = () => {
+    for (const k of campos) {
+      if (k === 'alarme') $(k).checked = !!atual[k]; else $(k).value = atual[k];
+      $('e-' + k).textContent = '';
+    }
+    $('titulo').textContent = atual.nome;
+    revForm = rev;
+    editando = false;
+    $('aviso').textContent = '';
+  };
+  dev.on('message', (m, meta) => {
+    if (!m || !m.config || typeof m.rev !== 'number') return;
+    const outra = revForm !== null && m.rev !== revForm;
+    atual = m.config; rev = m.rev;
+    $('rev').textContent = `${rev}${meta.state ? '' : ' (sem a marca de estado)'}`;
+    if (!editando) preencher();
+    else if (outra) $('aviso').textContent = `Outra aba salvou a revisão ${rev}: a placa vai recusar este formulário e devolver os valores dela.`;
+  });
+  for (const k of campos) $(k).addEventListener('input', () => { editando = true; $('resultado').textContent = ''; });
+  const estado = (st) => {
+    $('canal').textContent = st;
+    $('papel').textContent = `(papel: ${dev.user.role})`;
+    $('salvar').disabled = st !== 'online' || !dev.user.canSend;
+    if (!dev.user.canSend) $('aviso').textContent = 'O seu papel só acompanha: esta conta não muda a configuração.';
+  };
+  dev.on('state', estado);
+  estado(dev.state);
+  const mostrar = (ok, texto) => { $('resultado').dataset.r = ok ? 'ok' : 'erro'; $('resultado').textContent = texto; };
+  $('f').onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (revForm === null) return mostrar(false, 'a placa ainda não mandou a configuração dela');
+    for (const k of campos) $('e-' + k).textContent = '';
+    // the whole form, every field, as numbers and a boolean: absolute, never one field alone
+    const pedido = {
+      rev: revForm, nome: $('nome').value,
+      intervalo_s: Number($('intervalo_s').value), limite_c: Number($('limite_c').value),
+      alarme: $('alarme').checked,
+    };
+    mostrar(true, 'salvando…');
+    try {
+      const r = await dev.request(pedido);
+      if (r && r.ok) { editando = false; revForm = r.rev; mostrar(true, `salvo na placa (revisão ${r.rev})`); return; }
+      if (r && r.conflito) { mostrar(false, `outra aba salvou antes (revisão ${r.rev}): os valores da placa voltaram ao formulário`); editando = false; if (atual) preencher(); return; }
+      const erros = (r && r.erros) || {};
+      for (const [k, texto] of Object.entries(erros)) { const el = $('e-' + k); if (el) el.textContent = texto; }
+      mostrar(false, erros.mensagem ? `a placa recusou: ${erros.mensagem}` : 'a placa recusou: veja os campos marcados');
+    } catch (e) {
+      mostrar(false, e.code === 'TIMEOUT' ? 'sem resposta (TIMEOUT): a revisão acima diz se salvou' : `falhou: ${e.code}`);
+    }
+  };
+</script>

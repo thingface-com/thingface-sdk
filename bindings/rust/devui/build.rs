@@ -1,0 +1,41 @@
+// The check of the binding's mark (F1 T3.1; the lesson of the "old C", scope §17): src/sys.rs says which headers it
+// was generated from, and the build stops here when devui.h or devui_version.h changed since, instead of compiling
+// Rust against a layout the C no longer has. It reruns whenever one of them, or sys.rs, changes.
+//
+// It also hands the app's build script, through `links = "devui"`, the root of the SDK (DEP_DEVUI_SDK_ROOT: for
+// tools/devui_pack.py) and the mark (DEP_DEVUI_SDK_VERSION, DEP_DEVUI_HEADERS_SHA256).
+
+use std::path::{Path, PathBuf};
+
+include!("../mark.rs");
+
+fn main() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = manifest.join("../../..");
+    let sys = manifest.join("src/sys.rs");
+    println!("cargo:rerun-if-changed={}", sys.display());
+    for h in MARK_HEADERS {
+        println!("cargo:rerun-if-changed={}", root.join(h).display());
+    }
+    let generated = std::fs::read_to_string(&sys).unwrap_or_else(|e| panic!("{}: {e}", sys.display()));
+    let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
+    match check_mark(&generated, &read) {
+        Ok((version, fingerprint)) => {
+            println!("cargo:sdk_root={}", canonical(&root).display());
+            println!("cargo:sdk_version={version}");
+            println!("cargo:headers_sha256={fingerprint}");
+        }
+        Err(e) => {
+            // the message of the build error: what differs and the command that fixes it
+            eprintln!(
+                "devui: {} is stale: {e}.\nRegenerate it on the PC: cargo run --manifest-path bindings/rust/gen/Cargo.toml",
+                sys.display()
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+fn canonical(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}

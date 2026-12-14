@@ -1,0 +1,11 @@
+{
+  "name": "thingface-web-install-prova",
+  "private": true,
+  "description": "Test proof of the onboarding page (F2 T12.3): real Chromium, real ESP Web Tools, the board behind a fake Web Serial",
+  "type": "module",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "playwright-core": "1.63.0",
+    "serialport": "13.0.0"
+  }
+}

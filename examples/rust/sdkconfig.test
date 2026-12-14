@@ -1,0 +1,7 @@
+# The test build of the Rust example (F1 T3.2 to T3.4): the SDK's test hooks and the example's controls (src/serial.rs),
+# changed on the serial by tools/teste_serial.py. Never in a product (tools/check_test_hooks.py refuses it). Added to
+# the defaults by ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.test" (README).
+# the test hooks do not exist in a release build (the examples' default): this file brings the service's
+# development profile with it (sdkconfig.dev)
+CONFIG_DEVUI_TRUST_DEV=y
+CONFIG_DEVUI_TEST_HOOKS=y

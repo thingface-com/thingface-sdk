@@ -1,0 +1,44 @@
+ThingFace adapter for ESPUI
+Copyright 2026 START BIT SISTEMAS LTDA
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This adapter includes the web front end of ESPUI, adapted to the ThingFace channel, and its C++ library, changed to
+run over the ThingFace SDK instead of a web server on the device:
+  ESPUI 2.2.4 - https://github.com/s00500/ESPUI
+  tag 2.2.4, commit 356d5b1ffe8dc889c129917070a2de4071771ef5
+  Copyright (c) 2017 Lukas Bachschwell (s00500)
+  Licensed under the MIT License (see third_party/espui/LICENSE).
+  ESPUI began in 2017 as "EasyUI" by Ayush Sharma, under the MIT License.
+The files derived from ESPUI carry "SPDX-License-Identifier: MIT" and ESPUI's copyright line: src/ESPUI*.h and
+src/ESPUI*.cpp, web/index.html, web/js/controls.js, web/js/graph.js, web/css/style.css, examples/gui/gui.ino.
+
+The ESPUI front end embeds, under the MIT License:
+  Zepto.js 1.2.0 - Copyright (c) 2010-2016 Thomas Fuchs - https://zeptojs.com
+  tabbedcontent - Copyright (c) 2013-2016 Oscar Casajuana - https://github.com/elboletaire/tabbedcontent
+  normalize.css - Copyright (c) Nicolas Gallagher and Jonathan Neal - https://github.com/necolas/normalize.css
+  Skeleton - Copyright (c) 2011-2014 Dave Gamache - https://github.com/dhg/Skeleton
+  Material Design Sliders - Ravikumar Chauhan - https://codepen.io/rkchauhan/pen/xVGGpR
+    (a public CodePen pen, MIT licensed under CodePen's terms)
+
+The full text of the MIT License applies to each of them:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+The Flaticon icons of ESPUI (img/blocks, CC BY 3.0) are not part of this adapter.
+ESPUI is a project of its authors; this adapter is not endorsed by them.

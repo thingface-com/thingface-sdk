@@ -1,0 +1,8 @@
+# The test setup with no cloud (README.md, "Em teste"): no Wi-Fi, the test hooks on and the console that hands PREFS to
+# the SDK (devui_test_prefs). Never in a product. idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.teste"
+# the test hooks do not exist in a release build (the examples' default): this file brings the service's
+# development profile with it (sdkconfig.dev)
+CONFIG_DEVUI_TRUST_DEV=y
+CONFIG_DEVUI_TEST_HOOKS=y
+CONFIG_HORA_REDE=n
+CONFIG_HORA_INTERVALO_S=3600

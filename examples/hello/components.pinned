@@ -1,0 +1,4 @@
+# What the hello world's build resolves from the ESP Component Registry and the IDF, one per line: name, version and
+# the component's hash (tools/check_lock.py compares the build's dependencies.lock with this; F1 T2.14).
+espressif/esp_websocket_client 1.8.0 dc00233af846f3a744ada283a300e0d586040aadc3ee67361645ecdce4523672
+idf 5.5.5

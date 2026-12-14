@@ -1,0 +1,52 @@
+[package]
+name = "devui-rust-example"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+description = "The ThingFace SDK from Rust on ESP-IDF (F1 T3.1): a value the page changes, through the devui binding"
+license = "Apache-2.0"
+
+# A workspace of its own: the firmware of one chip, with its target and toolchain in .cargo/ and rust-toolchain.toml.
+[workspace]
+
+[[bin]]
+name = "devui-rust-example"
+harness = false # no test harness on the chip
+
+[lints.rust]
+# the cfgs esp-idf-sys emits from the MCU and the sdkconfig (build.rs: embuild's sysenv), read by src/
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(esp32p4)',
+    'cfg(esp_idf_devui_test_hooks)',
+    'cfg(esp_idf_esp_console_uart)',
+    'cfg(esp_idf_esp_hosted_sdio_reset_active_high)',
+] }
+
+[profile.release]
+opt-level = "s"
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[dependencies]
+devui = { path = "../../bindings/rust/devui" }
+# the remote firmware update (1.6.0): a direct dependency brings its C component (src/atualizacao.rs)
+devui-ota = { path = "../../bindings/rust/devui-ota" }
+# a file sent to the cloud (1.14.0): a direct dependency brings its C component (src/arquivo.rs)
+devui-file = { path = "../../bindings/rust/devui-file" }
+esp-idf-svc = "=0.53.0"
+log = "=0.4.29"
+
+[build-dependencies]
+embuild = "=0.33.5"
+
+[package.metadata.esp-idf-sys]
+esp_idf_version = "v5.5.5" # the IDF of the C examples and of the CI
+esp_idf_tools_install_dir = "global"
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"] # and sdkconfig.defaults.<chip> beside it, by the ESP-IDF
+
+# The P4's Wi-Fi (ESP-Hosted and esp_wifi_remote, only on that target): an empty component with the manifest.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/p4_hosted"]

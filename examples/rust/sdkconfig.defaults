@@ -1,0 +1,49 @@
+# a release build, the SDK's default trust profile: gw-v1.thingface.com:443 and the production roots only. The
+# service's development build (the SDK's staging roots, or DEVUI_HOST and the roots of DEVUI_CA, build.rs) is
+# sdkconfig.dev, added after this file by ESP_IDF_SDKCONFIG_DEFAULTS (README)
+# Rust's std on the main task needs more stack than C's hello world
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
+CONFIG_FREERTOS_HZ=1000
+# 4 MB in the header, as the C examples (the S3 of the test setup has 16 MB): the table of the LED example, so the key of
+# the SDK, in its own partition `devui`, survives a change between the C and the Rust firmware (the same device_id)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+# a copy of the SDK's table, ports/esp-idf/devui/partitions.csv (tests/test_partitions.py keeps them equal)
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# the bootloader's rollback (docs/ota.md): a new image that dies before confirming goes back to the one before.
+# On in every example with the SDK's table, since an OTA never updates the bootloader: a product born from any
+# example and given devui_ota later has it from its first flashing by cable
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# TLS heap (scope §6.4): dynamic buffers, TLS 1.2
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT=y
+CONFIG_MBEDTLS_SSL_VARIABLE_BUFFER_LENGTH=n
+# mbedTLS with what the SDK uses only (F2 DP45 (c), decision of 16/10, afternoon): a TLS 1.2 client whose chains are
+# ECDSA P-256 (D6), with ECDHE (the curves P-256 and X25519 kept, so the same group and cipher suite are negotiated
+# as before). No TLS server, no RSA nor static ECDH key exchange, no renegotiation (the gateway refuses it), no CCM,
+# no PEM writer, no CRL or CSR parser, no other curve. Measured on the LED example: examples/led/README.md, "Tamanho".
+# With the OTA (devui-ota, 1.6.0) one curve comes back, P-384 (not turned off below), as in examples/ota: the storage of
+# the firmware sends an ECDSA chain whose roots are P-384 keys (docs/ota.md, "O pacote de CAs"), and devui_ota does not
+# build without it; the IDF's bundle of CAs stays on (its default).
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+CONFIG_MBEDTLS_KEY_EXCHANGE_RSA=n
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECDHE_RSA=n
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECDH_ECDSA=n
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECDH_RSA=n
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_CCM_C=n
+CONFIG_MBEDTLS_PEM_WRITE_C=n
+CONFIG_MBEDTLS_X509_CRL_PARSE_C=n
+CONFIG_MBEDTLS_X509_CSR_PARSE_C=n
+CONFIG_MBEDTLS_ECP_DP_SECP192R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP521R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP256R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP384R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP512R1_ENABLED=n
+# the release's attachments (1.7.0): devui_ota::attachment in src/atualizacao.rs (4 KB of RAM for the offer's URLs)
+CONFIG_DEVUI_OTA_ATTACHMENTS=y

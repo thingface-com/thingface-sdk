@@ -1,0 +1,19 @@
+menu "devui example: sending a file"
+    config ARQUIVO_BYTES
+        int "Size of the file the example sends, in bytes"
+        range 1 104857600
+        default 12582912
+        help
+            The file is made up by the board, the same bytes at every boot (so an upload a restart cut in half
+            resumes). The default, 12 MiB, goes in 3 parts; the ceiling is the cloud's, 100 MiB.
+    config ARQUIVO_NOME
+        string "Name of the file in the cloud"
+        default "medicao.bin"
+    config ARQUIVO_BUTTON_GPIO
+        int "Button that sends the file again (-1: only the one when it first comes online)"
+        range -1 54
+        default 0
+        help
+            Pressed (to ground, with the internal pull-up), it sends the file once more. GPIO 0 is the BOOT button of
+            the DevKits.
+endmenu

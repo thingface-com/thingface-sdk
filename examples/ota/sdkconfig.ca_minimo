@@ -1,0 +1,4 @@
+# D-OTA24's option (docs/ota.md, "O pacote de CAs"): the download checks the storage with the ECDSA roots of the CAs of
+# Cloudflare only (ports/esp-idf/devui_ota/ca/minimal.pem) instead of the IDF's complete bundle. Smaller, and the risk
+# of its help in menuconfig. Built after sdkconfig.defaults: -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.ca_minimo"
+CONFIG_DEVUI_OTA_CA_MINIMAL=y

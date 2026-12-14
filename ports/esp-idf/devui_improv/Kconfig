@@ -1,0 +1,17 @@
+menu "ThingFace Improv Serial (devui_improv)"
+
+    config DEVUI_IMPROV_SERIAL_STACK
+        int "Stack of the task that reads the serial (Improv and the app's lines)"
+        default 4096
+        help
+            The task that reads the console's serial: the Improv packets, the Wi-Fi's join (up to 20 s for an IP) and
+            the app's own lines, through its callback.
+
+    config DEVUI_IMPROV_DEVICE_NAME
+        string "The device's name in Improv's \"device information\""
+        default "ThingFace"
+        help
+            The fourth string of the answer to "request device information" (after the project's name, its version and
+            the chip): what ESP Web Tools and the portal show of the board.
+
+endmenu

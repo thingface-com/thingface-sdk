@@ -1,0 +1,15 @@
+# Improv over BLE and the pairing code's characteristic (F2 T12.2, main/improv_ble.c): the NimBLE stack, as a
+# peripheral only, with one connection, BLE only on the ESP32 (the Classic BT's memory goes back to the heap), and its
+# log at warnings. Without this file, no BLE in the firmware (the README measures the heap of each).
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=n
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+# The host's buffers for one connection that carries packets of up to 258 B (README, "Improv pelo BLE").
+CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=8
+CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=8
+CONFIG_BT_NIMBLE_TRANSPORT_EVT_COUNT=10

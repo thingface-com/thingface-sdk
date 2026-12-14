@@ -1,0 +1,65 @@
+menu "devui Estado da placa example"
+    config EXAMPLE_WIFI_SSID
+        string "Wi-Fi SSID (empty: the network the Wi-Fi driver kept in the NVS)"
+        default ""
+    config EXAMPLE_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+    config EXAMPLE_GATEWAY_HOST
+        string "Gateway host, as in its certificate (empty: the build's, DEVUI_CONFIG_DEFAULT())"
+        default ""
+    config EXAMPLE_GATEWAY_PORT
+        int "Gateway port"
+        default 443
+    config EXAMPLE_PROJECT_KEY
+        string "Project key (public; empty = none)"
+        default ""
+
+    config EXAMPLE_SNTP_SERVER
+        string "SNTP server for the portrait's time (empty: none, the SDK's clock only)"
+        default ""
+        help
+            The time of each portrait comes from the board's clock, which the SDK sets from the server's time at the
+            first connection (DEVUI_EV_CLOCK_SET, decision of 16/10). An SNTP server is optional: it gives the
+            portrait a time before the first connection and keeps the clock right over a long uptime (the SDK sets
+            it only while it is below the clock floor). Until the clock is valid, the portrait goes with
+            "hora": null and the page shows when it arrived, by the browser's clock.
+
+    config EXAMPLE_ESTADO_PERIOD_S
+        int "Seconds between two portraits"
+        range 1 60
+        default 5
+        help
+            The owner task sends a new portrait to the open tabs at this period. The page calls a portrait old when
+            none came for three periods.
+
+    choice EXAMPLE_LED_KIND
+        prompt "The board's LED"
+        default EXAMPLE_LED_RGB if IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32C3 || IDF_TARGET_ESP32C6
+        default EXAMPLE_LED_NONE if IDF_TARGET_ESP32P4
+        default EXAMPLE_LED_PLAIN
+        help
+            As in examples/led: a plain LED on a GPIO (the ESP32 boards that have one), dimmed by the LEDC's PWM; the
+            addressable RGB LED of the S3, C3 and C6 DevKits (WS2812, espressif/led_strip over the RMT), dimmed by
+            its level; or none (the brightness only in the log and on the page).
+        config EXAMPLE_LED_PLAIN
+            bool "Plain LED on a GPIO (high = on), PWM by the LEDC"
+        config EXAMPLE_LED_RGB
+            bool "Addressable RGB LED (WS2812, one pixel)"
+        config EXAMPLE_LED_NONE
+            bool "No LED"
+    endchoice
+    config EXAMPLE_LED_GPIO
+        int "LED GPIO"
+        depends on !EXAMPLE_LED_NONE
+        default 48 if IDF_TARGET_ESP32S3
+        default 8 if IDF_TARGET_ESP32C3 || IDF_TARGET_ESP32C6
+        default 2
+
+    config EXAMPLE_ESTADO_TEST_CMDS
+        bool "Test only: serial commands that stall the owner task on purpose"
+        default n
+        help
+            The control of F1 T3.5: "estado-travar N" on the console's UART stalls the owner task for N seconds, so the
+            page must show the last portrait as old, with its old time, and never as current. Never in a product.
+endmenu

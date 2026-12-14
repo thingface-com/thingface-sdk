@@ -1,0 +1,23 @@
+# ESP32-P4 of the test setup (Guition JC-ESP32P4-M3, rev 1.3, 32 MB of hex PSRAM), its Wi-Fi from the board's C6 over
+# ESP-Hosted 3.0.7 (SDIO, slot 1). Loaded by the IDF after sdkconfig.defaults when the target is esp32p4. The same as
+# examples/led/sdkconfig.defaults.esp32p4.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_HEX=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_CP_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_HOST_TRANSPORT_BUS_SDIO=y
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+# without it the boot dies in "assert failed: sdio_mempool_create"
+CONFIG_EH_HOST_PORT_DMA_PREFER_SPIRAM=y
+# the C6 reset at each boot, 800 ms to settle (radio ready in ~1.7 s)
+CONFIG_ESP_HOSTED_HOST_CP_RESET_STRATEGY_ALWAYS=y
+CONFIG_ESP_HOSTED_HOST_CP_RESET_SETTLE_MS=800
+CONFIG_ESP_HOSTED_HOST_CP_BRINGUP_ON_TIMEOUT_REATTEMPT=y
+# scope §14 and §17: the Wi-Fi/lwIP path and the hosted tasks stay in DRAM (in PSRAM they corrupted the heap), and the
+# TCP window fits the SDIO-RX queue of esp_hosted
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=n
+CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=n
+CONFIG_LWIP_TCP_WND_DEFAULT=11520

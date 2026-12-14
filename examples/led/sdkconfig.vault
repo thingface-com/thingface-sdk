@@ -1,0 +1,5 @@
+# the vault mode (F3 T8.2, spec §13i, P79): the browser sessions sealed end to end, for a product with E2E (main/main.c)
+CONFIG_EXAMPLE_VAULT=y
+# devui_start draws the vault's keys and signs the attestation on app_main's stack: 3,692 B used on the S3
+# (test of 01/11), above the IDF's default 3,584 B, which overflowed at boot
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=5120

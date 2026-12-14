@@ -1,0 +1,5 @@
+description: The "Estado da placa" example of the ThingFace SDK
+dependencies:
+  # The RGB LED of the S3, C3 and C6 DevKits (WS2812), the same pinned version as examples/led. On every target, so the
+  # component manager never removes it when another target builds; the ESP32's plain LED does not link it in.
+  espressif/led_strip: "==3.0.3"

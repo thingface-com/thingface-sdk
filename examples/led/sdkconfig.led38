@@ -1,0 +1,2 @@
+# ESP32-S3-DevKitC-1 v1.1: the RGB LED moved from GPIO 48 (v1.0) to GPIO 38.
+CONFIG_EXAMPLE_LED_GPIO=38

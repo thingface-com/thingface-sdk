@@ -1,0 +1,20 @@
+[package]
+name = "devui-file"
+version = "1.17.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false # beside the internal binding devui (scope §6.2); the public crates are after the F2
+description = "ThingFace SDK for Rust on ESP-IDF: the board sends a file to the cloud (devui_file), a thin safe layer over the C"
+license = "Apache-2.0"
+build = "build.rs"
+
+[dependencies]
+devui = { path = "../devui" }
+esp-idf-sys = { version = "=0.38.1", default-features = false }
+
+# The C of the upload as an extra component of the ESP-IDF build of esp-idf-sys, which honours the extra components
+# of the root crate and of its direct dependencies: an app depends on this crate directly to send files. Not a feature
+# of devui: esp-idf-sys reads the components with no regard to features, and the C does not build without the curve
+# P-384 and the CA bundle (lib.rs).
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["../../../ports/esp-idf/devui_file"]

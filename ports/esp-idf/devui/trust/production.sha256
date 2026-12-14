@@ -1,0 +1,25 @@
+# The production pins of the release build (F1 T2.10, T2.11; scope §6.5, §10.4, §10.5). Filled by the ceremony of the
+# production root and of the order keys (TM.8, thingface-producao-2026-11, 19/11/2026, in software: SoftHSM2 in a
+# container without network; its record is trust/release/ceremony.jsonl).
+#
+# After the ceremony, one line per name, with the hashes of its record (thingface-ceremony, ceremony.jsonl):
+#   root-active       the cert_sha256 of the active root (the first one of its roots.pem)
+#   root-active-key   the public_key_sha256 of the active root (the SHA-256 of its key's 65-byte point): mbedTLS takes
+#                     a root by its name and key, so another certificate with the same key would act as the same root
+#   root-backup       the cert_sha256 of the backup root
+#   root-backup-key   the public_key_sha256 of the backup root
+#   order-active      the public_key_sha256 of the order key "active" (the SHA-256 of its 65-byte point)
+#   order-backup      the same, of the order key "backup"
+#   order-continuity  the same, of the order key "continuity" (its guardian: TM.7, A12)
+# and the public files of the ceremony (roots.pem, order-active.pub.pem, order-backup.pub.pem,
+# order-continuity.pub.pem) in trust/release/, or in the folder of CONFIG_DEVUI_RELEASE_TRUST_DIR.
+
+root-active 1475883aad66ed7631ed1f422ac3ae48921beda8f6cdc8cea6ae5873a0e68972 # ThingFace Root A (cert_sha256)
+root-active-key 4fcf2fca21c3e84f53a64dc71e6f3aeb437758db42065329e7850074610ce82c # its key (public_key_sha256)
+root-backup 494cc2241013abc03cd1d660528f2f1b9b5f55dd62e6605185d73620aff9b062 # ThingFace Root B (cert_sha256)
+root-backup-key 8d43fe8798744d95a4d71ad500c7bc294b093e0214b24599c00c42dc96941235 # its key (public_key_sha256)
+order-active 4aa38317abd77044180cd8609f698b5bb12d75fee3ebe6c96c661bab9915097b
+order-backup 7e13851a712db4258c31dd41800db6342a556424b8dd4113a9350e302c8c8095
+order-continuity 5920f0d0511de6360547a6fe292c3119a3af04fcf82c79dd69a71f3a79985d9e
+# the cloud api's ownership key (F3 T4.6): the same since 26/10, not from the ceremony; trust/release/owner.pub.pem
+owner d6814ca1268d53f567a369e64f1187efbbaeb2f0a020edda7a868e5c3086ccae

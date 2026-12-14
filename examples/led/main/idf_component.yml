@@ -1,0 +1,17 @@
+description: The LED example of the ThingFace SDK
+dependencies:
+  # The RGB LED of the S3, C3 and C6 DevKits (WS2812). On every target, so the component manager never removes it
+  # from managed_components/ when another target builds; the ESP32's plain LED does not link it in.
+  espressif/led_strip: "==3.0.3"
+  # Only the P4: it has no radio, and its Wi-Fi comes from the board's C6 over ESP-Hosted (SDIO); esp_wifi_remote turns
+  # the usual esp_wifi calls into calls to the C6. Pinned versions, the ones of the diagnostic firmware and of the C6 (T0.12).
+  # Only on that target, or the other chips would link them in; the build of another chip removes them from
+  # managed_components/, and the next build of the P4 fetches them again (README).
+  espressif/esp_hosted:
+    version: "==3.0.7"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_wifi_remote:
+    version: "==1.6.2"
+    rules:
+      - if: "target == esp32p4"

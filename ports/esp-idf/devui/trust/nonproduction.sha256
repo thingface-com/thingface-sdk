@@ -1,0 +1,9 @@
+# Roots and order keys known not to be production (F1 T2.10): named as such when a release build is given one. The
+# release build does not depend on this list (it takes only what trust/production.sha256 pins); it only says why.
+staging-root-a b7332976f60beb6fe4ede2c906520b321003638b7091c3c2dee99a55db8009d5 # Byte Wires STAGING Root A (T12.3; the subject the certificate carries)
+staging-root-b 5c1c5d9bfea9c7a9906925baf5969cfb6c019e29c83e2bf9c5ce2a776e60c085 # Byte Wires STAGING Root B (T12.3; the subject the certificate carries)
+# the staging order keys (ceremony staging-casa-ordens-2026-10, 16/10/2026; SoftHSM2): the SHA-256 of each 65-byte
+# point, the public_key_sha256 of its record; the public files are trust/staging/order-*.pub.pem
+staging-order-active c490d35404766f0d8b7a17c39537d6df038261f7b4caa085e367f15243c77e3f
+staging-order-backup ae5ad1f9e47896f85c63f19f25d9f3389285fd514f314fc3e6940e6ca69d8f08
+staging-order-continuity 3b5f59e27c4518099da8be3af391e91365cf7e59b5289b9fd478386ac6286238

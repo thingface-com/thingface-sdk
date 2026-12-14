@@ -1,0 +1,28 @@
+## The ThingFace SDK (devui.1) as a component of the ESP Component Registry (F1 T2.14). Ready to publish; the
+## publication is the F2's (TM.6), under the namespace asked for in F0 T0.8; tools/check_registries.py packs it with
+## `compote component pack` and installs the archive in an empty project, with nothing sent (F2 T12.6).
+## tools/pack_component.py builds the package: this folder plus the C99 core (core/), cmake/DevuiBundle.cmake and
+## tools/devui_pack.py, which live at the root of the repository, and it checks that this version is the one of
+## core/include/devui/devui_version.h.
+version: "1.17.0"
+description: "ThingFace SDK (devui.1): the device's own web UI, served by the cloud over one outbound WSS"
+url: "https://github.com/thingface-com/thingface-sdk"
+repository: "https://github.com/thingface-com/thingface-sdk.git"
+license: "Apache-2.0"
+maintainers:
+  - "ThingFace <support@thingface.com>"
+tags:
+  - web-ui
+  - cloud
+  - websocket
+  - iot
+# the chips with a board on a test board in the F1 (scope §6.1)
+targets:
+  - esp32
+  - esp32c3
+  - esp32s3
+  - esp32c6
+  - esp32p4
+dependencies:
+  idf: ">=5.5"
+  espressif/esp_websocket_client: "~1.8.0"

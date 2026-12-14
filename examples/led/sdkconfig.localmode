@@ -1,0 +1,2 @@
+# the local mode (F3 T9.1, spec §13g, P77): the UI on the LAN too, behind the board's login (main/main.c)
+CONFIG_EXAMPLE_LOCAL=y

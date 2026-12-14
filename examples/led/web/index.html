@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Olá, LED</title>
+<p>LED: <strong id="led">?</strong> <span id="estado" role="status"></span></p>
+<p>Marcado como estado: <span id="marca">-</span></p>
+<button id="botao" disabled>Alternar</button> <span id="envio" role="status"></span>
+<p>Pergunta ao dispositivo: <span id="resp">-</span></p>
+<script type="module">
+  import { connect } from '/_devui/v1.js';
+  const $ = (id) => document.getElementById(id), dev = await connect();
+  let aceso = false;
+  const mostrar = (m) => { aceso = !!m.led; $('led').textContent = aceso ? 'aceso' : 'apagado'; };
+  dev.on('message', (m, meta) => { mostrar(m); $('marca').textContent = meta.state ? 'sim' : 'não'; });
+  const estado = (st) => {
+    $('estado').textContent = st;
+    $('botao').disabled = st === 'closed' || st === 'reconnecting' || !dev.user.canSend;
+  };
+  dev.on('state', estado);
+  estado(dev.state);
+  $('botao').onclick = async () => {
+    $('envio').textContent = 'enviando…';
+    // "feito" só depois do ACK do dispositivo (aceite 1, D8); antes disso, nada garante que o LED mudou
+    try { await dev.send({ led: !aceso }, { ack: 'device' }); $('envio').textContent = 'feito'; }
+    catch (e) { $('envio').textContent = 'falhou: ' + e.code; }
+  };
+  try { $('resp').textContent = JSON.stringify(await dev.request({ eco: 'oi' })); } catch (e) { $('resp').textContent = e.code; }
+</script>

@@ -1,0 +1,62 @@
+#ifndef DEVUI_ESP_LOCAL_H
+#define DEVUI_ESP_LOCAL_H
+
+/* The local mode on ESP-IDF (F3 T9.1, T9.2; spec §13g, P77): the core's devui_local.c over esp_http_server, with its
+ * WebSocket. Only with CONFIG_DEVUI_LOCAL. The port's own header, between devui_esp.c and devui_esp_local.c.
+ *
+ * Threads: the HTTP server's task answers the requests (the login's tables under the module's lock) and hands every
+ * event of a tab (opened, a frame, closed, a logout) to the SDK's task, which runs the tabs in devui_esp_local_turn: the
+ * app's callbacks (a tab's message, its session's events) run in the SDK's task, as devui.h promises. What goes to a
+ * tab's socket goes through httpd_queue_work, in the server's task, in order. */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "devui/devui_hal.h"
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    const devui_hal_t *hal; /* storage, crypto, clock: the SDK's own (the password goes to its NVS namespace) */
+    const uint8_t *bundle;  /* the DVU1 container; NULL: no UI */
+    size_t bundle_size;
+    const uint8_t *bundle_hash; /* 32 B or NULL */
+    uint8_t tabs;               /* CONFIG_DEVUI_LOCAL_TABS */
+    uint16_t max_rx_frame;
+    uint32_t max_rx_msg;
+    uint32_t max_tx_msg;
+} devui_esp_local_cfg_t;
+
+/* In the SDK's task: the password (made under the entropy guard the first time) and the server on port 80.
+ * ESP_OK (also when it already runs); ESP_ERR_INVALID_STATE with no entropy or with the app's AP open; ESP_FAIL when the
+ * server does not start. */
+esp_err_t devui_esp_local_start(const devui_esp_local_cfg_t *cfg);
+/* In the SDK's task: every tab closed (its session event told), the server stopped. */
+void devui_esp_local_stop(void);
+/* In the SDK's task, at each turn: the events of the tabs, and the tick. */
+void devui_esp_local_turn(void);
+bool devui_esp_local_running(void);
+/* In the SDK's task: the core's calls (devui_local.h's return codes). */
+int devui_esp_local_send(uint16_t session, uint8_t flags, const uint8_t *data, size_t len);
+int devui_esp_local_reply(uint16_t session, uint32_t conn, uint32_t id, uint8_t flags, const uint8_t *data, size_t len);
+int devui_esp_local_close(uint16_t session, uint16_t reason);
+/* From any task. */
+bool devui_esp_local_session(uint16_t session, uint32_t *conn);
+size_t devui_esp_local_tabs(void);
+esp_err_t devui_esp_local_secret(char *out, size_t size);
+esp_err_t devui_esp_local_renew(void);
+
+/* Given by devui_esp.c, called in the SDK's task: a local session opened or closed, and a tab's whole message. */
+void devui_esp_local_on_session(uint16_t session, bool open, const uint8_t *user);
+void devui_esp_local_on_data(uint16_t session, uint32_t id, uint8_t flags, uint32_t conn, const uint8_t *data,
+                             size_t len);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* DEVUI_ESP_LOCAL_H */

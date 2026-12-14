@@ -1,0 +1,12 @@
+# The P-256 arithmetic of mbedTLS in IRAM on the ESP32 (CONFIG_DEVUI_ECC_IRAM, measured in its help in Kconfig): the
+# TLS opening and the HELLO's signature run from IRAM, not from the flash cache, so their time no longer depends on
+# where the linker puts the code. The other chips have the ECC (or a faster core) and keep it in the flash.
+[mapping:devui_ecc_iram]
+archive: libmbedcrypto.a
+entries:
+    if DEVUI_ECC_IRAM = y:
+        bignum_core (noflash)
+        bignum_alt (noflash)
+        esp_bignum (noflash)
+        ecp (noflash)
+        ecp_curves (noflash)

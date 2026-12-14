@@ -1,0 +1,51 @@
+# What `pio run` must resolve for each environment of platformio.ini (F2 T11.4): the lock that devui_pio.py writes in
+# .pio/build/<env>/devui-pio.lock must be its section, line for line, or the build stops (tools/check_pio_lock.py).
+# Lines: "core <name> <version> <source>" (the source: the SHA-256 of the wheel the core was installed from, which pip
+# records), "platform <name> <version> <source>", "<package> <version> <source>". The core's Python environment
+# (penv) is pinned in penv.txt, beside this file, and checked with it ("python" lines of the lock).
+#
+# The platform's zip (the URL below), measured on 15/10/2026: 2,128,229 B,
+#   sha256 f147d4ec6d657f451742df497811ebe3377db583ffd2e321e34b3793ff6b20a2
+# PlatformIO keeps no copy of it nor checks a hash: a release asset replaced under the same URL shows only in the
+# platform's version and its packages, which the lock checks; to check the zip itself, download it and compare.
+#
+# R16 (an exact version, out 14 days or more when pinned; pinned on 15/10/2026), with each release date:
+#   pioarduino (the PlatformIO core of pioarduino, pip) 6.2.0 ............ 15/09/2026 (the platform asks >= 6.2.0)
+#   platform 55.03.312-1 (platform.json says 55.03.312) .................. 22/09/2026
+#   framework-arduinoespressif32 3.3.12 and its -libs (ESP-IDF 5.5.5) .... 18/09/2026 (arduino-esp32 3.3.12)
+#   tool-esptoolpy 5.4.0 ................................................. 20/09/2026
+#   toolchain-xtensa-esp-elf, toolchain-riscv32-esp 14.2.0+20260121 ...... 13/03/2026
+#   tool-xtensa-esp-elf-gdb, tool-riscv32-esp-elf-gdb 17.1.0+20260402 .... 12/05/2026
+#   contrib-piohome 3.4.4 ................................................ 14/01/2025
+# Also installed by the build, outside this list (the core's and pioarduino's installer's, not "PACKAGES:"):
+#   tool-scons 4.41101.0 (SCons 4.11.1, 15/09/2026), tool-esp_install 5.3.5 (01/09/2026).
+
+[esp32]
+core pioarduino 6.2.0 sha256:12e251cd3ee51e114ab3f12af74196358263a3983253d172b620d13ff9d9804f
+platform espressif32 55.03.312 https://github.com/pioarduino/platform-espressif32/releases/download/55.03.312-1/platform-espressif32.zip
+contrib-piohome 3.4.4 https://github.com/pioarduino/registry/releases/download/0.0.1/contrib-piohome-3.4.4.tar.gz
+framework-arduinoespressif32 3.3.12 https://github.com/espressif/arduino-esp32/releases/download/3.3.12/esp32-core-3.3.12.tar.xz
+framework-arduinoespressif32-libs 5.5.5+sha.b774170ff46 https://github.com/espressif/arduino-esp32/releases/download/3.3.12/esp32-core-3.3.12-libs.tar.xz
+tool-esptoolpy 5.4.0 https://github.com/pioarduino/registry/releases/download/0.0.1/esptoolpy-v5.4.0.zip
+tool-xtensa-esp-elf-gdb 17.1.0+20260402 https://github.com/pioarduino/registry/releases/download/0.0.1/xtensa-esp-gdb-17.1_20260402.zip
+toolchain-xtensa-esp-elf 14.2.0+20260121 https://github.com/pioarduino/registry/releases/download/0.0.1/xtensa-esp-elf-14.2.0_20260121.zip
+
+[esp32c3]
+core pioarduino 6.2.0 sha256:12e251cd3ee51e114ab3f12af74196358263a3983253d172b620d13ff9d9804f
+platform espressif32 55.03.312 https://github.com/pioarduino/platform-espressif32/releases/download/55.03.312-1/platform-espressif32.zip
+contrib-piohome 3.4.4 https://github.com/pioarduino/registry/releases/download/0.0.1/contrib-piohome-3.4.4.tar.gz
+framework-arduinoespressif32 3.3.12 https://github.com/espressif/arduino-esp32/releases/download/3.3.12/esp32-core-3.3.12.tar.xz
+framework-arduinoespressif32-libs 5.5.5+sha.b774170ff46 https://github.com/espressif/arduino-esp32/releases/download/3.3.12/esp32-core-3.3.12-libs.tar.xz
+tool-esptoolpy 5.4.0 https://github.com/pioarduino/registry/releases/download/0.0.1/esptoolpy-v5.4.0.zip
+tool-riscv32-esp-elf-gdb 17.1.0+20260402 https://github.com/pioarduino/registry/releases/download/0.0.1/riscv32-esp-gdb-17.1_20260402.zip
+toolchain-riscv32-esp 14.2.0+20260121 https://github.com/pioarduino/registry/releases/download/0.0.1/riscv32-esp-elf-14.2.0_20260121.zip
+
+[esp32s3]
+core pioarduino 6.2.0 sha256:12e251cd3ee51e114ab3f12af74196358263a3983253d172b620d13ff9d9804f
+platform espressif32 55.03.312 https://github.com/pioarduino/platform-espressif32/releases/download/55.03.312-1/platform-espressif32.zip
+contrib-piohome 3.4.4 https://github.com/pioarduino/registry/releases/download/0.0.1/contrib-piohome-3.4.4.tar.gz
+framework-arduinoespressif32 3.3.12 https://github.com/espressif/arduino-esp32/releases/download/3.3.12/esp32-core-3.3.12.tar.xz
+framework-arduinoespressif32-libs 5.5.5+sha.b774170ff46 https://github.com/espressif/arduino-esp32/releases/download/3.3.12/esp32-core-3.3.12-libs.tar.xz
+tool-esptoolpy 5.4.0 https://github.com/pioarduino/registry/releases/download/0.0.1/esptoolpy-v5.4.0.zip
+tool-xtensa-esp-elf-gdb 17.1.0+20260402 https://github.com/pioarduino/registry/releases/download/0.0.1/xtensa-esp-gdb-17.1_20260402.zip
+toolchain-xtensa-esp-elf 14.2.0+20260121 https://github.com/pioarduino/registry/releases/download/0.0.1/xtensa-esp-elf-14.2.0_20260121.zip

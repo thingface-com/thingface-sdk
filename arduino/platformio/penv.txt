@@ -1,0 +1,58 @@
+# The Python environment of the PlatformIO core (<core dir>/penv) for this project (F2 T11.4, R16): every distribution
+# the build finds there, with an exact version out 14 days or more when pinned (15/10/2026; release date on PyPI after
+# each), but the core (pioarduino, by its wheel's hash: platformio.ini, pio.pinned) and esptool (the platform installs
+# it from its package tool-esptoolpy, pinned in pio.pinned). Installed before the first build, with no resolution:
+#     <core dir>/penv/bin/python -m pip install --no-deps -r penv.txt   (Scripts\python on Windows), then pip check
+# Without it the platform (builder/penv_setup.py) installs what is missing with uv, by ">=" only: on 15/10 that brought
+# 6 versions under 14 days old (bitstring 5.0.0, esp-pylib 1.2.0, pycparser 3.11, tibs 2.0.2, uv 0.13.1,
+# websockets 17.2) and click 8.5.0, which pioarduino 6.2.0 refuses (click<8.4). The pre-script devui_pio.py writes
+# the penv into the build's lock, and the build stops when it is not this list (tools/check_pio_lock.py).
+# One "<name>==<version>" a line (pip's format, from PyPI).
+ajsonrpc==1.2.0  # 21/07/2021
+anyio==4.15.1  # 05/09/2026
+bitarray==3.11.0  # 01/09/2026 (bitstring 4.4.0)
+bitstring==4.4.0  # 10/03/2026 (5.0.0 of 11/10 is too new)
+bottle==0.13.4  # 15/06/2025
+certifi==2026.7.22  # 22/07/2026
+cffi==2.1.1  # 03/08/2026
+charset-normalizer==3.5.2  # 30/09/2026
+click==8.3.3  # 22/04/2026 (pioarduino 6.2.0 asks <8.4)
+colorama==0.4.6  # 25/10/2022
+construct==2.10.70  # 29/11/2023
+cryptography==50.0.2  # 30/09/2026
+ecdsa==0.19.2  # 26/03/2026
+esp-coredump==1.17.2  # 16/09/2026
+esp-idf-size==2.3.2  # 01/10/2026
+esp-pylib==1.1.5  # 09/09/2026 (1.2.0 of 07/10 is too new)
+fatfs-ng==0.1.15  # 20/01/2026
+h11==0.16.0  # 24/04/2025
+idna==3.20  # 17/09/2026
+intelhex==2.3.0  # 20/10/2020
+littlefs-python==0.19.0  # 17/08/2026
+markdown-it-py==4.2.0  # 07/05/2026
+marshmallow==3.26.2  # 22/12/2025 (pioarduino asks 3.*)
+mdurl==0.1.2  # 14/08/2022
+packaging==26.3  # 04/08/2026
+pip==26.1.1  # 04/05/2026
+pycparser==3.0  # 21/01/2026 (3.11 of 09/10 is too new)
+pyelftools==0.33  # 29/05/2026
+pygdbmi==0.11.0.0  # 29/01/2023
+Pygments==2.21.0  # 17/08/2026
+pyserial==3.5  # 23/11/2020
+PyYAML==6.0.3  # 25/09/2025
+reedsolo==1.7.0  # 17/01/2023
+requests==2.34.2  # 14/05/2026
+rich==15.0.0  # 12/04/2026
+rich-click==1.9.9  # 05/09/2026
+semantic-version==2.10.0  # 26/05/2022
+six==1.17.0  # 04/12/2024
+starlette==0.52.1  # 18/01/2026 (pioarduino asks <1)
+tabulate==0.10.0  # 04/03/2026
+tibs==0.5.7  # 12/03/2026 (bitstring 4.4.0; 2.0.2 of 06/10 is too new)
+typing_extensions==4.16.0  # 02/07/2026
+urllib3==2.8.0  # 15/09/2026
+uv==0.12.21  # 29/09/2026 (0.13.1 of 14/10 is too new)
+uvicorn==0.42.0  # 16/03/2026 (pioarduino asks <0.43)
+websockets==17.1  # 26/08/2026 (17.2 of 03/10 is too new)
+wsproto==1.3.2  # 20/11/2025
+zopfli==0.4.3  # 10/06/2026

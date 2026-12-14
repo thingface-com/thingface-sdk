@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estado da placa</title>
+<style>
+  :root { color-scheme: light dark; --fundo: #fff; --texto: #1d1d1f; --fraco: #6b6b70; --borda: #d8d8dc; --ok: #1a7f37; --velho: #b42318; --velho-fundo: #fdecea; }
+  @media (prefers-color-scheme: dark) { :root { --fundo: #161618; --texto: #ececf0; --fraco: #a0a0a8; --borda: #3a3a40; --ok: #4ac26b; --velho: #ff8a80; --velho-fundo: #3b1d1b; } }
+  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: var(--fundo); color: var(--texto); max-width: 44rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
+  #frescor { padding: .5rem .75rem; border-radius: 6px; border: 1px solid var(--borda); margin: .5rem 0 1rem; }
+  #frescor[data-frescor="atual"] { border-color: var(--ok); }
+  #frescor[data-frescor="velho"] { border-color: var(--velho); background: var(--velho-fundo); color: var(--velho); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--borda); vertical-align: top; }
+  th { font-weight: 500; color: var(--fraco); width: 38%; }
+  table.velho td { color: var(--fraco); text-decoration: line-through; text-decoration-color: var(--velho); }
+  fieldset { border: 1px solid var(--borda); border-radius: 6px; margin: 1rem 0; }
+  input[type=range] { width: 60%; vertical-align: middle; }
+  .fraco { color: var(--fraco); }
+</style>
+<h1>Estado da placa</h1>
+<p>Canal: <strong id="canal">?</strong> <span class="fraco" id="papel"></span></p>
+<p id="frescor" data-frescor="nenhum" role="status">Aguardando o primeiro retrato da placa…</p>
+<table id="tabela"><tbody id="campos"></tbody></table>
+<fieldset>
+  <legend>Brilho do LED</legend>
+  <input type="range" id="brilho" min="0" max="100" step="1" value="0" aria-label="Brilho em %">
+  <output id="valor" for="brilho">0</output>%
+  <button id="aplicar" disabled>Aplicar</button>
+  <span id="envio" role="status"></span>
+  <p class="fraco" id="aviso"></p>
+</fieldset>
+<script type="module">
+  import { connect } from '/_devui/v1.js';
+  const $ = (id) => document.getElementById(id);
+  const dev = await connect();
+  // The last portrait and when it arrived. Its age is measured with this tab's own clock from that arrival, never by
+  // comparing the board's time with this one: a stalled owner task sends nothing, and the page must say so.
+  let ultimo = null, chegou = 0;
+  const hora = (ms) => new Date(ms).toLocaleTimeString('pt-BR');
+  const dur = (s) => s < 120 ? `${s} s` : s < 7200 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`;
+  const linhas = (r) => {
+    const d = r.devui || {}, h = r.heap || {}, v = r.versao || {}, o = d.ultimo_offline;
+    return [
+      ['Hora do retrato', r.hora ? `${hora(r.hora)} de ${new Date(r.hora).toLocaleDateString('pt-BR')} (relógio da placa)` : `placa sem relógio; chegou às ${hora(chegou)} (relógio deste navegador)`],
+      ['Retrato nº', r.seq],
+      ['Versão', `app ${v.app}, SDK ${v.sdk}, ESP-IDF ${v.idf}, ${v.chip}`],
+      ['Ligada há', dur(Math.floor(r.uptime_ms / 1000))],
+      ['Motivo do último reinício', r.reinicio],
+      ['Rede', r.rede ? `${r.rede.ssid}, ${r.rede.rssi === null ? 'RSSI não informado' : r.rede.rssi + ' dBm'}, canal ${r.rede.canal}, IP ${r.rede.ip}` : 'sem rede'],
+      ['Heap livre (mínimo)', `${h.livre} B (${h.minimo} B), maior bloco ${h.maior_bloco} B`],
+      ['dma_livre (mínimo)', `${h.dma_livre} B (${h.dma_minimo} B)`],
+      ['OTA', r.ota ? `partição ${r.ota.particao}, imagem ${r.ota.estado}` : '-'],
+      ['Último erro', r.erro ? `${r.erro.texto} (há ${dur(r.erro.ha_s)})` : 'nenhum'],
+      ['devui', `${d.estado}${d.online_s !== undefined ? ` há ${dur(d.online_s)}` : ''}, ${d.reconexoes} reconexões`],
+      ['Último OFFLINE', o ? `${o.motivo}, código ${o.codigo}, há ${dur(o.ha_s)}` : 'nenhum'],
+      ['Folga de pilha (devui, dona)', `${d.folga_pilha} B, ${d.folga_pilha_dona} B`],
+      ['Brilho', `${r.brilho}% (no hardware: ${r.brilho_hw}%)`],
+    ];
+  };
+  const desenhar = () => {
+    const f = $('frescor');
+    if (!ultimo) return;
+    const idade = Math.floor((Date.now() - chegou) / 1000), limite = 3 * (ultimo.periodo_s || 5);
+    const quando = `nº ${ultimo.seq}, das ${hora(ultimo.hora || chegou)}${ultimo.hora ? ' (relógio da placa)' : ' (chegada, relógio deste navegador)'}`;
+    const velho = idade > limite || dev.state !== 'online';
+    f.dataset.frescor = velho ? 'velho' : 'atual';
+    f.textContent = velho
+      ? `VELHO: retrato ${quando}, recebido há ${dur(idade)}. ${dev.state !== 'online' ? 'Sem canal com a placa.' : `A placa não manda retrato novo (espera-se um a cada ${ultimo.periodo_s} s).`}`
+      : `Atual: retrato ${quando}, recebido há ${idade} s.`;
+    $('tabela').classList.toggle('velho', velho);
+  };
+  dev.on('message', (m, meta) => {
+    if (!m || !m.retrato) return;
+    ultimo = m.retrato; chegou = Date.now();
+    const corpo = $('campos');
+    corpo.replaceChildren(...linhas(ultimo).map(([k, v]) => {
+      const tr = document.createElement('tr'), th = document.createElement('th'), td = document.createElement('td');
+      th.textContent = k; td.textContent = String(v); tr.append(th, td); return tr;
+    }));
+    corpo.dataset.seq = ultimo.seq; corpo.dataset.estado = meta.state ? 'sim' : 'não';
+    if (!$('brilho').matches(':active') && $('envio').textContent !== 'enviando…') { $('brilho').value = ultimo.brilho; $('valor').value = ultimo.brilho; }
+    desenhar();
+  });
+  const estado = (st) => {
+    $('canal').textContent = st;
+    $('papel').textContent = `papel: ${dev.user.role}`;
+    const pode = dev.user.canSend;
+    $('aplicar').disabled = st !== 'online' || !pode;
+    $('aviso').textContent = pode ? '' : 'O seu papel só acompanha: o brilho não muda por esta conta.';
+    desenhar();
+  };
+  dev.on('state', estado);
+  estado(dev.state);
+  setInterval(desenhar, 1000);
+  $('brilho').oninput = () => { $('valor').value = $('brilho').value; };
+  $('aplicar').onclick = async () => {
+    const quer = Number($('brilho').value);
+    $('envio').textContent = 'enviando…';
+    // "feito" só com a resposta da task dona, depois de aplicar o brilho (D8): o ACK do callback só diz que a mensagem
+    // entrou na fila dela, e uma task dona travada nunca responde (TIMEOUT).
+    try {
+      const r = await dev.request({ brilho: quer });
+      $('envio').textContent = r && r.brilho === quer ? `feito: ${r.brilho}%` : `a placa respondeu ${JSON.stringify(r)}`;
+    } catch (e) {
+      const code = e && e.code ? e.code : String(e);
+      // sem resposta não prova que nada foi feito (a placa descarta o pedido só depois de 10 s na fila dela, medidos
+      // do callback): o retrato seguinte diz o brilho que ela tem
+      $('envio').textContent = code === 'TIMEOUT' ? 'sem confirmação (TIMEOUT): veja o brilho no próximo retrato' : 'falhou: ' + code;
+    }
+  };
+</script>

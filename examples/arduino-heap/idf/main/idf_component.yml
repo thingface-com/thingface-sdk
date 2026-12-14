@@ -1,0 +1,26 @@
+## F2 T11.3: the managed components of the Arduino core 3.3.12 at the versions its precompiled libraries were built
+## with (tools/<chip>-libs/3.3.12/versions.txt of the core); components/arduino/idf_component.yml asks for ranges.
+dependencies:
+  idf: "==5.5.5"
+  espressif/mdns: "==1.13.1"
+  espressif/esp_modem: "==2.1.0"
+  espressif/esp-zboss-lib: "==1.6.4"
+  espressif/esp-zigbee-lib: "==1.6.8"
+  espressif/esp-dsp: "==1.8.2"
+  espressif/network_provisioning: "==1.0.2"
+  espressif/esp_rainmaker: "==1.16.0"
+  espressif/rmaker_common: "==1.8.6"
+  espressif/rmaker_common_events: "==1.0.0"  # transitive; the solver would take 1.1.0
+  espressif/esp_insights: "==1.3.4"
+  espressif/esp_diag_data_store: "==1.1.1"
+  espressif/esp_diagnostics: "==1.3.4"
+  espressif/cbor: "==0.6.1~4"
+  espressif/qrcode: "==0.1.0~2"
+  espressif/libsodium: "==1.0.22~1"
+  espressif/esp-modbus: "==2.1.3"
+  joltwallet/littlefs: "==1.22.3"
+  chmorgan/esp-libhelix-mp3: "==1.0.3"
+  espressif/lan867x:
+    version: "==2.1.0"
+    rules:
+      - if: "target in [esp32, esp32p4]"

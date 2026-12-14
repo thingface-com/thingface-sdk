@@ -1,0 +1,258 @@
+menu "devui (ThingFace SDK)"
+    config DEVUI_TASK_STACK
+        int "Stack of the SDK's task, in bytes (static)"
+        default 8192 if DEVUI_VAULT
+        default 6144
+        range 2048 16384
+    config DEVUI_WS_TASK_STACK
+        int "Stack of the esp_websocket_client task, in bytes (runs the TLS handshake)"
+        default 6144
+        range 3072 16384
+    config DEVUI_TX_QUEUE
+        int "Send queue, in bytes"
+        default 4096
+        range 512 16384
+        help
+            The app's messages waiting to go out live here, inside the connection's memory: one message at a time
+            when the link is free, more while the cloud's window is closed or the network is slow. A message is
+            taken only when it fits (devui_send answers ESP_ERR_INVALID_SIZE for one that never would, or
+            ESP_ERR_NO_MEM while the queue is full), so the largest message the device sends is this size less 10
+            bytes, up to 4,096 B, and the HELLO says so to the cloud (MAX_TX_MSG). 2048 saves 2 KB of heap and 1024
+            saves 3 KB, for a product whose device sends small messages; a bigger queue holds more messages, not
+            bigger ones. What the device receives does not change.
+    config DEVUI_BUFFERS_IN_PSRAM
+        bool "The application's buffers in the PSRAM (the messages' copies only)"
+        depends on SPIRAM
+        default n
+        help
+            Off, every buffer of the port, and the core's reassembly of a message that arrives in more than one frame,
+            is taken from the internal RAM (on the ESP32-P4, the DMA-capable DRAM), never by a plain malloc, which
+            with CONFIG_SPIRAM_USE_MALLOC may hand out PSRAM. One exception still uses the C library's malloc, and so
+            follows CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (internal first up to it, 16 KB by default, or PSRAM when the
+            internal RAM is short): the esp_websocket_client's own buffers. On, only the application's buffers go to
+            the PSRAM (the copy of each devui_send and devui_reply, each frame received, and the reassembly of a
+            message in more than one frame), when it has room: never the SDK's stack, its connection state or the path
+            of the lwIP (scope §17). On the ESP32-P4, turn it on only after the corruption trigger of the scope (a
+            restart in the middle of a transfer) is tested with it: the Wi-Fi in the PSRAM corrupted the heap there.
+    config DEVUI_VAULT
+        bool "The vault mode: end-to-end encryption of the browser sessions (F3 T8.2)"
+        default n
+        help
+            Builds in the vault mode (spec devui.1 §13i, proposal P79): with devui_config_t.vault, the browser
+            sessions trade only messages sealed end to end with the portal's frame (Noise_XXpsk3_25519_AESGCM_SHA256;
+            the X25519 of the Everest/HACL* inside the IDF's mbedTLS, AES-GCM by the hardware), and the cloud sees
+            sizes and times, never the content. The PSK is born on the device and goes to the user outside the cloud
+            (devui_vault_psk_text). Costs: ~12 KB of flash (the LED example on the S3, 31/10), ~2.6 KB more in the
+            connection's state (heap), a handshake of ~135 ms per tab on the ESP32, 26 B per message; and more stack
+            in the SDK's task during a handshake: the X25519 of the HACL* alone takes ~1.8 KB (static frames of the
+            RISC-V gcc, 31/10), ~2.8 KB with the core's frames above the message's, more with the Xtensa's windows;
+            the 6 KB task had 3.8 to 4.2 KB free without the vault, under the 1 KB of margin of the scope with it, so
+            the task's default goes to 8 KB with it (on the S3 of 01/11, 4,396 B free after real handshakes through the
+            cloud, with the access list in the NVS and the app's callback). devui_start itself draws or loads the keys
+            and signs the attestation on the caller's stack (~3.7 KB on the S3): the IDF's default main task (3,584 B)
+            overflows; give the task that calls devui_start 5 KB or more. Off: devui_config_t.vault is refused
+            (ESP_ERR_NOT_SUPPORTED) and nothing of it is built.
+    choice DEVUI_TRUST
+        prompt "Trust profile: the endpoint and the roots of the firmware (F1 T2.10)"
+        default DEVUI_TRUST_RELEASE
+        help
+            Which endpoint DEVUI_CONFIG_DEFAULT() names and which roots and order keys the firmware carries (scope
+            §6.5, §10.4, §10.5). The build checks them when it is configured (tools/devui_trust.py) and finds them
+            again in the app image after the link.
+        config DEVUI_TRUST_RELEASE
+            bool "Release: gw-v1.thingface.com and the production roots only (a product, also in development)"
+            help
+                The firmware of a product, also while it is being developed (§6.5): gw-v1.thingface.com:443, the two
+                production roots and the three order keys, each pinned by the SDK (trust/production.sha256). Any
+                other root or key, a test or staging one included, does not compile; devui_start refuses another
+                host, port or ca_pem (ESP_ERR_NOT_SUPPORTED). The production roots and order keys came from the
+                ceremony of 19/11/2026 (TM.8) and are in trust/release. The endpoint gw-v1.thingface.com serves the
+                production chain (since the 0.6.1); gw.thingface.com keeps the staging chain of the fleet in the
+                field, the dev profile's endpoint.
+        config DEVUI_TRUST_DEV
+            bool "Development of the service: the staging and test roots (the SDK's and the test builds)"
+            help
+                The SDK's and the test builds: the staging roots of the SDK (trust/staging/roots.pem) and, when
+                named below, the roots of the test environment, and the SDK's staging order keys
+                (trust/staging/order-*.pub.pem); a production root or order key is refused. The default endpoint
+                is the service's (gw.thingface.com:443, which serves the staging chain; the release build's is gw-v1, with the
+                production one, after the TM.8 of 19/11; decision of 16/10); the app may name another host, port and ca_pem (a test gateway and its
+                CA, as the LED example's main/ca.pem): only the release build refuses them.
+        config DEVUI_ENDPOINT_TEST
+            bool "Test or self-host: another endpoint and its roots"
+            help
+                DEVUI_CONFIG_DEFAULT() points to the host and port below, and a config with no ca_pem gets the
+                roots of the file below: a test gateway, or a self-hosted cloud. A product never uses this.
+    endchoice
+    config DEVUI_RELEASE_TRUST_DIR
+        string "Release: folder with the production's public files (empty: the SDK's trust/release)"
+        depends on DEVUI_TRUST_RELEASE
+        default ""
+        help
+            The public files the ceremony writes (roots.pem, order-active.pub.pem, order-backup.pub.pem,
+            order-continuity.pub.pem), absolute or relative to the project, and the cloud's owner key, owner.pub.pem
+            (required: without it the release build fails; owner-next.pub.pem optional). Whichever folder, each must
+            be the one pinned in the SDK's trust/production.sha256.
+    config DEVUI_DEV_HOST
+        string "Development: the endpoint's host (as in its certificate)"
+        depends on DEVUI_TRUST_DEV
+        default "gw.thingface.com"
+    config DEVUI_DEV_PORT
+        int "Development: the endpoint's port"
+        depends on DEVUI_TRUST_DEV
+        range 1 65535
+        default 443
+    config DEVUI_DEV_TEST_ROOTS
+        string "Development: file with the test environment's roots (PEM; empty: none)"
+        depends on DEVUI_TRUST_DEV
+        default ""
+        help
+            Absolute or relative to the project. They are trusted beside the staging roots of the SDK.
+    config DEVUI_ENDPOINT_HOST
+        string "Endpoint host (as in its certificate)"
+        depends on DEVUI_ENDPOINT_TEST
+        default "gw.thingface.com"
+    config DEVUI_ENDPOINT_PORT
+        int "Endpoint port"
+        depends on DEVUI_ENDPOINT_TEST
+        range 1 65535
+        default 443
+    config DEVUI_ENDPOINT_ROOTS
+        string "File with the endpoint's roots (PEM), absolute or relative to the project"
+        depends on DEVUI_ENDPOINT_TEST
+        default "devui_roots.pem"
+    config DEVUI_ORDER_KEYS_DIR
+        string "Development, test or self-host: folder with the three order keys (empty: see below)"
+        depends on !DEVUI_TRUST_RELEASE
+        default ""
+        help
+            order-active.pub.pem, order-backup.pub.pem and order-continuity.pub.pem (scope §10.5), absolute or
+            relative to the project. Empty: in the development build, the SDK's staging order keys
+            (trust/staging, decision of 16/10); in the test or self-host build, none (the handler of TRUST_ORDER,
+            before the F2, then refuses every order). The release build always takes the pinned production ones.
+    config DEVUI_FACTORY_ID
+        bool "Factory identity: a key that survives the factory reset (F3 T5.1; off: the key in the devui NVS)"
+        default n
+        help
+            Off (the default), the device's P-256 key lives in the SDK's NVS partition devui, and
+            devui_factory_reset() erases it: the device comes back with another device_id (scope §8.2, item 3).
+            On, the key is the factory's (scope §6.11, §8.2 item 6, D15): devui_factory_reset() keeps it, and the
+            device comes back with the same device_id. Where it lives, by chip (below). The SDK never burns an eFuse
+            nor turns on flash encryption: the manufacturer does (scope §6.12). With the factory's eFuse missing, the
+            key is never born and devui_start fails (ESP_ERR_NOT_FOUND), so a unit off the line is never mistaken
+            for one with a factory identity. The partition table needs the partitions of
+            partitions/factory-id.csv (the SDK's table plus devui_id, and nvs_keys on the ESP32).
+    choice DEVUI_FACTORY_ID_SCHEME
+        prompt "Where the factory key lives"
+        depends on DEVUI_FACTORY_ID
+        default DEVUI_FACTORY_ID_ECDSA if IDF_TARGET_ESP32P4
+        default DEVUI_FACTORY_ID_FLASH_ENC if IDF_TARGET_ESP32
+        default DEVUI_FACTORY_ID_HMAC
+        config DEVUI_FACTORY_ID_HMAC
+            bool "P-256 in the NVS partition devui_id, encrypted by keys derived from the HMAC key in eFuse (C3, S3, C6)"
+            depends on SOC_HMAC_SUPPORTED
+            help
+                The XTS keys of the partition devui_id are HMAC-SHA256 of the eFuse key (purpose HMAC_UP) over
+                the IDF's seeds, as the IDF's nvs_sec_provider derives them, so its tools read it. The DS of these
+                chips signs only RSA (scope §6.12), so the P-256 key itself stays in the NVS, born on the chip.
+        config DEVUI_FACTORY_ID_ECDSA
+            bool "The ECDSA key in eFuse, used by the ECDSA peripheral (P4)"
+            depends on SOC_ECDSA_SUPPORTED
+            select MBEDTLS_HARDWARE_ECDSA_SIGN if !EFUSE_VIRTUAL
+            help
+                The private key never leaves the eFuse (purpose ECDSA_KEY, little endian, burned by the
+                manufacturer): the peripheral signs the HELLO with a deterministic nonce and exports the public key.
+        config DEVUI_FACTORY_ID_FLASH_ENC
+            bool "P-256 in the NVS partition devui_id, encrypted by keys in the nvs_keys partition under flash encryption (ESP32)"
+            depends on IDF_TARGET_ESP32
+            help
+                The ESP32 has neither HMAC nor DS (scope §6.1): the XTS keys of devui_id sit in the partition
+                nvs_keys, which flash encryption protects. With flash encryption off, devui_start fails.
+    endchoice
+    config DEVUI_FACTORY_HMAC_KEY_ID
+        int "The eFuse key holding the HMAC key (0 = KEY0 ... 5 = KEY5)"
+        depends on DEVUI_FACTORY_ID_HMAC
+        range 0 5
+        default 0
+    config DEVUI_FACTORY_ECDSA_KEY_ID
+        int "The eFuse key holding the ECDSA key (0 = KEY0 ... 5 = KEY5)"
+        depends on DEVUI_FACTORY_ID_ECDSA
+        range 0 5
+        default 0
+    config DEVUI_ECC_IRAM
+        bool "ESP32: the P-256 arithmetic of mbedTLS in IRAM (TLS opening and HELLO signature)"
+        depends on IDF_TARGET_ESP32
+        default y
+        help
+            The ESP32 has no ECC accelerator: the TLS opening (the chain, the ECDHE, the server's signature) and the
+            HELLO's signature are P-256 arithmetic in software, run from the flash cache. Its speed then depends on
+            where the linker happens to put that code: on 27/10, with the same mbedTLS and the same sdkconfig, the SDK
+            of 085925a signed in 261-271 ms and checked the chain in 1.2-1.5 s, against 207-216 ms and 1.0-1.1 s for
+            the SDK of 2feb9fa (160 MHz), only because more code before it moved it in the cache. On, the
+            P-256 objects of mbedTLS (bignum_core, bignum_alt, esp_bignum, ecp, ecp_curves; linker.lf) go to IRAM:
+            about 14.4 KB of IRAM and 0.5 KB of DRAM, with the times of 2feb9fa whatever else the firmware links.
+            Off, they stay in the flash.
+    config DEVUI_MEASURE_LOG
+        bool "Log the measurements of T7.4 (signature time, opening by step) at each connection"
+        default n
+    config DEVUI_TEST_TLS_RECORDS
+        bool "Test only: log the size of the TLS records received (measurement of T7.6)"
+        depends on MBEDTLS_DEBUG
+        default n
+    config DEVUI_LOCAL
+        bool "Local mode: the UI on the LAN and on the app's AP (devui_local)"
+        default n
+        select HTTPD_WS_SUPPORT
+        select HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT
+        select HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT
+        help
+            devui_local() serves the board's own UI, the lib and /_devui/env at http://<its IP>/ (port 80), behind the
+            board's login with the local password (F3 T9.1, spec §13g, P77). Off by default: the HTTP server's flash
+            and RAM only in the products that use it. Without it devui_local() answers ESP_ERR_NOT_SUPPORTED.
+
+    config DEVUI_LOCAL_TABS
+        int "Local tabs at once"
+        depends on DEVUI_LOCAL
+        range 1 4
+        default 2
+        help
+            Browsers with the UI open on the LAN at the same time; one more gets 503 at the upgrade and tries again.
+
+    config DEVUI_TEST_HOOKS
+        bool "Test only: read the test hooks from the NVS at devui_start (never in a product)"
+        depends on !DEVUI_TRUST_RELEASE
+        default n
+        help
+            Not in a release build (CONFIG_DEVUI_TRUST_RELEASE): a hook there weakens the product (floor_any, the
+            clock floor), so the release never offers it, and devui_esp.c does not compile with both.
+            With this on, devui_start reads the namespace devui_test of the default NVS partition (strings, written by
+            the example's serial command, tools/teste_serial.py) and applies the hooks set there:
+              no_quota=1    the port does not apply the plan's quota (control of F1 T2.2: the gateway answers 4429)
+              fixed_ping=1  keep the client's fixed ping of 30 s, ignoring the server's (control of F1 T2.4)
+              ignore_net=1  after the first connection, ignore the network events (control of T7.9)
+              sign_delay=N  add N ms to every signature (control of the T7.4 measurement; it used 100)
+              measure=1     log the measurements of T7.4 and T7.15, as DEVUI_MEASURE_LOG
+              proto10=1     announce protocol 1.0 and ignore PAIR as an unknown type, logging it (control of
+                            F1 T1.4); pairing is then refused
+              floor_any=1   the clock floor rises with any verified leaf, as in the F0, with no limit of 397
+                            days (control of F1 T2.12)
+              wdt_no_pause=1  with task_wdt, the SDK's task stays in the Task WDT during its waits for the
+                            network (control of F1 T3.2: a long wait triggers the watchdog)
+              stall_task=1  once online, the SDK's task stops for good, out of any pause (control of F1 T3.2,
+                            the sibling of a product's own stall control: with task_wdt, the watchdog names it)
+              stack_late=1  the SDK's task is born with its stack taken from the heap after the DRAM ran out, as a
+                            task created late (control of F1 T3.3: the check of the stack's address must say so,
+                            and devui_start refuses it with ESP_FAIL, item 27 (3) of the F1's decisions of 15/10)
+              cb_nolock=1   the app's callbacks with no lock (devui_sync_t NULL, item 12a): the control of the
+                            concurrent swap of a callback (item 13 (c) of the decisions of 15/10)
+              cb_pump=N     the SDK's task calls the message callback N times (1 to 100) a turn of its loop (~50
+                            a second), with a message of session 0, through the path of a page's message
+              cb_cost=1     measures the two critical sections of each message (item 13 (d)): at devui_start,
+                            1000 in a row with the port's lock and with none; then the average of the messages
+                            every 5 s
+              order_wait=N  a trust order that waits does so N seconds of operation, not 7 days (F2 T10.3: the rules
+                            of the wait, the trial and the return proven on the board in minutes)
+              order_cont=N  the continuity key holds after N seconds of operation without a LIFE, not 90 days
+            With it off, none of this code, its strings or devui_test_stall_ws is in the binary
+            (tools/check_test_hooks.py).
+endmenu

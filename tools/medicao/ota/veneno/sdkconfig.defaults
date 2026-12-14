@@ -1,0 +1,8 @@
+# A volta automática do bootloader (o app novo começa em PENDING_VERIFY e, se cair antes de se confirmar, o
+# bootloader volta ao anterior) e a tabela de partições do SDK (dois slots OTA e a devui).
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../../ports/esp-idf/devui/partitions.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# o panic imprime e reinicia (o padrão), para que o bootloader decida no boot seguinte
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y

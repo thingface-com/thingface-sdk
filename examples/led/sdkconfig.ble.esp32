@@ -1,0 +1,9 @@
+# Improv over BLE on the ESP32 (the IDF reads this file after sdkconfig.ble when the target is esp32): Wi-Fi, BT and the
+# SDK overflow its IRAM (by 5.212 B, measured on 24/10), so the FreeRTOS functions go to the flash, as the IDF's own
+# bleprph_wifi_coex example does on this chip.
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+# The controller for one peripheral connection that never scans (the heap it keeps: README, "Improv pelo BLE").
+CONFIG_BTDM_CTRL_BLE_MAX_CONN=1
+CONFIG_BTDM_BLE_SCAN_DUPL=n
+CONFIG_BTDM_CTRL_FULL_SCAN_SUPPORTED=n
+CONFIG_BTDM_BLE_ADV_REPORT_FLOW_CTRL_SUPP=n

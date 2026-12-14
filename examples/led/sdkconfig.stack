@@ -1,0 +1,2 @@
+# T7.8: the stack of the SDK's task at 2 KB (FreeRTOS reports the overflow); with sdkconfig.test and heap=1.
+CONFIG_DEVUI_TASK_STACK=2048

@@ -1,0 +1,747 @@
+# Mutations of the core that the conformance vectors must kill (tools/mutate.py).
+# One per line: <file> :: <exact text, unique in the file> ==> <replacement>
+# A mutation that survives means a rule of the spec has no vector watching it.
+
+core/src/devui_proto.c :: if (len < DEVUI_HDR_SIZE) { ==> if (len < 1) {
+core/src/devui_proto.c :: out->session = devui_get_u16(buf + 2); ==> out->session = devui_get_u16(buf + 3);
+core/src/devui_proto.c :: ((uint32_t)p[3] << 24) ==> ((uint32_t)p[3] << 16)
+core/src/devui_proto.c :: if ((size_t)len > it->left - 3) { ==> if ((size_t)len > it->left - 2) {
+core/src/devui_proto.c :: return in_range(t, DEVUI_TLV_ROLE, DEVUI_TLV_SESSION_KIND); ==> return in_range(t, DEVUI_TLV_ROLE, DEVUI_TLV_REOPENED);
+core/src/devui_rx.c :: if (len > rx->cfg.max_rx_frame) { ==> if (len > rx->cfg.max_rx_frame + 1u) {
+core/src/devui_rx.c :: if (!devui_type_is_known(h.type)) { ==> if (h.type == 0xFFu) {
+core/src/devui_rx.c :: bool ok = h.type == DEVUI_T_ERROR || ==> bool ok = 1 ||
+core/src/devui_rx.c :: } else if (is_handshake_type(h.type) && direction_ok(rx->cfg.role, h.type)) { ==> } else if (0) {
+core/src/devui_rx.c :: if (!direction_ok(rx->cfg.role, h.type)) { ==> if (0) {
+core/src/devui_rx.c :: if (h.session != DEVUI_SESSION_CONN) { ==> if (0) {
+core/src/devui_rx.c :: bool zero_ok = (h.type == DEVUI_T_DATA && cloud && (h.flags & DEVUI_F_REPLY) == 0) || ==> bool zero_ok = (h.type == DEVUI_T_DATA && cloud) ||
+core/src/devui_rx.c :: if (h.session >= DEVUI_SESSION_LOCAL_MIN) { ==> if (h.session > DEVUI_SESSION_INVALID) {
+core/src/devui_rx.c :: } else if (h.type == DEVUI_T_CREDIT && !cloud) { ==> } else if (0) {
+core/src/devui_rx.c :: } else if (h.type != DEVUI_T_SESSION_OPEN && !devui_rx_session_is_open(rx, h.session)) { ==> } else if (0) {
+core/src/devui_rx.c :: return t == DEVUI_T_ACK || t == DEVUI_T_ERROR || t == DEVUI_T_CREDIT || ==> return t == DEVUI_T_ACK || t == DEVUI_T_CREDIT ||
+core/src/devui_rx.c :: continues = s != NULL && s->id == h.id; ==> continues = 0;
+core/src/devui_rx.c :: if (h.id <= rx->last_id) { ==> if (h.id < rx->last_id) {
+core/src/devui_rx.c :: if ((f & (uint8_t)~allowed) != 0) { ==> if (0) {
+core/src/devui_rx.c :: : (uint8_t)(DEVUI_F_MORE | DEVUI_F_TEXT | DEVUI_F_ACK_REQ | DEVUI_F_REQUEST); ==> : (uint8_t)(DEVUI_F_MORE | DEVUI_F_TEXT | DEVUI_F_ACK_REQ | DEVUI_F_REQUEST | DEVUI_F_REPLY);
+core/src/devui_rx.c :: continue; /* unknown, or known but not for this frame: ignored */ ==> return false;
+core/src/devui_rx.c :: if (fixed != 0 ? tlv.len != fixed : tlv.len > max) { ==> if (fixed != 0 ? tlv.len > fixed : tlv.len > max) {
+core/src/devui_rx.c :: return false; /* known TLV repeated */ ==> (void)0;
+core/src/devui_rx.c :: if (st == DEVUI_TLV_TRUNCATED) { ==> if (0) {
+core/src/devui_rx.c :: if (!(seen[req[i] >> 3] & (uint8_t)(1u << (req[i] & 7u)))) { ==> if (0) {
+core/src/devui_rx.c :: if (tlv.type == DEVUI_TLV_SIGNATURE && it.left != 0) { ==> if (0) {
+core/src/devui_rx.c :: if (s != NULL && s->id != h->id) { ==> if (0) {
+core/src/devui_rx.c :: if (s != NULL && (s->dead || s->flags != flags)) { ==> if (s != NULL && s->dead) {
+core/src/devui_rx.c :: if ((s != NULL ? s->len : 0u) + plen > rx->cfg.max_rx_msg) { ==> if ((s != NULL ? s->len : 0u) + plen > rx->cfg.max_rx_msg + 1u) {
+core/src/devui_rx.c :: uint8_t flags = (uint8_t)(h->flags & DEVUI_F_DEFINED & ~DEVUI_F_MORE); ==> uint8_t flags = (uint8_t)(h->flags & ~DEVUI_F_MORE);
+core/src/devui_rx.c :: drop_slots_of(rx, session); ==> (void)rx;
+core/src/devui_rx.c :: if (devui_rx_session_is_open(rx, h.session)) { ==> if (0) {
+core/src/devui_rx.c :: set_out(out, DEVUI_RX_EMIT, DEVUI_CODE_QUOTA); ==> set_out(out, DEVUI_RX_CONTROL, 0);
+core/src/devui_rx.c :: if (!rx->bundle_want_open) { ==> if (0) {
+core/src/devui_rx.c :: devui_rx_set_phase(rx, DEVUI_PHASE_READY); ==> (void)0;
+
+# Connection (test_conn) and retry policy (test_backoff).
+core/src/devui_conn.c :: out[p++] = (uint8_t)host_len; ==> out[p++] = (uint8_t)(host_len + 1u);
+core/src/devui_conn.c :: memcpy(c->prev_conn_id, c->conn_id, 8); ==> (void)0;
+core/src/devui_conn.c :: if (s->pending >= c->cfg.session_window / 2u) { ==> if (s->pending > c->cfg.session_window) {
+core/src/devui_conn.c :: uint8_t f = (uint8_t)(flags | (off + n < len ? DEVUI_F_MORE : 0u)); ==> uint8_t f = flags;
+core/src/devui_conn.c :: if ((uint64_t)c->uplink_in_flight + len > c->params.uplink_window) { ==> if (0) {
+core/src/devui_conn.c :: (void)send_built(c, DEVUI_T_ACK, 0, o.hdr.session, o.hdr.id, 0); ==> (void)0;
+core/src/devui_conn.c :: delay = c->goaway_at > now ? (uint32_t)(c->goaway_at - now) : 0u; ==> delay = 0u;
+core/src/devui_conn.c :: delay = 600000u; /* clone: wait 10 min (scope §6.6) */ ==> delay = 1000u;
+core/src/devui_conn.c :: c->deadline = UINT64_MAX; /* close once; the port reports the close */ ==> (void)0;
+core/src/devui_conn.c :: p->effective_sessions = 0; /* limbo: no session (scope §6.11) */ ==> (void)0;
+core/src/devui_conn.c :: return tx_queue(c, (uint8_t)((flags & DEVUI_F_TEXT) | DEVUI_F_REPLY), true, session, request_id, data, len); ==> return tx_queue(c, (uint8_t)(flags & DEVUI_F_TEXT), true, session, request_id, data, len);
+core/src/devui_conn.c :: c->uplink_in_flight -= n; ==> (void)n;
+core/src/devui_conn.c :: memcpy(c->device_id, hash, 16); /* the first 128 bits (D7) */ ==> memcpy(c->device_id, hash + 1, 16);
+core/src/devui_backoff.c :: return DEVUI_BACKOFF_FLOOR_MS + devui_backoff_uniform(0, top, rnd); ==> return devui_backoff_uniform(0, top, rnd);
+core/src/devui_backoff.c :: uint32_t top = growth < room ? (uint32_t)growth : room; ==> uint32_t top = (uint32_t)growth;
+core/src/devui_backoff.c :: if (healthy) { ==> if (0) {
+core/src/devui_backoff.c :: return devui_backoff_uniform(0, DEVUI_BACKOFF_QUICK_MS, rnd); ==> return devui_backoff_uniform(0, b->window_ms, rnd);
+core/src/devui_backoff.c :: return devui_backoff_uniform(period_ms / 2u, period_ms / 2u * 3u, rnd); ==> return period_ms;
+core/src/devui_backoff.c :: b->window_ms = window_ms < DEVUI_BACKOFF_WINDOW_FLOOR_MS  ? DEVUI_BACKOFF_WINDOW_FLOOR_MS ==> b->window_ms = 0 ? DEVUI_BACKOFF_WINDOW_FLOOR_MS
+core/src/devui_conn.c :: if (!devui_tlv_allowed(frame_type, t.type)) { ==> if (0) {
+# Not listed, equivalent today: the allowed-TLV guard inside tlv_get_in. Every call asks for a TLV its frame allows;
+# the guard stays for future calls.
+
+# Packer (tests/test_pack.py and tests/test_bundle.c).
+tools/devui_pack.py :: gz = gzip_member(raw) ==> gz = __import__("gzip").compress(raw, compresslevel=9, mtime=None)
+tools/devui_pack.py :: bytes.fromhex("1f8b08000000000002ff") ==> bytes.fromhex("1f8b080000000000020a")
+tools/devui_pack.py :: c = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS) ==> c = zlib.compressobj(6, zlib.DEFLATED, -zlib.MAX_WBITS)
+tools/devui_pack.py :: zlib.crc32(raw).to_bytes(4, "little") ==> zlib.adler32(raw).to_bytes(4, "little")
+tools/devui_pack.py :: files.sort(key=lambda f: f[0].encode("utf-8")) ==> files.sort(key=lambda f: f[0], reverse=True)
+tools/devui_pack.py :: if any(low.startswith(r) or low == r.rstrip("/") for r in RESERVED): ==> if any(rel.startswith(r) for r in RESERVED):
+tools/devui_pack.py :: if ext not in EXTENSIONS: ==> if False:
+tools/devui_pack.py :: if len(files) > MAX_FILES: ==> if len(files) > MAX_FILES + 1:
+tools/devui_pack.py :: "container_sha256": hashlib.sha256(container).hexdigest(), ==> "container_sha256": hashlib.sha256(container[1:]).hexdigest(),
+tools/devui_pack.py :: "deflate": deflate_name(), ==> "deflate": "zlib",
+tools/devui_pack.py :: if size > room: ==> if size > room + 1:
+# The cloud's ceilings and P27 (F1 T2.15): the two MAX_* values are pinned to the spec by test_ceilings_are_the_specs,
+# and compared with the server's source by test_ceilings_match_the_server when it is beside the SDK.
+tools/devui_pack.py :: MAX_CONTAINER = 512 * 1024 ==> MAX_CONTAINER = 512 * 1000
+tools/devui_pack.py :: MAX_RAW_TOTAL = 4 * 1024 * 1024 ==> MAX_RAW_TOTAL = 4 * 1000 * 1000
+tools/devui_pack.py :: if total > MAX_RAW_TOTAL: ==> if total >= MAX_RAW_TOTAL:
+tools/devui_pack.py :: if size > MAX_CONTAINER: ==> if size >= MAX_CONTAINER:
+tools/devui_pack.py :: check_raw_total(sum(os.path.getsize(full) for _, full in files)) ==> check_raw_total(max(os.path.getsize(full) for _, full in files))
+tools/devui_pack.py :: check_raw_total(sum(r for _, _, _, r in entries)) ==> pass
+tools/devui_pack.py :: check_container(len(container)) ==> pass
+tools/devui_pack.py :: container, files = pack(a.web, check_ceilings=not a.skip_ceilings) ==> container, files = pack(a.web)
+tools/devui_pack.py :: files.sort(key=lambda f: f[0].encode("utf-8")) ==> files.sort(key=lambda f: hash(f[0]))
+tools/devui_pack.py :: return f"zlib-ng {ng}" if ng else f"zlib {zlib.ZLIB_VERSION}" ==> return f"zlib {zlib.ZLIB_VERSION}"
+
+# Bundle upload from the device (test_conn: test_bundle_upload).
+core/src/devui_conn.c :: ? (uint64_t)c->params.uplink_window - c->uplink_in_flight - DEVUI_UPLOAD_RESERVE ==> ? (uint64_t)c->params.uplink_window - c->uplink_in_flight
+core/src/devui_conn.c :: c->upload_offset = off; /* from the HELLO_ACK */ ==> c->upload_offset = 0;
+core/src/devui_conn.c :: c->upload_offset = off; /* from the BUNDLE_WANT */ ==> c->upload_offset = 0;
+core/src/devui_conn.c :: c->upload_offset += (uint32_t)n; ==> c->upload_offset += (uint32_t)n + 1u;
+core/src/devui_conn.c :: hal->crypto.sha256(hal->crypto.ctx, cfg->bundle, cfg->bundle_size, c->bundle_hash) != DEVUI_OK || ==> hal->crypto.sha256(hal->crypto.ctx, cfg->bundle + 1, cfg->bundle_size - 1, c->bundle_hash) != DEVUI_OK ||
+
+core/src/devui_conn.c :: c->ev.bundle_done(c->ev.ctx, result); ==> (void)result;
+core/src/devui_conn.c :: if (c->state == DEVUI_CONN_READY && len >= DEVUI_HDR_SIZE && buf[0] == DEVUI_T_DATA) { ==> if (0) {
+# Revisão de 13/10: P29 (custo mínimo por quadro), janela que cabe um quadro, P30 (mensagem velha descartada).
+core/src/devui_conn.c :: cost < DEVUI_MIN_FRAME_COST ? DEVUI_MIN_FRAME_COST : cost ==> cost
+core/src/devui_conn.c :: if (c->cfg.session_window < DEVUI_MIN_FRAME_COST || ==> if (0 ||
+core/src/devui_conn.c :: (c->cfg.max_rx_frame > DEVUI_HDR_SIZE && c->cfg.session_window < c->cfg.max_rx_frame - DEVUI_HDR_SIZE)) { ==> 0) {
+core/src/devui_conn.c :: if (age <= (int64_t)DEVUI_TTL_MS) { ==> if (1) {
+core/src/devui_conn.c :: if (!c->clock_seen || off < c->clock_offset) { ==> if (1) {
+core/src/devui_conn.c :: if (s->dropping && s->drop_id == id) { ==> if (0) {
+core/src/devui_conn.c :: c->clock_mark = gw; ==> c->clock_mark = 0;
+# F1 T2.3: CREDIT above what is in flight is a 4400; the waits a server asks for are capped at 10 min.
+core/src/devui_backoff.c :: window_ms > DEVUI_BACKOFF_CEIL_MAX_MS ? DEVUI_BACKOFF_CEIL_MAX_MS ==> 0 ? DEVUI_BACKOFF_CEIL_MAX_MS
+core/src/devui_conn.c :: retry = retry > DEVUI_BACKOFF_CEIL_MAX_MS ? DEVUI_BACKOFF_CEIL_MAX_MS : retry; /* §6.9 */ ==> (void)0;
+core/src/devui_conn.c :: within = within > DEVUI_BACKOFF_CEIL_MAX_MS ? DEVUI_BACKOFF_CEIL_MAX_MS : within; /* §6.9 */ ==> (void)0;
+# F1 T2.1 and T2.2: the send queue, in order, with tx_ready; the local quota.
+core/src/devui_conn.c :: if (c->txq_len == 0 && (uint64_t)c->uplink_in_flight + len <= c->params.uplink_window) { ==> if ((uint64_t)c->uplink_in_flight + len <= c->params.uplink_window) {
+core/src/devui_conn.c :: if (c->txq_refused && c->txq_len <= DEVUI_CONN_TXQ / 2u) { ==> if (c->txq_refused) {
+core/src/devui_conn.c :: c->txq_refused = true; ==> (void)0;
+core/src/devui_conn.c :: if (!c->cfg.quota_in_port && !devui_quota_take(&c->quota, now_ms(c), len)) { ==> if (0) {
+core/src/devui_conn.c :: c->tx_id++; /* given now, when it leaves (spec §3.3) */ ==> (void)0;
+core/src/devui_quota.c :: *tokens = *tokens + add > cap ? cap : *tokens + add; ==> *tokens = *tokens + add;
+core/src/devui_conn.c :: c->cfg.max_tx_msg = DEVUI_CONN_TXQ - DEVUI_CONN_TXQ_HDR; ==> (void)0;
+# F1 T1.2: a reserved type is ignored, without an ERROR or a close (test_conn: test_reserved_types_ignored).
+core/src/devui_rx.c :: set_out(out, DEVUI_RX_IGNORE, 0); /* P7 */ ==> set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
+core/src/devui_conn.c :: log_hex(c, DEVUI_LOG_INFO, "unknown frame type ", o.hdr.type, " ignored (P7)"); ==> c->hal.transport.close(c->hal.transport.ctx, DEVUI_CODE_BAD_FRAME);
+# F1 T1.3: PAIR and UNPAIR in the codec and the receiver (the conformance vectors).
+core/src/devui_proto.c :: case DEVUI_T_PAIR:   /* F1, 1.1 */ ==> case 0xEEu:
+core/src/devui_proto.c :: case DEVUI_T_UNPAIR: /* F1, 1.1 */ ==> case 0xEFu:
+core/src/devui_proto.c :: {DEVUI_TLV_PAIR_CODE, 8, 0}, ==> {DEVUI_TLV_PAIR_CODE, 9, 0},
+core/src/devui_proto.c :: {DEVUI_TLV_PAIR_TTL_S, 2, 0}, ==> {DEVUI_TLV_PAIR_TTL_S, 1, 0},
+core/src/devui_proto.c :: {DEVUI_TLV_PAIR_BASE_URL, 0, 128}, ==> {DEVUI_TLV_PAIR_BASE_URL, 0, 129},
+core/src/devui_proto.c :: || t == DEVUI_TLV_PAIR_BASE_URL || ==> || 0 ||
+core/src/devui_proto.c :: return in_range(t, DEVUI_TLV_PAIR_OP, DEVUI_TLV_PAIR_RESULT); ==> return in_range(t, DEVUI_TLV_PAIR_OP, DEVUI_TLV_PAIR_PRESSES);
+core/src/devui_rx.c :: case DEVUI_T_PAIR: /* each operation has its side (pair_valid) */ ==> case 0xEEu:
+core/src/devui_rx.c :: case DEVUI_T_UNPAIR: /* the reset (§6.4) only goes up */ ==> case 0xEFu:
+core/src/devui_rx.c :: case DEVUI_T_UNPAIR: /* F1 */ ==> case 0xEFu:
+core/src/devui_rx.c :: case DEVUI_T_PAIR:   /* F1 */ ==> case 0xEEu:
+core/src/devui_rx.c :: case DEVUI_T_PAIR: REQ(pair); ==> case 0xEEu: REQ(pair);
+core/src/devui_rx.c :: if (v == 0) { ==> if (0) {
+core/src/devui_rx.c :: return from_device == cloud && find_tlv(payload, len, need1, &t) && ==> return find_tlv(payload, len, need1, &t) &&
+core/src/devui_rx.c :: need2 = DEVUI_TLV_PAIR_TTL_S; ==> need2 = 0;
+core/src/devui_rx.c :: need1 = DEVUI_TLV_PAIR_RESULT; ==> need1 = DEVUI_TLV_PAIR_OP;
+core/src/devui_rx.c :: need1 = DEVUI_TLV_PAIR_PRESSES; ==> need1 = DEVUI_TLV_PAIR_OP;
+# F1 T2.6: pairing in the core (test_conn: test_pair_*, test_unpair, test_unknown_logged_and_1_0_mode). Not listed,
+# equivalent today: the code wiped from memory once pairing ends (hygiene: nothing reads it afterwards), and the guards
+# of devui_conn_unpair, whose connection stops right there.
+core/src/devui_conn.c :: proto_version[1] = (uint8_t)(k->proto_1_0 ? 0u : 2u); ==> proto_version[1] = 0u;
+core/src/devui_conn.c :: proto_version[1] = (uint8_t)(k->proto_1_0 ? 0u : 2u); ==> proto_version[1] = 2u;
+core/src/devui_conn.c :: static const char crockford[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; ==> static const char crockford[] = "0123456789ABCDEFGHIJKMNPQRSTVWXY";
+core/src/devui_conn.c :: v = (v << 8) | r[i]; ==> v = (v << 4) | r[i];
+core/src/devui_conn.c :: out[i - 1] = crockford[v & 31u]; ==> out[i - 1] = crockford[v & 15u];
+core/src/devui_conn.c :: v >>= 5; ==> v >>= 4;
+core/src/devui_conn.c :: out[0] = '\0'; ==> (void)out;
+core/src/devui_conn.c :: return rc; /* the entropy guard refused: no code is born weak */ ==> (void)rc;
+core/src/devui_conn.c :: ? "&c=" : "?c=", 3); ==> ? "&c=" : "?k=", 3);
+core/src/devui_conn.c :: if (n > 0) { /* never a host of the firmware: only the base the cloud sent (Q16) */ ==> if (1) {
+core/src/devui_conn.c :: e.url = url; ==> (void)url;
+core/src/devui_conn.c :: uint16_t left = now >= c->pair_expires ? 0u : (uint16_t)((c->pair_expires - now) / 1000u); ==> uint16_t left = (uint16_t)DEVUI_PAIR_TTL_S;
+core/src/devui_conn.c :: return; /* offline: it goes with the next HELLO_ACK of the limbo */ ==> (void)0;
+core/src/devui_conn.c :: (void)put_u8(p, cap, &used, DEVUI_TLV_PAIR_OP, DEVUI_PAIR_OP_CODE); ==> (void)put_u8(p, cap, &used, DEVUI_TLV_PAIR_OP, DEVUI_PAIR_OP_CONFIRM);
+core/src/devui_conn.c :: c->pair_sent = true; ==> (void)0;
+core/src/devui_conn.c :: c->pair_active = false; /* pairing stops: no code is better than a weak one */ ==> (void)0;
+core/src/devui_conn.c :: c->pair_expires = now + DEVUI_PAIR_TTL_S * 1000u; ==> c->pair_expires = now + DEVUI_PAIR_TTL_S * 100u;
+core/src/devui_conn.c :: pair_emit(c, DEVUI_PAIR_EV_CODE, (uint16_t)DEVUI_PAIR_TTL_S); ==> (void)0;
+core/src/devui_conn.c :: if (c->cfg.proto_1_0) { /* no pairing in 1.0 */ ==> if (0) {
+core/src/devui_conn.c :: if (c->owner == OWNER_OWNED) { /* refused locally (spec §6.4) */ ==> if (0) {
+core/src/devui_conn.c :: c->pair_active = rc == DEVUI_OK; ==> c->pair_active = true;
+core/src/devui_conn.c :: if (!c->button_open) { ==> if (0) {
+core/src/devui_conn.c :: c->presses++; ==> (void)0;
+core/src/devui_conn.c :: c->last_press = now_ms(c); ==> (void)0;
+core/src/devui_conn.c :: if (c->pair_active && now + DEVUI_PAIR_RENEW_BEFORE_MS >= c->pair_expires) { ==> if (c->pair_active && now >= c->pair_expires) {
+core/src/devui_conn.c :: ((c->presses > 0 && now - c->last_press >= DEVUI_PAIR_CONFIRM_AFTER_MS) || now >= c->button_end)) { ==> (now >= c->button_end)) {
+core/src/devui_conn.c :: ((c->presses > 0 && now - c->last_press >= DEVUI_PAIR_CONFIRM_AFTER_MS) || now >= c->button_end)) { ==> (c->presses > 0 && now - c->last_press >= DEVUI_PAIR_CONFIRM_AFTER_MS)) {
+core/src/devui_conn.c :: c->button_open = false; /* one CONFIRM per BUTTON */ ==> (void)0;
+core/src/devui_conn.c :: if (c->presses > 0 && c->state == DEVUI_CONN_READY) { ==> if (c->state == DEVUI_CONN_READY) {
+core/src/devui_conn.c :: (void)put_u8(p, cap, &used, DEVUI_TLV_PAIR_PRESSES, c->presses); ==> (void)put_u8(p, cap, &used, DEVUI_TLV_PAIR_PRESSES, (uint8_t)(c->presses + 1u));
+core/src/devui_conn.c :: if (n < 8 || memcmp(v, "https://", 8) != 0) { ==> if (0) {
+core/src/devui_conn.c :: if (v[i] < 0x21u || v[i] > 0x7Eu) { ==> if (0) {
+core/src/devui_conn.c :: if (strlen(c->pair_base) == n && memcmp(c->pair_base, v, n) == 0) { ==> if (0) {
+core/src/devui_conn.c :: c->hal.storage.store(c->hal.storage.ctx, DEVUI_STORE_PAIR_BASE_KEY, v, n) != DEVUI_OK) { ==> 0) {
+core/src/devui_conn.c :: hal->storage.load(hal->storage.ctx, DEVUI_STORE_PAIR_BASE_KEY, c->pair_base, &bl) == DEVUI_OK && ==> 0 &&
+core/src/devui_conn.c :: pair_store_base(c, t.value, t.len); ==> (void)t;
+core/src/devui_conn.c :: owner_set(c, c->params.owned ? OWNER_OWNED : OWNER_LIMBO); ==> owner_set(c, OWNER_LIMBO);
+core/src/devui_conn.c :: if (was == OWNER_LIMBO && c->owner == OWNER_OWNED) { ==> if (c->owner == OWNER_OWNED) {
+core/src/devui_conn.c :: } else if (was == OWNER_OWNED && c->owner == OWNER_LIMBO) { ==> } else if (c->owner == OWNER_LIMBO) {
+core/src/devui_conn.c :: if (c->owner == OWNER_OWNED) { /* a code never goes to an owner */ ==> if (0) {
+core/src/devui_conn.c :: c->pair_active = false; /* nor is it renewed for one */ ==> (void)0;
+core/src/devui_conn.c :: } else if (c->pair_sent) { ==> } else if (0) {
+core/src/devui_conn.c :: } else if (c->pair_expires > now + DEVUI_PAIR_RESEND_MIN_MS) { ==> } else if (c->pair_expires >= now + DEVUI_PAIR_RESEND_MIN_MS) {
+core/src/devui_conn.c :: pair_send_code(c, now); /* the active code, again: more than 60 s left */ ==> (void)now;
+core/src/devui_conn.c :: if (c->owner == OWNER_OWNED) { /* BUTTON is for the limbo */ ==> if (0) {
+core/src/devui_conn.c :: c->button_open = true; ==> c->button_open = false;
+core/src/devui_conn.c :: c->presses = 0; ==> (void)0;
+core/src/devui_conn.c :: c->button_end = now_ms(c) + (uint64_t)ttl * 1000u; ==> c->button_end = now_ms(c) + 60000u;
+core/src/devui_conn.c :: pair_emit(c, DEVUI_PAIR_EV_BUTTON, ttl); ==> (void)ttl;
+core/src/devui_conn.c :: if (r == 0) { ==> if (r == 1) {
+core/src/devui_conn.c :: c->pair_active = false; /* paired: the code was used */ ==> (void)0;
+core/src/devui_conn.c :: log_hex(c, DEVUI_LOG_INFO, "unknown PAIR operation ", op, " ignored (P7)"); ==> (void)op;
+core/src/devui_conn.c :: m[nb + 2] = hex[v >> 4]; ==> m[nb + 2] = hex[v & 15u];
+core/src/devui_conn.c :: pair_take_hello_ack(c, o->data, o->len); ==> (void)0;
+core/src/devui_conn.c :: pair_after_hello_ack(c, was); ==> (void)was;
+core/src/devui_conn.c :: pair_on_frame(c, o->data, o->len); ==> (void)0;
+core/src/devui_conn.c :: if (c->cfg.proto_1_0 && len >= DEVUI_HDR_SIZE && len <= c->rx.cfg.max_rx_frame && ==> if (0 &&
+core/src/devui_conn.c :: if (c->cfg.proto_1_0 && len >= DEVUI_HDR_SIZE && len <= c->rx.cfg.max_rx_frame && ==> if (c->cfg.proto_1_0 && len >= DEVUI_HDR_SIZE &&
+core/src/devui_conn.c :: c->button_open = false; /* a CONFIRM only goes on the connection its BUTTON came on */ ==> (void)0;
+core/src/devui_conn.c :: if (code == DEVUI_CODE_UNLINKED && c->owner == OWNER_OWNED) { ==> if (0) {
+core/src/devui_conn.c :: owner_set(c, OWNER_LIMBO); /* unlinked by the cloud: back to the limbo with the same key (spec §6.4) */ ==> (void)0;
+core/src/devui_conn.c :: rc = send_built(c, DEVUI_T_UNPAIR, 0, DEVUI_SESSION_CONN, ++c->tx_id, 0); /* no TLV, no answer (§6.4) */ ==> rc = DEVUI_OK;
+core/src/devui_conn.c :: if (c->state == DEVUI_CONN_READY && !c->cfg.proto_1_0) { ==> if (c->state == DEVUI_CONN_READY) {
+core/src/devui_conn.c :: devui_conn_stop(c); /* then the close with 1000 */ ==> (void)0;
+core/src/devui_conn.c :: pair_tick(c, now); ==> (void)now;
+core/src/devui_conn.c :: c->pair_sent = false;  /* the active code goes again with this connection's HELLO_ACK */ ==> (void)0;
+
+# Decisions of 14/10 (the answers of the second round). Each one has its revert, seen failing.
+# 1. The entropy guard only for the key and the code: the jitter draws from the common RNG.
+core/src/devui_conn.c :: c->hal.crypto.random_common != NULL ? c->hal.crypto.random_common : c->hal.crypto.random; ==> c->hal.crypto.random;
+core/src/devui_conn.c :: c->hal.crypto.random_common != NULL ? c->hal.crypto.random_common : c->hal.crypto.random; ==> c->hal.crypto.random != NULL ? c->hal.crypto.random : c->hal.crypto.random_common;
+core/src/devui_conn.c :: rc = crypto->random(crypto->ctx, r, sizeof r); ==> rc = (crypto->random_common != NULL ? crypto->random_common : crypto->random)(crypto->ctx, r, sizeof r);
+# 2. The factory reset keeps the clock floor and what the device keeps of the trust orders (F2 T10.3), and only them.
+core/src/devui_conn.c :: return strcmp(key, DEVUI_STORE_FLOOR_KEY) == 0 || ==> return 0 ||
+core/src/devui_conn.c :: return strcmp(key, DEVUI_STORE_FLOOR_KEY) == 0 || ==> return strncmp(key, DEVUI_STORE_FLOOR_KEY, 3) == 0 ||
+core/src/devui_conn.c :: return strcmp(key, DEVUI_STORE_FLOOR_KEY) == 0 || ==> return strcmp(key, DEVUI_STORE_FLOOR_KEY) != 0 ||
+# 3. PAIRED and UNPAIRED from the last owner stored.
+core/src/devui_conn.c :: hal->storage.load(hal->storage.ctx, DEVUI_STORE_OWNER_KEY, &stored, &ol) == DEVUI_OK) { ==> 0) {
+core/src/devui_conn.c :: c->hal.storage.store(c->hal.storage.ctx, DEVUI_STORE_OWNER_KEY, &owner, 1) != DEVUI_OK) { ==> 0) {
+core/src/devui_conn.c :: if (c->owner == owner) { ==> if (0) {
+core/src/devui_conn.c :: c->owner = owner; ==> (void)owner;
+# 4. The URL takes "&c=" when the base has a "?" already.
+core/src/devui_conn.c :: strchr(c->pair_base, '?') != NULL ? "&c=" : "?c=" ==> 0 ? "&c=" : "?c="
+core/src/devui_conn.c :: strchr(c->pair_base, '?') != NULL ? "&c=" : "?c=" ==> strchr(c->pair_base, '?') != NULL ? "?c=" : "?c="
+# 5. A session of a kind other than browser (0) or API (2; F3 B18) (SESSION_KIND 1: the tunnel, or one unknown) is
+#    refused at once: SESSION_CLOSE with 4400 (device/session-open/tunnel-*, kind-*-refused); the API's opens, and the
+#    port is told its kind (tests/test_conn.c, test_api_session_opens); the HELLO announces it, but in the 1.0 mode.
+core/src/devui_rx.c :: } else if (kind_refused(payload, plen)) { ==> } else if (0) {
+core/src/devui_rx.c :: t.value[0] != DEVUI_SESSION_KIND_BROWSER && t.value[0] != DEVUI_SESSION_KIND_API; ==> t.value[0] != DEVUI_SESSION_KIND_BROWSER;
+core/src/devui_rx.c :: t.value[0] != DEVUI_SESSION_KIND_BROWSER && t.value[0] != DEVUI_SESSION_KIND_API; ==> t.value[0] > DEVUI_SESSION_KIND_API;
+core/src/devui_rx.c :: t.value[0] != DEVUI_SESSION_KIND_BROWSER && t.value[0] != DEVUI_SESSION_KIND_API; ==> t.value[0] == DEVUI_SESSION_KIND_BROWSER;
+core/src/devui_conn.c :: kind = t.value[0]; /* 0 or 2 ==> kind = DEVUI_SESSION_KIND_BROWSER; /* 0 or 2
+core/src/devui_conn.c :: uint32_t options = k->options | (k->proto_1_0 ? 0u : DEVUI_OPT_API_SESSIONS); ==> uint32_t options = k->options;
+core/src/devui_conn.c :: uint32_t options = k->options | (k->proto_1_0 ? 0u : DEVUI_OPT_API_SESSIONS); ==> uint32_t options = k->options | DEVUI_OPT_API_SESSIONS;
+core/src/devui_rx.c :: set_out(out, DEVUI_RX_EMIT, DEVUI_CODE_BAD_FRAME); ==> set_out(out, DEVUI_RX_EMIT, DEVUI_CODE_QUOTA);
+core/src/devui_rx.c :: out->emit_type = DEVUI_T_SESSION_CLOSE; /* never opened ==> out->emit_type = DEVUI_T_ERROR; /* never opened
+core/src/devui_conn.c :: o.code == DEVUI_CODE_QUOTA ? "session refused: above EFFECTIVE_SESSIONS (4429)" ==> 1 ? "session refused: above EFFECTIVE_SESSIONS (4429)"
+# 6. An unknown PAIR_OP is ignored by the receiver and logged, as an unknown type (P7).
+core/src/devui_rx.c :: return -1; /* an operation this version does not know */ ==> return 1;
+core/src/devui_rx.c :: set_out(out, DEVUI_RX_IGNORE, 0); /* an unknown operation ==> set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME); /* an unknown operation
+core/src/devui_conn.c :: if (o.hdr.type == DEVUI_T_PAIR) { /* an operation this version does not know ==> if (0) { /* an operation this version does not know
+core/src/devui_conn.c :: uint8_t op = tlv_get_in(DEVUI_T_PAIR, o.data, o.len, DEVUI_TLV_PAIR_OP, &t) ? t.value[0] : 0u; ==> uint8_t op = 0u;
+# 7. The rest of a refused message (4413, or 4400 for a piece whose flags changed) is refused with 4400 until another
+#    id takes the key (§7.3, P43): the slot stays as a dead mark (cloud/limit/reply-*, cloud/more/reply-flags-mismatch,
+#    cloud/reply/tail-per-session, test_rx_oom).
+core/src/devui_rx.c :: if (s != NULL && (s->dead || s->flags != flags)) { ==> if (s != NULL && s->flags != flags) {
+core/src/devui_rx.c :: s->dead = true; ==> s->dead = false;
+core/src/devui_rx.c :: s = slot_new(rx); /* refused at its first piece: no slot yet */ ==> s = NULL;
+core/src/devui_rx.c :: s->id = h->id; /* dead for this id only */ ==> s->id = 0;
+core/src/devui_rx.c :: refuse(rx, s, h, reply, flags, out, DEVUI_CODE_TOO_LARGE); /* no memory for it ==> slot_clear(s); set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_TOO_LARGE); /* no memory for it
+
+# F1 T2.3: CREDIT above what is in flight is a 4400 on the device side too, in the receiver, with vectors
+# (device/credit/*, the `sent` directive); the connection notes what it sends there.
+core/src/devui_rx.c :: if (in_flight == NULL || bytes > *in_flight) { ==> if (in_flight == NULL) {
+core/src/devui_rx.c :: *in_flight -= bytes; ==> (void)bytes;
+core/src/devui_rx.c :: rx->uplink_in_flight += bytes; /* the uplink window is the connection's (spec §8) */ ==> (void)bytes;
+core/src/devui_rx.c :: in_flight = i < 0 ? NULL : &rx->in_flight[i]; ==> in_flight = &rx->uplink_in_flight;
+core/src/devui_conn.c :: devui_rx_note_sent(&c->rx, DEVUI_SESSION_CONN, (uint32_t)len); /* its CREDIT is checked there (spec §8) */ ==> (void)0;
+core/src/devui_conn.c :: devui_rx_note_sent(&c->rx, DEVUI_SESSION_CONN, (uint32_t)n); ==> (void)0;
+# F1 T2.8: HEAP_MIN and STACK_SLACK in every HELLO, and absent when not measured (test_hello_health).
+core/src/devui_conn.c :: ok = v == DEVUI_HEALTH_UNKNOWN || put_u32(p, cap, &used, DEVUI_TLV_HEAP_MIN, v); ==> ok = put_u32(p, cap, &used, DEVUI_TLV_HEAP_MIN, v);
+core/src/devui_conn.c :: ok = v == DEVUI_HEALTH_UNKNOWN || put_u32(p, cap, &used, DEVUI_TLV_STACK_SLACK, v); ==> ok = put_u32(p, cap, &used, DEVUI_TLV_STACK_SLACK, v);
+core/src/devui_conn.c :: if (ok && k->stack_slack != NULL) { /* P17, F1 T2.8 */ ==> if (0) {
+# F1 T2.9: the pseudonym of the SESSION_OPEN reaches the app (test_session_open_user).
+core/src/devui_conn.c :: user = t.value; /* 8 bytes: the receiver checked the size (§4.1) */ ==> (void)t;
+# Decision of 15/10: 4410 reconnects with the normal backoff, back to the limbo (test_backoff, test_conn).
+core/src/devui_backoff.c :: return normal_delay(b, rnd); /* 4410: a normal failure */ ==> return periodic(DEVUI_BACKOFF_HOURLY_MS, rnd);
+# F1 T2.12 (Q24): the clock floor rises at most 397 days per leaf (test_floor_next, edges 397 d and 397 d + 1 s).
+core/src/devui_conn.c :: if (floor <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && not_before > floor + DEVUI_FLOOR_MAX_RISE_S) { ==> if (0) {
+core/src/devui_conn.c :: if (floor <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && not_before > floor + DEVUI_FLOOR_MAX_RISE_S) { ==> if (floor <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && not_before >= floor + DEVUI_FLOOR_MAX_RISE_S) {
+core/src/devui_conn.c :: if (floor <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && not_before > floor + DEVUI_FLOOR_MAX_RISE_S) { ==> if (floor <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && not_before > floor + DEVUI_FLOOR_MAX_RISE_S + 1) {
+core/src/devui_conn.c :: if (floor <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && not_before > floor + DEVUI_FLOOR_MAX_RISE_S) { ==> if (floor <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && cand > floor + DEVUI_FLOOR_MAX_RISE_S) {
+# Review of T2.12: the 397-day bound never overflows int64_t (a floor near INT64_MAX; UBSan, and the wrap on MSVC).
+core/src/devui_conn.c :: if (floor <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && not_before > floor + DEVUI_FLOOR_MAX_RISE_S) { ==> if (not_before > floor + DEVUI_FLOOR_MAX_RISE_S) {
+core/src/devui_conn.c :: return floor; /* too far ahead to be vouched for: the leaf is accepted, the floor stays (Q24) */ ==> return cand > floor ? cand : floor;
+core/src/devui_conn.c :: int64_t cand = int_not_after != 0 && not_before > int_not_after ? int_not_after : not_before; ==> int64_t cand = not_before;
+core/src/devui_conn.c :: int64_t cand = int_not_after != 0 && not_before > int_not_after ? int_not_after : not_before; ==> int64_t cand = not_before > int_not_after ? int_not_after : not_before;
+core/src/devui_conn.c :: return cand > floor ? cand : floor; ==> return cand;
+core/include/devui/devui_conn.h :: #define DEVUI_FLOOR_MAX_RISE_S 34300800 /* ==> #define DEVUI_FLOOR_MAX_RISE_S 34387200 /*
+# Review of T2.12 (scope §6.5): the leaf is refused against the floor only, valid up to it (test_leaf_expired).
+core/src/devui_conn.c :: return not_after < floor; /* a leaf valid up to the floor itself still passes */ ==> return not_after <= floor;
+core/src/devui_conn.c :: return not_after < floor; /* a leaf valid up to the floor itself still passes */ ==> return false;
+# Decision of 15/10 (review of T2.12): the build date, the floor's start, is the SDK's newest commit; an explicit
+# SOURCE_DATE_EPOCH more than a day after it fails the build, and so does a date before 2024 or unreadable
+# (test_build_epoch: edges 1 d and 1 d + 1 s); the component and its package go through it (test_check_lock).
+cmake/DevuiBuildEpoch.cmake :: if(NOT explicit AND NOT commit STREQUAL "") ==> if(0)
+cmake/DevuiBuildEpoch.cmake :: if(explicit AND NOT commit STREQUAL "") ==> if(0)
+cmake/DevuiBuildEpoch.cmake :: set(explicit ON) ==> set(explicit OFF)
+cmake/DevuiBuildEpoch.cmake :: if(ahead GREATER DEVUI_BUILD_EPOCH_SLACK_S) ==> if(0)
+cmake/DevuiBuildEpoch.cmake :: if(ahead GREATER DEVUI_BUILD_EPOCH_SLACK_S) ==> if(ahead GREATER_EQUAL DEVUI_BUILD_EPOCH_SLACK_S)
+cmake/DevuiBuildEpoch.cmake :: set(DEVUI_BUILD_EPOCH_SLACK_S 86400) ==> set(DEVUI_BUILD_EPOCH_SLACK_S 86401)
+cmake/DevuiBuildEpoch.cmake :: math(EXPR ahead "${epoch} - ${commit}") ==> math(EXPR ahead "${commit} - ${epoch}")
+cmake/DevuiBuildEpoch.cmake :: if(NOT epoch MATCHES "^[0-9]+$" OR epoch LESS 1704067200) ==> if(NOT epoch MATCHES "^[0-9]+$")
+cmake/DevuiBuildEpoch.cmake :: if(NOT epoch MATCHES "^[0-9]+$" OR epoch LESS 1704067200) ==> if(epoch LESS 1704067200)
+ports/esp-idf/devui/CMakeLists.txt :: devui_build_epoch(devui_build_epoch "${sdk}") ==> string(TIMESTAMP devui_build_epoch "%s" UTC)
+tools/pack_component.py :: ("cmake/DevuiBuildEpoch.cmake", "cmake/DevuiBuildEpoch.cmake"), ==> 
+tools/check_security_txt.py :: if t <= now: ==> if t < now:
+tools/check_security_txt.py :: elif t > now + datetime.timedelta(days=MAX_AHEAD_DAYS): ==> elif False:
+tools/check_security_txt.py :: if not contacts: ==> if False:
+tools/check_security_txt.py :: elif len(expires) > 1: ==> elif False:
+tools/check_security_txt.py :: if len(languages) > 1: ==> if len(languages) > 2:
+tools/check_security_txt.py :: if name not in KNOWN: ==> if False:
+tools/check_security_txt.py :: and value.lower().startswith("http://"): ==> and False:
+tools/check_security_txt.py :: if not value.lower().startswith(("mailto:", "tel:", "https://")): ==> if False:
+tools/check_security_txt.py :: if not errors and fields["expires"] - now < datetime.timedelta(days=margin): ==> if False:
+.well-known/security.txt :: Expires: 20 ==> Expires: 19
+tools/check_security_txt.py :: if not rest.startswith(" "): ==> if False:
+tools/check_security_txt.py :: if text and not text.endswith("\n"): ==> if False:
+tools/check_security_txt.py :: if "\r" in line: ==> if False:
+tools/check_security_txt.py :: "thingface-hub/docs/security/security.txt e thingface-sdk/.well-known/security.txt (um teste do SDK " ==> "docs/security/security.txt (um teste do SDK "
+# The race found by F1 T3.1: the app's callbacks swapped while the SDK's task calls them (devui_cb.c, test_cb). The
+# lock is watched by ThreadSanitizer too (the tsan job); here, by the stress (the pair split by a put between its two
+# reads: calls with the wrong context and after their put returned, dozens a second).
+core/src/devui_cb.c :: *fn = slot->fn; ==> g->sync.unlock(g->sync.ctx); *fn = slot->fn; g->sync.lock(g->sync.ctx);
+core/src/devui_cb.c :: busy = !inside && earlier_running(g, slot, gen); ==> busy = 0;
+core/src/devui_cb.c :: busy = !inside && earlier_running(g, slot, gen); ==> busy = earlier_running(g, slot, gen);
+core/src/devui_cb.c :: return (uint32_t)(a - b) > 0x7FFFFFFFu; ==> return a != b;
+core/src/devui_cb.c :: return (uint32_t)(a - b) > 0x7FFFFFFFu; ==> return a < b;
+core/src/devui_cb.c :: if (c->slot == slot && older(c->gen, gen)) { ==> if (older(c->gen, gen)) {
+core/src/devui_cb.c :: if (c->who == me) { ==> if (0) {
+core/src/devui_cb.c :: if (*fn != NULL) { ==> if (0) {
+core/src/devui_cb.c :: *p = call->next; ==> (void)0;
+core/src/devui_cb.c :: gen = ++slot->gen; ==> gen = slot->gen;
+# ... a port of one thread (devui_sync_t NULL = no lock, item 12a of the decisions of 15/10, answered on 16/10)
+core/src/devui_cb.c :: return (s->lock != NULL) + (s->unlock != NULL) + (s->self != NULL) + (s->pause != NULL); ==> return 4;
+core/src/devui_cb.c :: return (s->lock != NULL) + (s->unlock != NULL) + (s->self != NULL) + (s->pause != NULL); ==> return 0;
+core/src/devui_cb.c :: return (s->lock != NULL) + (s->unlock != NULL) + (s->self != NULL) + (s->pause != NULL); ==> return (s->lock != NULL) * 4;
+core/src/devui_cb.c :: return n == 0 || n == 4; ==> return 1;
+core/src/devui_cb.c :: if (n != 4) { /* a devui_sync_t half set: refused, nothing stored */ ==> if (0) {
+core/src/devui_cb.c :: if (n != 4) { /* a devui_sync_t half set: no callback is ever called through it */ ==> if (0) {
+core/src/devui_cb.c :: if (sync_set(&g->sync) != 4) { ==> if (sync_set(&g->sync) == 0) {
+core/src/devui_cb.c :: slot->gen++; ==> (void)0;
+core/src/devui_cb.c :: return (*fn = slot->fn) != NULL; /* no call list ==> *fn = slot->fn; return 0; /* no call list
+# DEVUI_EV_CLOCK_SET (decision of 16/10): the CHALLENGE's time to the port, and the rule of an invalid clock (test_conn)
+core/src/devui_conn.c :: c->ev.server_time(c->ev.ctx, devui_get_u64(t.value)); ==> (void)0;
+core/src/devui_conn.c :: o->len, DEVUI_TLV_SERVER_TIME_MS, &t)) { ==> o->len, DEVUI_TLV_NONCE, &t)) {
+core/src/devui_conn.c :: return now_s < floor_s && server_s >= floor_s && !capped; ==> return now_s < floor_s && !capped;
+core/src/devui_conn.c :: return now_s < floor_s && server_s >= floor_s && !capped; ==> return server_s >= floor_s && !capped;
+core/src/devui_conn.c :: return now_s < floor_s && server_s >= floor_s && !capped; ==> return now_s <= floor_s && server_s >= floor_s && !capped;
+core/src/devui_conn.c :: return now_s < floor_s && server_s >= floor_s && !capped; ==> return now_s < floor_s && server_s > floor_s && !capped;
+core/src/devui_conn.c :: int64_t server_s = (int64_t)(server_ms / 1000u); ==> int64_t server_s = (int64_t)server_ms;
+# the cap of the server's time (decision of 16/10, afternoon): floor + DEVUI_FLOOR_MAX_RISE_S, as the floor's own
+core/src/devui_conn.c :: return now_s < floor_s && server_s >= floor_s && !capped; ==> return now_s < floor_s && server_s >= floor_s;
+core/src/devui_conn.c :: bool capped = floor_s <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && server_s > floor_s + DEVUI_FLOOR_MAX_RISE_S; ==> bool capped = floor_s <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && server_s >= floor_s + DEVUI_FLOOR_MAX_RISE_S;
+core/src/devui_conn.c :: bool capped = floor_s <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && server_s > floor_s + DEVUI_FLOOR_MAX_RISE_S; ==> bool capped = floor_s <= INT64_MAX - DEVUI_FLOOR_MAX_RISE_S && server_s > floor_s + DEVUI_FLOOR_MAX_RISE_S + 1;
+tools/devui_pack.py :: f"partições do SDK, {SDK_PARTITION_TABLE} (no pacote do Registry, partitions.csv do componente " ==> f"partições do SDK (no pacote do Registry, partitions.csv do componente "
+tools/devui_pack.py :: SDK_PARTITION_TABLE = "ports/esp-idf/devui/partitions.csv" ==> SDK_PARTITION_TABLE = "examples/led/partitions.csv"
+tools/pack_component.py :: "partitions.csv", "partitions/single-app-2mb.csv", ==> "partitions/single-app-2mb.csv",
+tools/devui_pack.py :: "CONFIG_PARTITION_TABLE_CUSTOM=y, CONFIG_PARTITION_TABLE_CUSTOM_FILENAME com o caminho dela e " ==> "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME com o caminho dela e "
+tools/devui_pack.py :: "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y no sdkconfig, como em ==> "no sdkconfig, como em
+# F2 T11.1: the Arduino layer (tests/arduino/test_arduino.cpp): the pairing code on the serial once per limbo, the
+# app's events after the shell's, and each method its function of devui.h; the hello world through it.
+arduino/src/DevUI.cpp :: s_pairingAsked.store(r == ESP_OK || r == DEVUI_ERR_HAS_OWNER); ==> s_pairingAsked.store(r == ESP_OK);
+arduino/src/DevUI.cpp :: if (!s_pairingAsked.load()) { ==> if (1) {
+arduino/src/DevUI.cpp ::         s_pairingAsked.store(false); ==>         (void)0;
+arduino/src/DevUI.cpp :: bool asked = s_pairingAsked.exchange(false); ==> bool asked = s_pairingAsked.load();
+arduino/src/DevUI.cpp :: devui_on_event(onSdkEvent, nullptr); ==> (void)0;
+arduino/src/DevUI.cpp ::     callAppEvent(ev); ==>     (void)ev;
+arduino/src/DevUI.cpp :: reinterpret_cast<DevUIClass::EventCallback>(fn)(ev, ctx); ==> reinterpret_cast<DevUIClass::EventCallback>(fn)(ev, nullptr);
+# review of T11.1: the app's pairs as devui.h keeps them (the swap waits for a call in another task), the exception
+# stopped in the shell, the SDK holding no DevUIClass, and a begin refused leaving the code asked
+arduino/src/DevUI.cpp :: devui_cb_put(&s_cbs, &s_appMessage, reinterpret_cast<devui_cb_fn_t>(cb), ctx); ==> s_appMessage.fn = reinterpret_cast<devui_cb_fn_t>(cb), s_appMessage.ctx = ctx;
+arduino/src/DevUI.cpp :: devui_cb_put(&s_cbs, &s_appEvent, reinterpret_cast<devui_cb_fn_t>(cb), ctx); ==> s_appEvent.fn = reinterpret_cast<devui_cb_fn_t>(cb), s_appEvent.ctx = ctx;
+arduino/src/DevUI.cpp :: devui_on_message(onSdkMessage, nullptr); ==> (void)0;
+arduino/src/DevUI.cpp :: ", which, e.what()); ==> ", which, e.what()); (void)e; throw;
+arduino/src/DevUI.cpp :: ", which); ==> ", which); throw;
+arduino/src/DevUI.cpp :: s_pairingAsked.compare_exchange_strong(none, asked); ==> (void)none;
+arduino/src/DevUI.cpp :: if (!Serial) { ==> if (0) {
+arduino/src/DevUI.cpp :: Serial.begin(115200); ==> Serial.begin(9600);
+arduino/src/DevUI.cpp :: esp_log_level_set("devui", ESP_LOG_WARN); ==> esp_log_level_set("devui", ESP_LOG_ERROR);
+arduino/src/DevUI.cpp :: cfg.manifest_size = ui.manifest_size; ==> (void)0;
+arduino/src/DevUI.cpp :: return devui_send(session, data, len, flags); ==> return devui_send(session, data, len, 0);
+arduino/src/DevUI.cpp :: ev->pair_code, ev->pair_code + 4, ==> ev->pair_code, ev->pair_code,
+arduino/src/DevUI.cpp :: if (ev->pair_url != nullptr) { ==> if (ev->pair_url == nullptr) {
+arduino/src/DevUI.cpp :: if (r != ESP_OK) { ==> if (0) {
+# F2 T11.1: the hello worlds against the scope's text (test_check_hello) and the Arduino package (test_pack_arduino).
+tools/check_hello.py :: if want == got: ==> if True:
+tools/check_hello.py :: if open_at < 0 or sec[line_end:open_at].strip() != "": ==> if open_at < 0:
+tools/check_hello.py :: return SKIP if a.skip_without_scope else 2 ==> return 0
+tools/check_hello.py :: if b < 0 or e < 0 or e < b or text.count(MARK_BEGIN) != 1 or text.count(MARK_END) != 1: ==> if b < 0 or e < b:
+tools/pack_arduino.py :: if os.path.isfile(p) and sha256(p) != want: ==> if 0:
+tools/pack_arduino.py :: if meta.get("license") != "Apache-2.0": ==> if 0:
+tools/pack_arduino.py :: if not m or m.group(1) != meta.get("version") or m.group(2) != meta.get("registry_component_hash"): ==> if not m:
+tools/pack_arduino.py :: if p.get("version") != want: ==> if 0:
+tools/pack_arduino.py :: if p.get("name", "").lower().startswith("arduino"): ==> if 0:
+tools/pack_arduino.py :: if not p.get(f, "").strip(): ==> if 0:
+tools/pack_arduino.py :: if os.path.isfile(p) and sha256(p) != sha256(os.path.join(ARDUINO, "src", name)): ==> if 0:
+tools/pack_arduino.py :: for n in sorted({n for n in lower if lower.count(n) > 1}): ==> for n in []:
+tools/pack_arduino.py :: if os.path.isfile(os.path.join(src, LOCAL)) != endpoint: ==> if 0:
+tools/pack_arduino.py :: copy(os.path.join(PORT, "include", "devui.h"), os.path.join(src, "devui", "devui.h")) ==> copy(os.path.join(PORT, "include", "devui.h"), os.path.join(src, "devui.h"))
+tools/pack_arduino.py :: if not host or not port.isdigit() or not 1 <= int(port) <= 65535: ==> if 0:
+tools/pack_arduino.py :: out += trust_problems(src, endpoint) ==> pass
+tools/pack_arduino.py :: if len(keys) != 3 or any(k == bytes(65) for k in keys): ==> if 0:
+tools/pack_arduino.py :: if [d for _, d in devui_trust.pem_blocks(gen_roots)] != der: ==> if 0:
+tools/pack_arduino.py :: if production and text != trust_text(PRODUCTION_ROOTS, PRODUCTION_ORDER_KEYS): ==> if 0:
+tools/pack_arduino.py :: if pins.get(role) != h: ==> if 0:
+tools/pack_arduino.py :: rows[:count] + [bytes(65)] * (count - len(rows)) ==> rows[:count]
+# Decision of 15/10 (DP29 of the F2): the size warning by the target's room, the smallest one without a target or
+# with one never measured (test_pack); the room checked against the build by check_app_room.py, run by ci_idf_led.sh,
+# and the IDF_TARGET that devui_add_bundle passes the packer (test_app_room).
+tools/devui_pack.py :: if target in DEFAULT_TABLE_ROOM: ==> if False:
+tools/devui_pack.py :: return min(((t, r) for t, r in DEFAULT_TABLE_ROOM.items() if r >= 0), key=lambda kv: kv[1]) ==> return max(((t, r) for t, r in DEFAULT_TABLE_ROOM.items() if r >= 0), key=lambda kv: kv[1])
+tools/devui_pack.py :: for t, r in DEFAULT_TABLE_ROOM.items() if r >= 0), key ==> for t, r in DEFAULT_TABLE_ROOM.items()), key
+tools/devui_pack.py :: if not IDF_TARGET_NAME.match(name): ==> if 0:
+tools/devui_pack.py :: IDF_TARGET_NAME = re.compile(r"^(esp32[a-z0-9]*|linux)$") ==> IDF_TARGET_NAME = re.compile(r"^(esp32[a-z0-9-]*|linux)$")
+tools/devui_pack.py :: ap.add_argument("--target", type=idf_target, ==> ap.add_argument("--target",
+tools/devui_pack.py :: misfit = f" (no {', '.join(misfit)}, o exemplo nem cabe nela)" if misfit else "" ==> misfit = ""
+tools/devui_pack.py :: if room < 0: ==> if 0:
+tools/devui_pack.py :: if chip != target: ==> if 0:
+tools/devui_pack.py :: for w in warnings(len(container), a.target): ==> for w in warnings(len(container)):
+tools/devui_pack.py :: DEFAULT_APP_SIZE = 1024 * 1024 ==> DEFAULT_APP_SIZE = 1000 * 1000
+tools/check_app_room.py :: if room < want: ==> if room < want - 1:
+tools/check_app_room.py :: room = devui_pack.DEFAULT_APP_SIZE - len(data) ==> room = devui_pack.DEFAULT_APP_SIZE - len(data) + 1
+tools/check_app_room.py :: if PRESENT not in data: ==> if 0:
+tools/check_app_room.py :: if target not in devui_pack.DEFAULT_TABLE_ROOM: ==> if 0:
+tools/ci_idf_led.sh :: python "$root/tools/check_app_room.py" "$target" "build/$target/devui_led.bin" ==> true
+tools/ci_idf_led.sh :: ca_size=619 ==> ca_size=623
+tools/ci_idf_led.sh :: ci_inputs=1 ==> ci_inputs=0
+tools/ci_idf_led.sh :: [ "$(cat sdkconfig.local)" = "$ci_wifi" ] && ==> true &&
+tools/ci_idf_led.sh :: [ "$(wc -c < main/ca.pem)" -eq "$ca_size" ] && ==> true &&
+tools/ci_idf_led.sh :: = "subject=$ci_ca_subject" ]; then ==> != "" ]; then
+cmake/DevuiBundle.cmake :: list(APPEND opts --target "${chip}") ==> list(APPEND opts)
+# Decision of 15/10 (DP30 of the F2): the Arduino layer's methods with the C names (test_arduino_api).
+arduino/src/DevUI.h :: devui_err_t stop(); ==> devui_err_t stop(); devui_err_t end();
+
+# The LED example's Wi-Fi (examples/led/main/wifi_policy.c, tests/test_wifi_policy.c): the network Improv stored survives
+# an empty menuconfig, and the wait to join again grows, stops at its ceiling and is drawn.
+examples/led/main/wifi_policy.c :: if (menuconfig_ssid != NULL && menuconfig_ssid[0] != '\0') { ==> if (menuconfig_ssid != NULL) {
+examples/led/main/wifi_policy.c :: if (stored_ssid != NULL && stored_ssid[0] != 0u) { ==> if (0) {
+examples/led/main/wifi_policy.c :: uint32_t t = WIFI_RETRY_FIRST_MS << failures; ==> uint32_t t = WIFI_RETRY_FIRST_MS;
+examples/led/main/wifi_policy.c :: top = t < WIFI_RETRY_MAX_MS ? t : WIFI_RETRY_MAX_MS; ==> top = t;
+examples/led/main/wifi_policy.c :: if (failures < 15u) { ==> if (failures < 32u) {
+examples/led/main/wifi_policy.c :: return half + rnd % (top - half + 1u); ==> return top;
+# F1 T3.5: the brightness message of the "Estado da placa" example (examples/estado-da-placa/main/parse.c,
+# tests/test_estado_parse.c, under ASan): at most three digits, the number ends before the data does, the key opens a
+# member, the value is 0..100
+examples/estado-da-placa/main/parse.c :: if (j - (i + klen) >= 3u) { ==> if (j - (i + klen) >= 4u) {
+examples/estado-da-placa/main/parse.c :: if (j == i + klen || j == len || (data[j] != '}' ==> if (j == i + klen || (data[j] != '}'
+examples/estado-da-placa/main/parse.c :: if (j == i + klen || j == len ==> if (j == len
+examples/estado-da-placa/main/parse.c :: && data[j] != ' ')) { ==> )) {
+examples/estado-da-placa/main/parse.c :: return v <= BRIGHTNESS_MAX ? v : -1; ==> return v;
+examples/estado-da-placa/main/parse.c :: v = v * 10 + (data[j] - '0'); ==> v = v + (data[j] - '0');
+examples/estado-da-placa/main/parse.c :: if (i == 0 || (data[i - 1u] != '{' && data[i - 1u] != ',' && data[i - 1u] != ' ')) { ==> if (0) {
+examples/estado-da-placa/main/parse.c :: if (i == 0 || ==> if (
+# F2 T11.2: `devui pack` writes the Arduino's devui_bundle.h (test_pack, arduino_bundle, arduino_package): inline arrays,
+# one object for every .cpp; the bytes of the ESP-IDF path; beside web/ when no output is named
+tools/devui_pack.py :: return f"inline constexpr unsigned char {name}[] = {{\n    " ==> return f"static const unsigned char {name}[] = {{\n    "
+tools/devui_pack.py :: + array("devui_bundle_data", container) + text("devui_manifest_data", man) ==> + array("devui_bundle_data", container[:-1]) + text("devui_manifest_data", man)
+tools/devui_pack.py :: a.arduino = os.path.join(os.path.dirname(os.path.abspath(a.web)), "devui_bundle.h") ==> a.arduino = os.path.join(os.path.abspath(a.web), "devui_bundle.h")
+tools/pack_arduino.py :: f.write(devui_pack.arduino_header(container, man)) ==> f.write(devui_pack.arduino_header(container, man).replace("inline constexpr", "static const"))
+# F2 T11.4: the PlatformIO build's lock against pio.pinned (test_check_pio_lock)
+tools/check_pio_lock.py :: elif want[n] != (v, s): ==> elif want[n][0] != v:
+tools/check_pio_lock.py :: for n in sorted(set(want) - set(got)): ==> for n in []:
+tools/check_pio_lock.py :: problems.append(f"{n} {v}: no build, fora da lista fixada") ==> pass
+tools/check_pio_lock.py :: inside = line[1:-1].strip() == env ==> inside = True
+# F2 T11.2 (review): the SDK refuses at init a manifest whose container_sha256 is not the container's SHA-256 (conn,
+# arduino_bundle), the shell says it on the serial (arduino), and the header's manifest is text with its NUL left out
+# (test_pack, arduino_bundle)
+core/src/devui_conn.c :: if (cfg->manifest != NULL && !devui_manifest_names(cfg->manifest, cfg->manifest_size, c->bundle_hash)) { ==> if (0) {
+core/src/devui_conn.c :: if (hi < 0 || lo < 0 || (uint8_t)(hi << 4 | lo) != hash32[i]) { ==> if (hi < 0 || lo < 0) {
+core/src/devui_conn.c :: return false; /* twice: which one would the cloud read? */ ==> continue;
+core/src/devui_conn.c :: if (!found || len - at < 65 || manifest[at + 64] != '"') { ==> if (!found || len - at < 64) {
+arduino/src/DevUI.cpp :: if (r == ESP_ERR_INVALID_CRC) { ==> if (0) {
+tools/devui_pack.py :: s = data.decode("ascii").replace("\\", "\\\\").replace('"', '\\"') ==> s = data.decode("ascii").replace('"', '\\"')
+tools/devui_pack.py :: "sizeof devui_manifest_data - 1})\n#endif\n") ==> "sizeof devui_manifest_data})\n#endif\n")
+# Review of F0 T7.14: the SDK's partition table for the Arduino (an upload with the core's own offsets erases `devui`).
+# The shell's warnings by where the key is (test_arduino), the table in the package and in each example's folder
+# (test_pack_arduino), arduino_build.py's upload checked against the table and the PlatformIO's (test_partitions).
+arduino/src/DevUI.cpp :: return common == 0 ? KeyPlace::NewInNvs : common == 1 ? KeyPlace::KeptInNvs : KeyPlace::Kept; ==> return KeyPlace::Kept;
+arduino/src/DevUI.cpp :: if (common != 1 || nvs_flash_init_partition("devui") != ESP_OK) { ==> if (nvs_flash_init_partition("devui") != ESP_OK) {
+arduino/src/DevUI.cpp :: if (common != 1 || nvs_flash_init_partition("devui") != ESP_OK) { ==> if (common != 1) {
+arduino/src/DevUI.cpp :: return keyIn("devui") == 0 ? KeyPlace::NewBesideOld : KeyPlace::Kept; ==> return KeyPlace::NewBesideOld;
+arduino/src/DevUI.cpp :: } else if (place == KeyPlace::NewBesideOld) { ==> } else if (0) {
+tools/pack_arduino.py :: elif sha256(table) != sha256(TABLE): ==> elif 0:
+tools/pack_arduino.py :: copy(TABLE, os.path.join(dest, *TABLE_IN_PACKAGE.split("/"))) ==> pass
+tools/arduino_build.py :: if off < r[3] + r[4] and r[3] < off + size: ==> if 0:
+tools/arduino_build.py :: keep = [r for r in rows if r[1] == "data" and r[2] == "nvs"] ==> keep = [r for r in rows if r[0] == "nvs"]
+tools/arduino_build.py :: if kind == "app" and (not app or off != app[3]): ==> if 0:
+tools/arduino_build.py :: elif kind == "boot_app0" and (not ota or off != ota[3]): ==> elif 0:
+# ... and its review: the check before the upload reads every argument after write-flash (an erase or an extra image
+# refuses it), each image once and in its own place, the bootloader at the chip's offset, the board's upload tool, and
+# a refused plan never reaches arduino-cli upload; the command that ran is read the same way (test_partitions)
+tools/arduino_build.py :: out.append(f"argumento inesperado no write-flash: {tok}") ==> pass
+tools/arduino_build.py :: return [], ["o comando não tem write-flash"] ==> return [], []
+tools/arduino_build.py :: if OFFSET.fullmatch(tok) and i + 1 < len(tokens) and not tokens[i + 1].startswith("-"): ==> if OFFSET.fullmatch(tok) and i + 1 < len(tokens):
+tools/arduino_build.py :: BOOTLOADER_AT = {"esp32": 0x1000, "esp32c3": 0x0, "esp32s3": 0x0, "esp32c6": 0x0} ==> BOOTLOADER_AT = {"esp32": 0x1000, "esp32c3": 0x1000, "esp32s3": 0x0, "esp32c6": 0x0}
+tools/arduino_build.py :: if chip not in BOOTLOADER_AT: ==> if 0:
+tools/arduino_build.py :: if end > flash_size: ==> if 0:
+tools/arduino_build.py :: out.append(f"{name} em {hex(off)}: imagem que o upload do SDK não grava") ==> pass
+tools/arduino_build.py :: elif off != start or off + size > stop: ==> elif off != start:
+tools/arduino_build.py :: elif off != start or off + size > stop: ==> elif off + size > stop:
+tools/arduino_build.py :: if seen.count(kind) != 1 and (kind != "app" or kind in seen): ==> if 0:
+tools/arduino_build.py :: if "app" not in seen: ==> if 0:
+tools/arduino_build.py :: if tool != "esptool_py": ==> if 0:
+tools/arduino_build.py :: if "{upload.pattern_args}" not in raw.get("tools.esptool_py.upload.pattern", ""): ==> if 0:
+tools/arduino_build.py :: problems += [f"propriedade não resolvida no comando: {p}" for p in re.findall(r"\{[\w.]+\}", command)] ==> pass
+tools/arduino_build.py :: problems += tool_problems(raw, props) ==> pass
+tools/arduino_build.py :: return 1, f"upload recusado (nada gravado): {plan}\n" + "\n".join(problems) ==> pass
+tools/arduino_build.py :: if norm(ran) != norm(planned) or ran_problems: ==> if norm(ran) != norm(planned):
+tools/arduino_build.py :: if norm(ran) != norm(planned) or ran_problems: ==> if ran_problems:
+arduino/platformio/platformio.ini :: board_build.partitions = ../../ports/esp-idf/devui/partitions.csv ==> board_build.partitions = default.csv
+# F2 DP39: one table for IDF, Rust and Arduino, with the core's upload offsets (otadata 0xe000, ota_0 0x10000) and
+# devui past both slots (test_partitions); the core's own upload, no property changed, and no project moving boot_app0.bin
+# (test_partitions); the table in each example's folder of the package (test_pack_arduino); the shell's warning says
+# the identity is still in devui and where the table is, and each start on a table without devui says so
+# (test_arduino); the core dump's partition, the last 64 KB of 4 MB (test_partitions)
+ports/esp-idf/devui/partitions.csv :: devui,    data, nvs,     0x3d0000, 0x4000 ==> devui,    data, nvs,     0x3d4000, 0x4000
+ports/esp-idf/devui/partitions.csv :: otadata,  data, ota,     0xe000,   0x2000 ==> otadata,  data, ota,     0x3d4000, 0x2000
+tools/arduino_build.py :: "--input-dir", bpath, sketch]) ==> "--input-dir", bpath, "--upload-property", "upload.pattern_args=x", sketch])
+tools/arduino_build.py :: command = expand(raw["tools.esptool_py.upload.pattern_args"], ==> command = expand(raw["tools.esptool_py.upload.pattern_args"].replace(" 0xe000 ", " 0xf000 "),
+arduino/platformio/platformio.ini :: monitor_speed = 115200 ==> board_upload.arduino.boot_app0 = 0xf000
+tools/pack_arduino.py :: copy(TABLE, os.path.join(dest, "examples", ex, "partitions.csv")) ==> pass
+tools/pack_arduino.py :: if not os.path.isfile(ex_table): ==> if 0:
+tools/pack_arduino.py :: elif sha256(ex_table) != sha256(TABLE): ==> elif 0:
+arduino/src/DevUI.cpp :: "identidade dela continua na partição \"devui\" (0x3D0000, depois dos apps), que a tabela desta " ==> "identidade dela ficava na partição \"devui\", que a tabela desta "
+arduino/src/DevUI.cpp :: "tabela do SDK (o partitions.csv da pasta do exemplo da biblioteca; o README diz como) e sem apagar " ==> "tabela do SDK (o README diz como) e sem apagar "
+arduino/src/DevUI.cpp :: return common == 0 ? KeyPlace::NewInNvs : common == 1 ? KeyPlace::KeptInNvs : KeyPlace::Kept; ==> return common == 0 ? KeyPlace::NewInNvs : KeyPlace::Kept;
+arduino/src/DevUI.cpp :: } else if (place == KeyPlace::KeptInNvs) { ==> } else if (0) {
+arduino/src/DevUI.cpp :: "no Arduino IDE, o esquema \"Minimal SPIFFS\" (o README diz como). Com ela, a placa ganha " ==> "(o README diz como). Com ela, a placa ganha "
+ports/esp-idf/devui/partitions.csv :: coredump, data, coredump,0x3f0000, 0x10000 ==> coredump, data, coredump,0x3e0000, 0x10000
+
+# F1 T3.4: the reason of OFFLINE (ports/esp-idf/devui/devui_why.h, tests/test_why.c): the first cause of each attempt
+# wins, a close frame is the cloud's and none is the network's, and an attempt with no cause reads UNKNOWN.
+ports/esp-idf/devui/devui_why.h :: if (w->gen != gen) { ==> if (1) {
+ports/esp-idf/devui/devui_why.h :: return code != 0 ? (uint8_t)DEVUI_OFFLINE_CLOUD : (uint8_t)DEVUI_OFFLINE_NETWORK; ==> return (uint8_t)DEVUI_OFFLINE_CLOUD;
+ports/esp-idf/devui/devui_why.h :: if (w->gen == gen) { /* gen 0 ==> if (1) { /* gen 0
+ports/esp-idf/devui/devui_why.h ::         *code = w->code; ==>         *code = 0;
+# ... and the Arduino package carries the port's own headers, which devui_esp.c.inc includes (tests/test_pack_arduino.py)
+tools/pack_arduino.py ::         if name.endswith(".h"): ==>         if False:
+
+# Item 27 of the F1's decisions of 15/10, (4): built with DEVUI_PORT_ALLOC, as the ESP-IDF component builds it, the
+# core's reassembly takes and gives back its buffers through the port's allocator (tests/test_rx_alloc.c, a spy).
+core/src/devui_rx.c :: #define DEVUI_REALLOC devui_port_realloc ==> #define DEVUI_REALLOC realloc
+core/src/devui_rx.c :: #define DEVUI_FREE devui_port_free ==> #define DEVUI_FREE free
+core/src/devui_rx.c :: #ifdef DEVUI_PORT_ALLOC ==> #ifdef DEVUI_PORT_ALLOC_NOT
+# (6): the caller of each call waits for its worst case in the SDK's task, and devui.h says it (tests/test_waits.c)
+ports/esp-idf/devui/devui_waits.h :: #define DEVUI_ESP_RESET_WAIT_MS (DEVUI_ESP_SEND_MAX_MS + DEVUI_ESP_CLOSE_WAIT_MS + DEVUI_ESP_CALL_SLACK_MS) ==> #define DEVUI_ESP_RESET_WAIT_MS 10000
+ports/esp-idf/devui/devui_waits.h :: #define DEVUI_ESP_CALL_WAIT_MS (DEVUI_ESP_SEND_MAX_MS + DEVUI_ESP_CALL_SLACK_MS) ==> #define DEVUI_ESP_CALL_WAIT_MS 10000
+ports/esp-idf/devui/devui_waits.h :: #define DEVUI_ESP_SEND_MAX_MS (DEVUI_ESP_SEND_WAIT_MS + DEVUI_ESP_SEND_LOCKED_MS) ==> #define DEVUI_ESP_SEND_MAX_MS DEVUI_ESP_SEND_WAIT_MS
+ports/esp-idf/devui/devui_waits.h :: return reset ? (uint32_t)DEVUI_ESP_RESET_WAIT_MS : (uint32_t)DEVUI_ESP_CALL_WAIT_MS; ==> return (uint32_t)DEVUI_ESP_CALL_WAIT_MS;
+ports/esp-idf/devui/devui_waits.h :: #define DEVUI_ESP_CLOSE_WAIT_MS 3000 ==> #define DEVUI_ESP_CLOSE_WAIT_MS 2000
+ports/esp-idf/devui/include/devui.h :: in the SDK's task and waits for it up to 17.5 s, ==> in the SDK's task and waits for it up to 10 s,
+
+# Decision of 16/10 (review of F1 T3.5): a request is answered only on the connection it came on; the reply of a
+# request of a connection that ended is refused with nothing on the wire, also after a new init (devui_stop and
+# devui_start), and the count of connections never gives 0 (test_conn: test_reply_only_on_its_connection).
+core/src/devui_conn.c :: if (conn != c->conn_seq || c->state != DEVUI_CONN_READY) { ==> if (0) {
+core/src/devui_conn.c :: if (conn != c->conn_seq || c->state != DEVUI_CONN_READY) { ==> if (c->state != DEVUI_CONN_READY) {
+core/src/devui_conn.c :: if (conn != c->conn_seq || c->state != DEVUI_CONN_READY) { ==> if (conn != c->conn_seq) {
+core/src/devui_conn.c :: c->conn_seq = cfg->conn_seq_base; ==> c->conn_seq = 0;
+core/src/devui_conn.c :: if (++c->conn_seq == 0) { ==> if (0) {
+core/src/devui_conn.c :: c->conn_seq = 1; /* 0 is no connection ==> (void)0; /* 0 is no connection
+
+# Trust profiles (tests/test_trust.py, F1 T2.10, T2.11).
+tools/devui_trust.py :: if note or c.sha256 != pins.get(role): ==> if note:
+tools/devui_trust.py :: if note or h != pins.get(role): ==> if note:
+tools/devui_trust.py :: if len(certs) != 2: ==> if len(certs) < 1:
+tools/devui_trust.py :: if oids[:1] != [OID_EC_PUBKEY] or oids[1:2] != [OID_P256]: ==> if oids[:1] != [OID_EC_PUBKEY]:
+tools/devui_trust.py :: if set(keys) & {c.point for c in certs if c.point is not None}: ==> if 0:
+tools/devui_trust.py :: if c.sha256 in prod: ==> if 0:
+tools/devui_trust.py :: if roots != want_roots or roots != expect["roots"]: ==> if 0:
+tools/devui_trust.py :: if keys != want_keys or keys != expect["order_keys"]: ==> if keys != expect["order_keys"]:
+tools/devui_trust.py :: if len(at) != 1: ==> if len(at) == 0:
+# ... the review of T2.10 and T2.11: DER in its one form, the header tied to the sdkconfig's profile, and the rules that
+# had no mutation (repeated roots and keys, a production key in dev, odd lines of the pins, a point off the curve)
+tools/devui_trust.py :: if n < 0x80 or b[i] == 0: ==> if 0:
+tools/devui_trust.py :: if end != len(b): ==> if 0:
+tools/devui_trust.py :: f"#ifndef {KCONFIG[profile]}", ==> "#if 0",
+tools/devui_trust.py :: if len(set(keys)) != len(keys): ==> if 0:
+tools/devui_trust.py :: if len({c.sha256 for c in certs}) != len(certs): ==> if 0:
+tools/devui_trust.py :: if key_hash(p) in prod: ==> if 0:
+tools/devui_trust.py :: if parts[0] in out: ==> if 0:
+tools/devui_trust.py :: if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[1]): ==> if len(parts) < 2:
+tools/devui_trust.py :: if x >= P256_P or y >= P256_P or (y * y - (x * x * x - 3 * x + P256_B)) % P256_P != 0: ==> if x >= P256_P or y >= P256_P:
+tools/devui_trust.py :: if count > 3: ==> if count > 4:
+# ... each root pinned by its certificate and by its key (16/10): the key's pin in release, in dev and in the
+# image, and the key pins required in the file
+tools/devui_trust.py :: if kh != pins.get(kpin): ==> if 0:
+tools/devui_trust.py :: if c.point is not None and key_hash(c.point) in prod: ==> if 0:
+tools/devui_trust.py :: for r in PIN_NAMES: ==> for r in ROLES_ROOTS + ROLES_KEYS:
+tools/devui_trust.py :: if root_keys != want_root_keys or root_keys != expect["root_keys"]: ==> if 0:
+# ... the staging order keys of the development build (decision of 16/10): known by their fingerprints, named in a
+# release's refusal
+ports/esp-idf/devui/trust/nonproduction.sha256 :: staging-order-active c490 ==> staging-order-actv c490
+ports/esp-idf/devui/trust/nonproduction.sha256 :: 3b5f59e27c4518099da8be3af391e91365cf7e59b5289b9fd478386ac6286238 ==> 3b5f59e27c4518099da8be3af391e91365cf7e59b5289b9fd478386ac6286239
+# ... the publishing CLI (F2 T4.4): its own User-Agent, the key never on the command line nor sent without its format,
+# no redirect followed, http only on loopback, each answer of T4.3 to its exit code, the hash the cloud answered
+tools/devui.py :: "User-Agent": USER_AGENT, ==> "X-Agent": USER_AGENT,
+tools/devui.py :: if any(KEY_LOOKALIKE.search(x) for x in argv): ==> if 0:
+tools/devui.py :: p = sub.add_parser("publish", allow_abbrev=False, ==> p = sub.add_parser("publish",
+tools/devui.py :: if not KEY_FORMAT.fullmatch(key): ==> if not key:
+tools/devui.py :: if key_file is not None: ==> if False:
+tools/devui.py :: if u.scheme == "http" and not is_loopback(u.hostname): ==> if 0:
+tools/devui.py :: opener = urllib.request.build_opener(NoRedirect) ==> opener = urllib.request.build_opener()
+tools/devui.py :: if v.get("hash") != want: ==> if 0:
+tools/devui.py :: if status in (200, 201): ==> if status == 200:
+tools/devui.py :: if status == 401: ==> if status == 400:
+tools/devui.py :: if status == 413 or err == "too_large": ==> if status == 412:
+tools/devui.py :: if status == 422: ==> if status == 421:
+tools/devui.py :: if status == 451: ==> if status == 450:
+tools/devui.py :: if status == 429: ==> if status == 428:
+tools/devui.py :: if status == 503: ==> if status == 502:
+tools/devui.py :: return int(v) ==> return None
+tools/devui.py :: h, rest = divmod(secs, 3600) ==> h, rest = divmod(secs, 60)
+tools/devui.py :: return api.rstrip("/") + "/v1/products/" + urllib.parse.quote(project_key, safe="") + "/bundle" ==> return api.rstrip("/") + "/v1/product/" + urllib.parse.quote(project_key, safe="") + "/bundle"
+tools/devui.py :: if not project_key or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project_key): ==> if not project_key:
+tools/devui.py :: "Authorization": f"Bearer {key}", ==> "Authorization": key,
+tools/devui.py :: if container[:4] != DVU1_MAGIC or len(container) < 8: ==> if 0:
+tools/devui.py :: devui_pack.check_container(len(container)) ==> pass
+tools/devui.py :: return devui_pack.main(argv[1:]) ==> return devui_pack.main(argv[1:] + ["--version", "9"])
+tools/devui.py :: DEFAULT_API = "https://api.thingface.com" ==> DEFAULT_API = "https://app.thingface.com"
+tools/devui.py :: VERSION = " ==> VERSION = "9.
+tools/devui.py :: except (OSError, http.client.HTTPException) as e: ==> except http.client.HTTPException as e:
+tools/devui.py :: if s and not h: ==> if s:
+
+# F2 T6.2, the change of owner (spec §13b.1): OWNER_CHANGED (0x63) and OWNER_GEN (0x5D) of the 1.2, killed by the vectors
+# (device/owner-changed/*, device/hello-ack/owner-gen*, cloud/owner-changed/*) and by test_conn (test_owner_*)
+core/src/devui_proto.c :: case DEVUI_T_OWNER_CHANGED: /* F2, 1.2 */ ==> case 0x6Fu: /* F2, 1.2 */
+core/src/devui_proto.c :: {DEVUI_TLV_OWNER_GEN, 4, 0}, ==> {DEVUI_TLV_OWNER_GEN, 2, 0},
+core/src/devui_proto.c ::   t == DEVUI_TLV_OWNER_GEN; ==>   0;
+core/src/devui_proto.c :: return t == DEVUI_TLV_OWNER_GEN; ==> return false;
+core/src/devui_rx.c :: case DEVUI_T_OWNER_CHANGED: /* F2, 1.2 */ ==> case 0x6Fu: /* F2, 1.2 */
+core/src/devui_rx.c :: if (!find_tlv(payload, plen, DEVUI_TLV_OWNER_GEN, &t) || devui_get_u32(t.value) == 0u) { ==> if (!find_tlv(payload, plen, DEVUI_TLV_OWNER_GEN, &t)) {
+core/src/devui_conn.c :: proto_version[1] = (uint8_t)(k->proto_1_0 ? 0u : 2u); ==> proto_version[1] = (uint8_t)(k->proto_1_0 ? 0u : 1u);
+core/src/devui_conn.c :: if (gen == c->owner_gen) { ==> if (gen <= c->owner_gen) {
+core/src/devui_conn.c :: if (c->owner_gen != 0u || frame) { ==> if (frame) {
+core/src/devui_conn.c :: if (c->owner_gen != 0u || frame) { ==> if (1) {
+core/src/devui_conn.c :: log_msg(c, DEVUI_LOG_INFO, "owner changed: OWNER_CHANGED event"); ==> owner_gen_store(c, gen);
+core/src/devui_conn.c :: c->ev.owner_changed(c->ev.ctx, gen); ==> (void)0;
+core/src/devui_conn.c :: owner_gen_store(c, 0u); /* the limbo */ ==> (void)0;
+core/src/devui_conn.c :: owner_gen_store(c, 0u);    /* the next pairing is PAIRED, not a change of owner (§13b.1) */ ==> (void)0;
+core/src/devui_conn.c :: return; /* a 1.0 device does not know the TLV */ ==> (void)0;
+core/src/devui_conn.c :: if (tlv_get_in(DEVUI_T_HELLO_ACK, payload, len, DEVUI_TLV_OWNER_GEN, &t) && devui_get_u32(t.value) != 0u) { ==> if (tlv_get_in(DEVUI_T_HELLO_ACK, payload, len, DEVUI_TLV_OWNER_GEN, &t)) {
+core/src/devui_conn.c :: if (!c->params.owned) { /* the limbo: out of sequence, as a CONFIRM without BUTTON (spec §13b.1) */ ==> if (0) {
+core/src/devui_conn.c :: c->owner_gen = devui_get_u32(g); ==> (void)g;
+core/src/devui_conn.c :: (buf[0] == DEVUI_T_PAIR || buf[0] == DEVUI_T_UNPAIR || buf[0] == DEVUI_T_OWNER_CHANGED || ==> (buf[0] == DEVUI_T_PAIR || buf[0] == DEVUI_T_UNPAIR || 0 ||
+
+# F2 T1.2 (spec §13b.4, P57): QUOTA_KIND in the ERROR, killed by the vectors device/error/quota-kind-*
+core/src/devui_proto.c :: {DEVUI_TLV_QUOTA_KIND, 1, 0}, ==> {DEVUI_TLV_QUOTA_KIND, 2, 0},
+core/src/devui_proto.c :: return in_range(t, DEVUI_TLV_ERROR_CODE, DEVUI_TLV_TEXT) || t == DEVUI_TLV_QUOTA_KIND; ==> return in_range(t, DEVUI_TLV_ERROR_CODE, DEVUI_TLV_TEXT);
+
+# F2 T12.1: the JSON fields of the examples (examples/comum/json_campos.c, copied into the Arduino examples:
+# tests/test_json_campos.c) and the form of the "Formulário" (examples/formulario/main/form.c: tests/test_form.c)
+examples/comum/json_campos.c :: if (strict && (cp < 0x20u || cp == 0x7Fu)) { ==> if (strict && cp < 0x20u) {
+examples/comum/json_campos.c :: if (*c->p < 0x20u) { /* JSON allows no raw control character in a string */ ==> if (0) {
+examples/comum/json_campos.c :: if (fits && n + k < cap) { ==> if (fits && n + k <= cap) {
+examples/comum/json_campos.c :: } else if (cp >= 0xDC00u && cp <= 0xDFFFu) { ==> } else if (0) {
+examples/comum/json_campos.c :: if (v < min || v > 0x10FFFFu || (v >= 0xD800u && v <= 0xDFFFu)) { ==> if (v > 0x10FFFFu) {
+examples/comum/json_campos.c :: if (digits > MAX_DIGITS) { ==> if (0) {
+examples/comum/json_campos.c :: if (*c->p == '0') { /* no leading zeros: 0 is the only number that starts with it */ ==> if (0) {
+examples/comum/json_campos.c :: return depth >= MAX_DEPTH ? JC_BAD : skip_container(c, depth + 1); ==> return skip_container(c, depth + 1);
+examples/comum/json_campos.c :: return c.p == c.end ? found : JC_BAD; ==> return found;
+examples/comum/json_campos.c :: if (found == JC_MISSING && key != NULL && kl >= 0 && strlen(key) == (size_t)kl && ==> if (key != NULL && kl >= 0 && strlen(key) == (size_t)kl &&
+examples/comum/json_campos.c :: if (ch == '"' || ch == '\\') { ==> if (ch == '"') {
+examples/comum/json_campos.c :: if (c->end - c->p < 2 || c->p[0] != '\\' || c->p[1] != 'u') { ==> if (c->end - c->p < 2) {
+examples/formulario/main/form.c :: if (got != 0 || v < FORM_INTERVALO_MIN || v > FORM_INTERVALO_MAX) { ==> if (got != 0 || v > FORM_INTERVALO_MAX) {
+examples/formulario/main/form.c :: if (got != 0 || v < FORM_LIMITE_MIN || v > FORM_LIMITE_MAX) { ==> if (got != 0 || v < FORM_LIMITE_MIN) {
+examples/formulario/main/form.c :: if (got != 0 || r < 0) { ==> if (got != 0) {
+examples/formulario/main/form.c :: if (n == 0) { ==> if (1) {
+examples/formulario/main/form.c :: if (need > 0 && used + (size_t)need + 2u <= cap) { ==> if (need > 0) {
+examples/formulario/main/form.c :: if ((unsigned char)*s < 0x20u || *s == 0x7F) { ==> if (0) {
+examples/formulario/main/form.c :: if (jc_escape(esc, sizeof esc, c->nome) >= sizeof esc) { ==> if (0) {
+# the samples and the state of the "Painel ao vivo" (examples/painel/main/amostras.c: tests/test_amostras.c)
+examples/painel/main/amostras.h :: #define AM_STATE_CAP (80 + AM_HISTORY * (AM_SAMPLE_MAX + 1) + 3) ==> #define AM_STATE_CAP 2048
+examples/painel/main/amostras.c :: s.seq = h->count + 1u; ==> s.seq = h->count;
+examples/painel/main/amostras.c :: first = h->count > AM_HISTORY ? h->count - AM_HISTORY : 0u; ==> first = 0u;
+examples/painel/main/amostras.c :: if (k < 0 || n + (size_t)k >= cap) { ==> if (k < 0) {
+examples/painel/main/amostras.c :: if (p->n >= AM_PENDING) { ==> if (0) {
+examples/painel/main/amostras.c :: p->session[i] = p->session[--p->n]; ==> --p->n;
+# F2 T12.4: the documentation (tools/devui_docs.py: tests/test_docs.py)
+tools/devui_docs.py :: if not s.doc and s.name not in NO_DOC_HERE: ==> if False:
+tools/devui_docs.py :: if not doc and key not in NO_DOC_HERE: ==> if False:
+tools/devui_docs.py :: if k not in names: ==> if False:
+tools/devui_docs.py :: if trail is None and above is not None: ==> if trail is None:
+tools/devui_docs.py :: elif trail is not None: ==> elif False:
+tools/devui_docs.py :: group = None  # a run of #defines never crosses a conditional ==> pass
+tools/devui_docs.py :: return [f"{RUST}:{it.line}: {it.name} sem /// (todo item pub tem documentação)" for it in items if not it.doc] ==> return []
+tools/devui_docs.py :: if have != want: ==> if False:
+tools/devui_docs.py :: if full.startswith("../") or full == "..": ==> if False:
+tools/devui_docs.py :: elif kind == "anchor" and value not in anchors[src]: ==> elif False:
+tools/devui_docs.py :: if value[1] not in anchors[dest]: ==> if False:
+tools/devui_docs.py :: return "broken", f"não existe: {target}" ==> return "repo", full
+tools/devui_docs.py :: text = html.escape(text, quote=False) ==> text = text
+tools/devui_docs.py :: code = html.escape("\n".join(lines[i + 1:j])) ==> code = "\n".join(lines[i + 1:j])
+tools/devui_docs.py :: return s if n == 0 else f"{s}-{n}" ==> return s
+tools/devui_docs.py :: return "".join(p if i % 2 else re.sub(r"([\\*<\[\]|])", r"\\\1", p) for i, p in enumerate(parts)) ==> return "".join(parts)
+# F2 T10.3, the trust orders (spec §13b.2, §13b.6; scope §10.5). The receiver of the TRUST_ORDER (0x64) in pieces,
+# killed by the vectors device/trust-order/* and cloud/trust-order/*
+core/src/devui_proto.c :: case DEVUI_T_TRUST_ORDER:   /* F2, 1.2 */ ==> case 0x6Eu:   /* F2, 1.2 */
+core/src/devui_proto.c :: {DEVUI_TLV_ORDER_OBJECT, 0, DEVUI_TRUST_ORDER_MAX - 3u}, ==> {DEVUI_TLV_ORDER_OBJECT, 0, 1024u},
+core/src/devui_proto.c :: return t == DEVUI_TLV_ORDER_OBJECT; ==> return false;
+core/src/devui_rx.c :: size_t cap = rx->cfg.max_rx_msg < DEVUI_TRUST_ORDER_MAX ? rx->cfg.max_rx_msg : DEVUI_TRUST_ORDER_MAX; ==> size_t cap = rx->cfg.max_rx_msg;
+core/src/devui_rx.c :: if (rx->order_delivered) { ==> if (0) {
+core/src/devui_rx.c :: continues = rx->order_active && rx->order_id == h.id; /* its next piece (devui_rx_feed) */ ==> continues = 0;
+core/src/devui_rx.c :: if (rx->order_active && !(out->kind == DEVUI_RX_PENDING && out->hdr.type == DEVUI_T_TRUST_ORDER)) { ==> if (0) {
+core/src/devui_rx.c :: set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME); /* a wire defect: it does not count as the one (§13b.2) */ ==> set_out(out, DEVUI_RX_CONTROL, 0);
+core/src/devui_rx.c :: case DEVUI_T_TRUST_ORDER:   /* F2, 1.2 */ ==> case 0x6Eu:   /* F2, 1.2 */
+# the handler, one rule of the ten off at a time, killed by the vectors order/* (the first defect is the reason)
+core/src/devui_order.c :: if (len < 7 || len > DEVUI_ORDER_MAX || memcmp(obj, "DVO", 3) != 0 || obj[3] != 1u) { ==> if (len < 7 || memcmp(obj, "DVO", 3) != 0) {
+core/src/devui_order.c :: if (vlen[F_SIGNERS] != 1 || val[F_SIGNERS][0] != mask) { ==> if (vlen[F_SIGNERS] != 1) {
+core/src/devui_order.c :: if (n > blen - p - 3 || c <= last || c > F_LAST) { ==> if (n > blen - p - 3 || c > F_LAST) {
+core/src/devui_order.c :: if ((seen & req) != req || (seen & ~(COMMON | SCOPES | req | opt)) != 0) { ==> if ((seen & req) != req) {
+core/src/devui_order.c :: if (k[65 * i] != 0x04u || crypto->verify(crypto->ctx, k + 65 * i, NULL, NULL) != DEVUI_OK) { ==> if (k[65 * i] != 0x04u) {
+core/src/devui_order.c :: if (((who & 4u) != 0 && !st->continuity) || (o->n_sigs == 2 && who != 3u) || ==> if ((o->n_sigs == 2 && who != 3u) ||
+core/src/devui_order.c :: (o->kind == DEVUI_ORDER_LIFE && who != 1u) || ==> (0) ||
+core/src/devui_order.c :: in = memcmp(o->devices + 16 * i, st->device_id, 16) == 0; ==> in = 1;
+core/src/devui_order.c :: memcmp(st->project, o->project, o->project_len) != 0) { ==> 0) {
+core/src/devui_order.c :: if (o->seq <= st->seq) { ==> if (o->seq < st->seq) {
+core/src/devui_order.c :: if (o->not_after < st->floor) { ==> if (0) {
+core/src/devui_order.c :: if (o->not_after < st->floor) { ==> if (o->not_after <= st->floor) {
+core/src/devui_order.c :: memcmp(o->origin, current, 32) != 0) { ==> 0) {
+core/src/devui_order.c :: if (crypto->verify(crypto->ctx, st->keys[o->sig_key[i]], res->id, o->sig[i]) != DEVUI_OK) { ==> if (0) {
+core/src/devui_order.c :: if (crypto->verify(crypto->ctx, st->keys[o->sig_key[i]], res->id, o->sig[i]) != DEVUI_OK) { ==> if (crypto->verify(crypto->ctx, st->keys[0], res->id, o->sig[i]) != DEVUI_OK) {
+core/src/devui_order.c :: if (st->pending && o->kind != DEVUI_ORDER_LIFE && o->kind != DEVUI_ORDER_CANCEL) { ==> if (0) {
+core/src/devui_order.c :: (!st->pending || memcmp(o->cancels, st->pending_id, 32) != 0 || (who & st->pending_signers) != 0)) { ==> (!st->pending || memcmp(o->cancels, st->pending_id, 32) != 0)) {
+core/src/devui_order.c :: if ((o->kind == DEVUI_ORDER_MOVE || o->kind == DEVUI_ORDER_ROOTS) && o->n_roots == 0) { ==> if (0) {
+core/src/devui_order.c :: bool subset = o->n_roots < st->n_roots; ==> bool subset = o->n_roots <= st->n_roots;
+core/src/devui_order.c :: res->now = who == 3u; /* the active with the backup */ ==> res->now = 1;
+core/src/devui_order.c :: memcpy(buf, "DVS\x01", 4); ==> memcpy(buf, "DVS\x02", 4);
+core/src/devui_order.c :: sort_hashes(sorted, n_roots); ==> (void)0;
+# what the device keeps (devui_trust.c) and the handler in the connection, killed by test_trust_order
+core/src/devui_trust.c :: t->seq = o->seq; /* kept with the state below: the same order again falls at the step of the sequence */ ==> (void)0;
+core/src/devui_trust.c :: if (t->pending_s >= t->wait_s) { ==> if (t->pending_s > t->wait_s) {
+core/src/devui_trust.c :: if (t->trial_s >= 60u * (uint32_t)t->return_after_min) { ==> if (0) {
+core/src/devui_trust.c :: if (!t->trial || t->conn_area != t->pending_area) { ==> if (!t->trial) {
+core/src/devui_trust.c :: st->continuity = t->life_s >= t->continuity_s; ==> st->continuity = 1;
+core/src/devui_trust.c :: t->life_s = 0; ==> (void)0;
+core/src/devui_trust.c :: return t->active == DEVUI_TRUST_AREA_A ? DEVUI_TRUST_AREA_B : DEVUI_TRUST_AREA_A; ==> return DEVUI_TRUST_AREA_A;
+core/src/devui_trust.c :: t->active = area; /* removing roots: the area with the ones left is the one in use */ ==> (void)area;
+core/src/devui_trust.c :: end_pending(t); /* a trial too: the next connection goes to the area in use */ ==> (void)0;
+core/src/devui_trust.c :: t->keys_replaced = true; ==> (void)0;
+core/src/devui_conn.c :: ok = put_u32(p, cap, &used, DEVUI_TLV_ORDER_SEQ, c->trust.seq); ==> ok = put_u32(p, cap, &used, DEVUI_TLV_ORDER_SEQ, 0u);
+core/src/devui_conn.c :: devui_rx_drop_order(&c->rx); /* not even a CLOCK (§13b.2) */ ==> (void)0;
+core/src/devui_conn.c :: } else if (c->state >= DEVUI_CONN_CONNECTING && devui_trust_conn_area(&c->trust) != area) { ==> } else if (0) {
+core/src/devui_conn.c :: trust_try_now(c, now, c->trust.active); ==> (void)0;
+core/src/devui_conn.c :: c->closing = false; /* the close it guarded is done: the next connection may be closed again before its on_open */ ==> (void)0;
+core/src/devui_conn.c :: c->trust_quick = true; /* devui_conn_on_closed */ ==> (void)0;
+core/src/devui_conn.c :: c->deadline = at; ==> (void)at;
+core/src/devui_trust.c :: if (t->trial_tried) { /* the minutes of trying start with the first connection to the destination */ ==> if (1) {
+core/src/devui_trust.c :: } else if (t->trial_tried) { ==> } else { t->trial_tried = true;
+core/src/devui_trust.c :: (t->keys_slot != 0 ? FL_KEYS_SLOT1 : 0u) | (t->trial_tried ? FL_TRIAL_TRIED : 0u)); ==> (t->keys_slot != 0 ? FL_KEYS_SLOT1 : 0u));
+core/src/devui_trust.c :: t->trial_tried = t->trial && ((b[1] & FL_TRIAL_TRIED) != 0 || t->trial_s > 0); ==> t->trial_tried = t->trial && (b[1] & FL_TRIAL_TRIED) != 0;
+core/src/devui_conn.c :: buf[0] == DEVUI_T_TRUST_ORDER)) { ==> 0)) {
+core/src/devui_conn.c :: strncmp(key, DEVUI_STORE_TRUST_PREFIX, sizeof DEVUI_STORE_TRUST_PREFIX - 1) == 0; ==> 0;
+core/src/devui_conn.c :: strncmp(key, DEVUI_STORE_TRUST_PREFIX, sizeof DEVUI_STORE_TRUST_PREFIX - 1) == 0; ==> strncmp(key, DEVUI_STORE_TRUST_PREFIX, sizeof DEVUI_STORE_TRUST_PREFIX - 2) == 0;

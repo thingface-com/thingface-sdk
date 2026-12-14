@@ -1,0 +1,6 @@
+# One firmware per chip for the tests: the port reads its hooks and the example its controls from the NVS at boot,
+# changed over the serial by tools/teste_serial.py (the table of keys is in the README). Never in a product.
+# the test hooks do not exist in a release build (the examples' default): this file brings the service's
+# development profile with it (sdkconfig.dev)
+CONFIG_DEVUI_TRUST_DEV=y
+CONFIG_DEVUI_TEST_HOOKS=y

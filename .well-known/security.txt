@@ -1,0 +1,7 @@
+# ThingFace: contato de segurança / security contact (RFC 9116).
+# Política de divulgação coordenada em pt-BR e coordinated disclosure policy in English: ver / see Policy.
+Contact: mailto:security@thingface.com
+Expires: 2027-04-15T00:00:00Z
+Preferred-Languages: pt, en
+Policy: https://app.thingface.com/politica-de-divulgacao
+Policy: https://app.thingface.com/disclosure-policy

@@ -1,0 +1,7 @@
+[toolchain]
+# The Rust of Espressif (espup), pinned: it builds the std of the chip from source (build-std in .cargo/config.toml),
+# so a new toolchain can break the build with nothing changed here. 1.97.0.0 is the last release of esp-rs/rust-build
+# not marked as a pre-release (08/07/2026). Its std predates the nightly of 2026-08-01, which broke the espidf std
+# (libc has no AT_FDCWD for newlib; an earlier product pinned its nightly for that). Install: espup install
+# --toolchain-version 1.97.0.0. The same channel builds the RISC-V chips (C6, P4).
+channel = "esp"

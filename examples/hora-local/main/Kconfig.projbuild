@@ -1,0 +1,13 @@
+menu "devui example: the local time"
+    config HORA_INTERVALO_S
+        int "Seconds between two prints of the local time"
+        range 5 3600
+        default 60
+    config HORA_REDE
+        bool "Join the Wi-Fi and the cloud (off: the test setup with no network, sdkconfig.teste)"
+        default y
+        help
+            Off, the board starts no radio: the SDK only reads the preferences its NVS kept, and the test console
+            (CONFIG_DEVUI_TEST_HOOKS) hands it PREFS as the cloud would. The SDK's key must exist already (it is never
+            born with no entropy source).
+endmenu

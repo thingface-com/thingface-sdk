@@ -1,0 +1,122 @@
+menu "devui LED example"
+    config EXAMPLE_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+    config EXAMPLE_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+    config EXAMPLE_GATEWAY_HOST
+        string "Gateway host, as in its certificate (empty: the build's, DEVUI_CONFIG_DEFAULT())"
+        default ""
+    config EXAMPLE_GATEWAY_PORT
+        int "Gateway port"
+        default 443
+    config EXAMPLE_PROJECT_KEY
+        string "Project key (public; empty = none)"
+        default ""
+        help
+            The public project_key of the product this firmware belongs to (scope §8.2). The pairing by button (F1 T6.3)
+            reaches only the devices in the limbo with the same project_key and the same public IPv4 as the browser:
+            without one, the board pairs only by its code.
+    config EXAMPLE_PROVISION_TOKEN
+        string "Provisioning token of the account (a secret; empty = none)"
+        default ""
+        help
+            The account's provisioning token, for fleets (F3 T5.3, spec §13c.6): the bwp_... text the portal shows once
+            on the product's page. With it and the product's project_key, the board in the limbo enters the account with
+            no code. A secret: put it in sdkconfig.local (out of git), never in a committed sdkconfig.
+
+    choice EXAMPLE_LED_KIND
+        prompt "The board's LED"
+        default EXAMPLE_LED_RGB if IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32C3 || IDF_TARGET_ESP32C6
+        default EXAMPLE_LED_NONE if IDF_TARGET_ESP32P4
+        default EXAMPLE_LED_PLAIN
+        help
+            The DevKits of Espressif: the ESP32 boards with a user LED have a plain one (GPIO 2); the S3, C3 and C6
+            DevKitC-1 have an addressable RGB LED (WS2812), driven by the espressif/led_strip component over the RMT.
+            The P4 of the test setup (Guition JC-ESP32P4-M3) has no user LED known yet: none, the state only in the log.
+        config EXAMPLE_LED_PLAIN
+            bool "Plain LED on a GPIO (high = on)"
+        config EXAMPLE_LED_RGB
+            bool "Addressable RGB LED (WS2812, one pixel)"
+        config EXAMPLE_LED_NONE
+            bool "No LED (the state only in the log)"
+    endchoice
+    config EXAMPLE_LED_GPIO
+        int "LED GPIO"
+        depends on !EXAMPLE_LED_NONE
+        default 48 if IDF_TARGET_ESP32S3
+        default 8 if IDF_TARGET_ESP32C3 || IDF_TARGET_ESP32C6
+        default 2
+        help
+            ESP32-S3-DevKitC-1: GPIO 48 on the board's v1.0, GPIO 38 on the v1.1 (sdkconfig.led38).
+            ESP32-C3-DevKitM-1 and ESP32-C6-DevKitC-1: GPIO 8. ESP32-DevKitC: no user LED; GPIO 2 on the clones that
+            have one.
+    config EXAMPLE_LED_RGB_LEVEL
+        int "Brightness of the RGB LED when on (0-255, white)"
+        depends on EXAMPLE_LED_RGB
+        range 1 255
+        default 40
+
+    config EXAMPLE_IMPROV
+        bool "Improv Serial on the console (F1 T2.17)"
+        default y
+        help
+            The serial of the console answers Improv (improv-wifi.com/serial): the Wi-Fi it is given, and as the
+            redirect URL the pairing base the cloud sent plus the code; with no base, no URL. The test firmware needs
+            it: the same task reads the lines of the test controls.
+
+    config EXAMPLE_IMPROV_BLE
+        bool "Improv over BLE, and the pairing code by a GATT characteristic (F2 T12.2)"
+        depends on BT_NIMBLE_ENABLED
+        default y
+        help
+            Improv over BLE (improv-wifi.com/ble) on NimBLE: the Wi-Fi it is given, and as the redirect URL the
+            pairing base the cloud sent plus the code, the same as Improv Serial; and a characteristic of ThingFace
+            that gives the current pairing code while the board has no owner (main/improv_ble.c). It needs the
+            NimBLE stack, which costs heap (measured in the README): sdkconfig.ble turns it on. Without NimBLE in the
+            build (the default), nothing of the BLE goes in the firmware.
+    config EXAMPLE_IMPROV_BLE_STACK
+        int "Stack of the task of Improv over BLE (the Wi-Fi and the URL's wait)"
+        depends on EXAMPLE_IMPROV_BLE
+        default 3072
+    config EXAMPLE_IMPROV_BLE_OWNER_WINDOW_S
+        int "Seconds after the boot the BLE stays on with an owner"
+        depends on EXAMPLE_IMPROV_BLE
+        range 0 3600
+        default 120
+        help
+            Decision 28 of 25/10: with no owner the BLE is always on; with an owner, only this long after the boot
+            (powering the board is the physical proof), taking a Wi-Fi in that window, and then off for good until the
+            next boot, its memory back to the heap (main/improv_ble.c). The test control ble_window=N changes it in
+            the test firmware.
+
+    config EXAMPLE_FACTORY_VIRTUAL_PROVISION
+        bool "Test only: the factory's key written to the VIRTUAL eFuse when it has none (F3 T5.1, DP7)"
+        depends on DEVUI_FACTORY_ID && EFUSE_VIRTUAL && !DEVUI_FACTORY_ID_FLASH_ENC
+        default y
+        help
+            Plays the manufacturer on a test board: before devui_start, a random key with the purpose the SDK reads
+            (HMAC_UP for DEVUI_FACTORY_ID_HMAC, ECDSA_KEY for DEVUI_FACTORY_ID_ECDSA) goes to the eFuse block the
+            SDK names, only if that block has no purpose yet. It exists only with CONFIG_EFUSE_VIRTUAL (and
+            main.c does not compile without it): the write lands in the virtual copy (in the efuse_em partition
+            with CONFIG_EFUSE_VIRTUAL_KEEP_IN_FLASH), never in the chip. sdkconfig.factory turns it on.
+    config EXAMPLE_LOCAL
+        bool "Local mode: the UI on the LAN too (devui_local)"
+        default n
+        select DEVUI_LOCAL
+        help
+            The board serves its own UI at http://<its IP>/ on the LAN, behind its login with the local password (F3
+            T9.1, spec §13g, P77). The password goes to the serial at boot (the serial asks for the board in hand) and,
+            to the owner's tab only, through the cloud: the page asks {"senha_local":true}. sdkconfig.localmode turns it
+            on.
+    config EXAMPLE_VAULT
+        bool "Vault mode: the browser sessions sealed end to end (devui_config_t.vault)"
+        default n
+        select DEVUI_VAULT
+        help
+            The browser sessions trade only messages sealed end to end with the portal's frame (F3 T8.2, spec §13i,
+            P79); the cloud relays without reading. For a product with E2E on in the portal. The vault's text (the PSK
+            the user types once per browser) goes to the serial at boot, which asks for the board in hand; a product
+            shows it on its display or label instead. sdkconfig.vault turns it on.
+endmenu

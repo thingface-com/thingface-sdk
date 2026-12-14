@@ -1,0 +1,13 @@
+# Name,   Type, SubType, Offset,   Size
+# A table of the SDK for a 2 MB flash (F2 DP45 (a), decision of 16/10, afternoon): one app slot of 1.859 MB and no
+# second one, so no OTA, for a firmware that does not fit the 1 MB app of the IDF's default table (the C6's LED
+# example, with Wi-Fi, TLS and the SDK) on a board without 4 MB. With 4 MB, the SDK's table (../partitions.csv, two
+# slots of 1.875 MB) is the one to use: it keeps OTA. The same layout as that one (F2 DP39): the Arduino core's upload
+# writes boot_app0.bin at 0xe000 and the app at 0x10000 whatever the table says, and those are this otadata and
+# ota_0; devui (the key) after the app slot, where no upload of the core reaches, and the core's coredump in the last
+# 64 KB of the flash. CONFIG_PARTITION_TABLE_CUSTOM_FILENAME with its path and CONFIG_ESPTOOLPY_FLASHSIZE_2MB.
+nvs,      data, nvs,     0x9000,   0x5000
+otadata,  data, ota,     0xe000,   0x2000
+ota_0,    app,  ota_0,   0x10000,  0x1dc000
+devui,    data, nvs,     0x1ec000, 0x4000
+coredump, data, coredump,0x1f0000, 0x10000

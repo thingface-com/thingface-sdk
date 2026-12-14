@@ -1,0 +1,30 @@
+menu "devui examples: network and gateway"
+    config EXAMPLE_WIFI_SSID
+        string "Wi-Fi SSID (empty: the network the Wi-Fi driver kept in the NVS)"
+        default ""
+        help
+            With an SSID, the example joins it and writes it over the NVS at each boot. Empty, it joins the network the
+            Wi-Fi driver kept in the NVS (the one Improv gave the LED example, examples/led, or an earlier firmware).
+    config EXAMPLE_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+    config EXAMPLE_GATEWAY_HOST
+        string "Gateway host, as in its certificate (empty: the build's, DEVUI_CONFIG_DEFAULT())"
+        default ""
+        help
+            The test gateway (sdkconfig.local, which git ignores), with its roots in main/ca.pem: only in the
+            development build (sdkconfig.dev, CONFIG_DEVUI_TRUST_DEV), since a release build, the default, refuses
+            it. Empty, the example goes where DEVUI_CONFIG_DEFAULT() says: gw-v1.thingface.com in the release
+            build, the staging of the SDK's menuconfig in the development one.
+    config EXAMPLE_GATEWAY_PORT
+        int "Gateway port"
+        range 1 65535
+        default 443
+    config EXAMPLE_PROJECT_KEY
+        string "Project key (public; empty = none)"
+        default ""
+        help
+            The public project_key of the product (scope §8.2). The pairing by button reaches only the devices in the
+            limbo with the same project_key and the same public IPv4 as the browser: without one, the board pairs
+            only by its code.
+endmenu

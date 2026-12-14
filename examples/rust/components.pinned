@@ -1,0 +1,5 @@
+# What the Rust example's build resolves from the ESP Component Registry and the IDF (F1 T3.1), as the hello world's
+# list: tools/check_lock.py components_esp32s3.lock components.pinned. esp-idf-sys keeps components_esp32s3.lock
+# beside the Cargo.toml and builds by it; git keeps it, so a component never changes version without a request.
+espressif/esp_websocket_client 1.8.0 dc00233af846f3a744ada283a300e0d586040aadc3ee67361645ecdce4523672
+idf 5.5.5

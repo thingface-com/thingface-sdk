@@ -1,0 +1,15 @@
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+# the SDK's table, the same as the other examples: a board of the test setup moves between them and keeps its devui key
+# (partition devui), though this example never touches it
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../ports/esp-idf/devui/partitions.csv"
+# the bootloader's rollback (docs/ota.md): a new image that dies before confirming goes back to the one before.
+# On in every example with the SDK's table, since an OTA never updates the bootloader: a product born from any
+# example and given devui_ota later has it from its first flashing by cable
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# The IDF's bundle of roots (esp_crt_bundle_attach), whole. The mbedTLS stays the IDF's: not the cut of the SDK's
+# examples (tests/test_examples.py, MbedtlsOfTheSdk), which keeps only P-256 and X25519. The API's edge
+# (api.thingface.com, Cloudflare) sends a chain whose intermediate is signed by a P-384 key (GTS Root R4), so the
+# caller needs the P-384 curve to check it.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y

@@ -1,0 +1,20 @@
+[package]
+name = "devui"
+version = "1.17.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false # the internal binding of the F1 (scope §6.2); the public crate is after the F2
+description = "ThingFace SDK (devui.1) for Rust on ESP-IDF: a thin safe layer over the C SDK (its twelve functions, the database...)"
+license = "Apache-2.0"
+build = "build.rs"
+links = "devui"
+
+[dependencies]
+# the C of the SDK is built by esp-idf-sys as an extra component (below), and linked with the rest of the ESP-IDF
+esp-idf-sys = { version = "=0.38.1", default-features = false }
+
+# The C SDK as an extra component of the ESP-IDF build of esp-idf-sys (which honours the extra components of the root
+# crate and of its direct dependencies: an app depends on this crate directly). Its idf_component.yml brings
+# espressif/esp_websocket_client through the component manager.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["../../../ports/esp-idf/devui"]

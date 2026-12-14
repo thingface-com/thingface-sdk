@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Olá</title>
+<style>
+  :root { color-scheme: light dark; --fundo: #fff; --texto: #1d1d1f; --fraco: #6b6b70; --borda: #d8d8dc; --ok: #1a7f37; --erro: #b42318; }
+  @media (prefers-color-scheme: dark) { :root { --fundo: #161618; --texto: #ececf0; --fraco: #a0a0a8; --borda: #3a3a40; --ok: #4ac26b; --erro: #ff8a80; } }
+  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: var(--fundo); color: var(--texto); max-width: 40rem; }
+  h1 { font-size: 1.6rem; margin: .25rem 0; }
+  .fraco { color: var(--fraco); }
+  input { font: inherit; padding: .3rem .5rem; width: 14rem; max-width: 100%; }
+  button { font: inherit; margin: .25rem .25rem .25rem 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: .75rem; }
+  th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--borda); vertical-align: top; }
+  th { font-weight: 500; width: 40%; }
+  [data-r="ok"] { color: var(--ok); }
+  [data-r="erro"] { color: var(--erro); }
+</style>
+<p class="fraco">Canal: <strong id="canal">?</strong> <span id="papel"></span></p>
+<h1 id="saudacao">…</h1>
+<p class="fraco"><span id="vezes">-</span> · marcado como estado: <span id="marca">-</span></p>
+<form id="f">
+  <label>Nome: <input id="nome" maxlength="32" autocomplete="off" value="Ana" required></label>
+  <div>
+    <button type="button" id="b1">Enviar</button>
+    <button type="button" id="b2">Enviar e confirmar na placa</button>
+    <button type="submit" id="b3">Pedir à placa</button>
+  </div>
+</form>
+<p class="fraco" id="aviso"></p>
+<table>
+  <tr><th>Enviar: <code>send(m)</code></th><td id="r1" role="status">-</td></tr>
+  <tr><th>Confirmar na placa: <code>send(m, {ack: 'device'})</code></th><td id="r2" role="status">-</td></tr>
+  <tr><th>Pedir: <code>request(m)</code></th><td id="r3" role="status">-</td></tr>
+</table>
+<script type="module">
+  // The "Olá" example (F2 T12.1): the three levels at which the page learns that a message got through (D8). The
+  // greeting on top comes only from the board's state (absolute, D20), never from what this page sent.
+  import { connect } from '/_devui/v1.js';
+  const $ = (id) => document.getElementById(id), dev = await connect();
+  dev.on('message', (m, meta) => {
+    if (!m || typeof m.saudacao !== 'string') return;
+    $('saudacao').textContent = m.saudacao;
+    $('vezes').textContent = `${m.vezes} ${m.vezes === 1 ? 'vez' : 'vezes'}`;
+    $('marca').textContent = meta.state ? 'sim' : 'não';
+  });
+  const estado = (st) => {
+    $('canal').textContent = st;
+    $('papel').textContent = `(papel: ${dev.user.role})`;
+    const pode = st === 'online' && dev.user.canSend;
+    for (const b of ['b1', 'b2', 'b3']) $(b).disabled = !pode;
+    $('aviso').textContent = dev.user.canSend ? '' : 'O seu papel só acompanha: esta conta não manda nomes.';
+  };
+  dev.on('state', estado);
+  estado(dev.state);
+  const mostrar = (id, ok, texto) => { $(id).dataset.r = ok ? 'ok' : 'erro'; $(id).textContent = texto; };
+  const msg = () => ({ nome: $('nome').value });
+  $('b1').onclick = async () => {
+    $('r1').textContent = 'enviando…';
+    try { await dev.send(msg()); mostrar('r1', true, 'a nuvem recebeu; a placa pode nem estar online'); }
+    catch (e) { mostrar('r1', false, `falhou: ${e.code}`); }
+  };
+  $('b2').onclick = async () => {
+    $('r2').textContent = 'enviando…';
+    try { await dev.send(msg(), { ack: 'device' }); mostrar('r2', true, 'o SDK da placa recebeu; o app ainda vai aplicar'); }
+    catch (e) { mostrar('r2', false, `falhou: ${e.code}`); }
+  };
+  $('f').onsubmit = async (ev) => {
+    ev.preventDefault();
+    $('r3').textContent = 'enviando…';
+    try {
+      const r = await dev.request(msg());
+      if (r && r.ok) mostrar('r3', true, `feito: a placa aplicou e respondeu "${r.saudacao}"`);
+      else mostrar('r3', false, `a placa recusou: ${r && r.erro ? r.erro : JSON.stringify(r)}`);
+    } catch (e) {
+      // sem resposta não prova que nada foi feito: o estado que a placa manda diz o que vale
+      mostrar('r3', false, e.code === 'TIMEOUT' ? 'sem resposta (TIMEOUT): veja a saudação acima' : `falhou: ${e.code}`);
+    }
+  };
+</script>

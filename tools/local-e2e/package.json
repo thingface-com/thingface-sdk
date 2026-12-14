@@ -1,0 +1,10 @@
+{
+  "name": "thingface-local-e2e",
+  "private": true,
+  "description": "End-to-end proof of the local mode (F3 T9.2, T9.3): a real Chromium and WebKit against the board of the PC (tools/local_device.c)",
+  "type": "module",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "playwright-core": "1.63.0"
+  }
+}

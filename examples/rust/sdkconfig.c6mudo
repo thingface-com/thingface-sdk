@@ -1,0 +1,5 @@
+# Control of F1 T3.2 only, on top of sdkconfig.test: the C6 held in reset (devui-test c6_reset=S) must reach the SDK.
+# By default esp_hosted 3.0.7 restarts the P4 itself on a transport failure, ~100 ms after the C6 goes mute ("SDIO aggr:
+# unrecoverable write failure", "TRANSPORT_FAILURE: forcing host reset", abort()), before any wait of the SDK; off, the
+# failure is left to the app, as a product's own probe does (the probe decides, never a task_wdt of the SDK).
+CONFIG_ESP_HOSTED_HOST_TRANSPORT_RESTART_ON_FAILURE=n

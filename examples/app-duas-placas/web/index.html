@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duas placas</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; }
+  .placas { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .placa { border: 1px solid #8884; border-radius: 10px; padding: 14px; }
+  .placa h2 { margin: 0 0 8px; font-size: 1.1rem; }
+  .fora { opacity: .55; }
+</style>
+<h1>Duas placas</h1>
+<p>Uma aplicação, duas placas: cada uma liga a si mesma a um apelido. <span id="geral" role="status"></span></p>
+<div class="placas" id="placas"></div>
+<template id="modelo">
+  <section class="placa">
+    <h2></h2>
+    <p>LED: <strong class="led">?</strong> <span class="estado" role="status"></span></p>
+    <p>Papel: <span class="papel">-</span></p>
+    <button class="botao" disabled>Alternar</button> <span class="envio" role="status"></span>
+  </section>
+</template>
+<script type="module">
+  import { connect } from '/_devui/v1.js';
+  // os apelidos que o manifesto declara (devices.json); cada dono liga a sua placa a um deles no app
+  const APELIDOS = ['sala', 'varanda'];
+  const app = await connect();
+  document.getElementById('geral').textContent = `ligadas: ${app.devices.length} de ${APELIDOS.length}`;
+  for (const apelido of APELIDOS) {
+    const el = document.getElementById('modelo').content.firstElementChild.cloneNode(true);
+    const $ = (c) => el.querySelector('.' + c);
+    el.querySelector('h2').textContent = apelido;
+    document.getElementById('placas').append(el);
+    // null: o dono ainda não ligou uma placa a este apelido, ou revogou a ligação
+    const dev = app.device(apelido);
+    if (!dev) {
+      el.classList.add('fora');
+      $('estado').textContent = 'sem placa ligada';
+      continue;
+    }
+    let aceso = false;
+    // a placa roda o exemplo led: o estado absoluto {"led": true|false}, devolvido a todas as abas
+    dev.on('message', (m) => { aceso = !!m.led; $('led').textContent = aceso ? 'aceso' : 'apagado'; });
+    const estado = (st) => {
+      $('estado').textContent = st;
+      $('papel').textContent = dev.user.role;
+      // o papel aqui é o menor entre o da aplicação e o teto que o dono da placa deu; o leitor não manda
+      $('botao').disabled = st !== 'online' || !dev.user.canSend;
+    };
+    dev.on('state', estado);
+    estado(dev.state);
+    $('botao').onclick = async () => {
+      $('envio').textContent = 'enviando…';
+      // "feito" só depois do ACK da placa: antes disso, nada garante que o LED mudou
+      try { await dev.send({ led: !aceso }, { ack: 'device' }); $('envio').textContent = 'feito'; }
+      catch (e) { $('envio').textContent = 'falhou: ' + e.code; }
+    };
+  }
+</script>

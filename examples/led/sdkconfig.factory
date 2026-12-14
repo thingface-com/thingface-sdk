@@ -1,0 +1,13 @@
+# The factory identity on a test board (F3 T5.1, DP7): the key survives devui_factory_reset(), proven with the IDF's
+# VIRTUAL eFuse kept in the flash (the efuse_em partition of factory-id-virtual.csv), never a burned one. On the S3,
+# C3 and C6 the HMAC scheme, on the P4 the ECDSA one (the SDK's Kconfig picks by chip). Never in a product: the release
+# build refuses CONFIG_EFUSE_VIRTUAL. Same offsets as the SDK's table: nvs, devui and the apps stay where they are.
+# the virtual eFuse does not exist in a release build (the examples' default): this file brings the service's
+# development profile with it (sdkconfig.dev)
+CONFIG_DEVUI_TRUST_DEV=y
+CONFIG_DEVUI_FACTORY_ID=y
+CONFIG_EFUSE_VIRTUAL=y
+CONFIG_EFUSE_VIRTUAL_KEEP_IN_FLASH=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../ports/esp-idf/devui/partitions/factory-id-virtual.csv"
+# the IDF would print the test setup key's bytes as it writes them
+# CONFIG_EFUSE_VIRTUAL_LOG_ALL_WRITES is not set

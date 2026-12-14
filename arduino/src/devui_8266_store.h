@@ -1,0 +1,341 @@
+#ifndef DEVUI_8266_STORE_H
+#define DEVUI_8266_STORE_H
+
+/* The storage of the ESP8266 port (devui_esp8266.cpp, F2): the key, the clock floor and the SDK's few values, in a log
+ * in one sector of 4 KB of its own (the port says which sector, and why). Apart from the port so the PC runs it against
+ * a NOR flash of its own (tests/arduino/test_store8266.cpp): the port gives the three functions of StoreFlash, and
+ * nothing here touches the chip.
+ *
+ * The log: a header (magic), then records of 4 B (tag, length, CRC-16 of tag, length and data) and the data, padded to
+ * 4 B; a value is its last record. A store appends (a NOR flash turns 1 into 0 without an erase) unless the value is
+ * the same; a full sector is compacted (erased and written again with the last values, the magic last). A record cut
+ * by a reset fails its CRC: the walk stops there, and the next store compacts.
+ *
+ * The one risk of a single sector: a reset in the middle of a compaction (the erase, ~50 ms) loses it all, and the
+ * board makes a new key at the next start, a new identity. Two rules keep the compactions of a board with an owner,
+ * the ones that would cost a pairing, rare (the F2 review of 18/10):
+ *   - while the board has no owner (the limbo, where a pairing code is stored every 10 min), the log is compacted as
+ *     soon as it passes half the sector, so a board leaves the limbo with half of it free;
+ *   - RECONNECT_WINDOW_MS, which the core stores at every HELLO_ACK and the gateway may announce different at each one
+ *     (fleet / rate, spec §10), is written only when it moved out of [stored / 2, stored * 5 / 4]: after a restart the
+ *     first attempt spreads over at most twice the window, or 4/5 of it, instead of exactly it.
+ * With both, a board with an owner writes nothing at a connection that changed nothing; the floor (a new gateway leaf)
+ * and a change of owner are what remains. */
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "devui/devui_conn.h" /* DEVUI_PAIR_BASE_MAX */
+
+namespace devui8266 {
+
+/* The sector, by offsets in it: off and n multiples of 4, buf aligned to 4; false when the chip refused. */
+struct StoreFlash {
+    bool (*read)(uint32_t off, void *buf, size_t n);
+    bool (*write)(uint32_t off, const void *buf, size_t n);
+    bool (*erase)();
+};
+
+constexpr uint32_t ST_MAGIC = 0x31535742u; /* "BWS1" */
+constexpr uint32_t ST_SIZE = 4096u;
+constexpr uint32_t ST_CHUNK = 32u; /* the reads of a value, a piece at a time (aligned, on the stack) */
+constexpr uint8_t ST_TAGS = 15u;
+/* the tags: what the port keeps under each key of the core (devui_conn.h) */
+constexpr uint8_t TAG_KEY = 1u;      /* the P-256 key, 32 B */
+constexpr uint8_t TAG_WINDOW = 2u;   /* DEVUI_STORE_WINDOW_KEY, u32 little-endian */
+constexpr uint8_t TAG_OWNER = 3u;    /* DEVUI_STORE_OWNER_KEY: 1 the limbo, 2 an owner */
+constexpr uint8_t TAG_OGEN = 4u;     /* DEVUI_STORE_OWNER_GEN_KEY */
+constexpr uint8_t TAG_PAIRCODE = 5u; /* DEVUI_STORE_PAIR_CODE_KEY */
+constexpr uint8_t TAG_FLOOR = 6u;    /* DEVUI_STORE_FLOOR_KEY, i64 */
+constexpr uint8_t TAG_PAIRBASE = 7u; /* DEVUI_STORE_PAIR_BASE_KEY */
+/* DEVUI_STORE_OWNER_KEYS_KEY (F3 T4.10, P72 A1): the sequence and 1 or 2 owner keys an OWNER_KEY brought, 69 or 134 B.
+ * A tag added after the boards were written: a log of the tags 1 to 7 reads as before (none of it), and the record
+ * only exists once an OWNER_KEY was accepted. A firmware before it reads the record as one cut by a reset (a tag above
+ * its ST_TAGS): it keeps every value before it and compacts at its next store, dropping it and what came after. */
+constexpr uint8_t TAG_OKEYS = 8u;
+/* The firmware update's (devui_ota, T43.2): the engine's keys (devui_ota_engine.h, DEVUI_OTA_KEY_*), one tag each.
+ * Added after the boards were written, as TAG_OKEYS: an older log reads as before, and they exist only once an offer was
+ * taken. A firmware before them (a board flashed back by cable) reads the first as cut by a reset: it keeps every value
+ * before it (the key among them, written at the birth) and drops these at its next store. The factory reset keeps them
+ * (devui_reset_keeps_key: the floor never goes back). About 200 B a successful OTA, appended: a board with an owner
+ * compacts once every twenty OTAs or so. */
+constexpr uint8_t TAG_FW_FLOOR = 9u;  /* DEVUI_OTA_KEY_FLOOR, 4 B */
+constexpr uint8_t TAG_FW_RUN = 10u;   /* DEVUI_OTA_KEY_RUN, 36 B */
+constexpr uint8_t TAG_FW_LAST = 11u;  /* DEVUI_OTA_KEY_LAST, 7 B */
+constexpr uint8_t TAG_FW_BRAKE = 12u; /* DEVUI_OTA_KEY_BRAKE, 6 B */
+constexpr uint8_t TAG_FW_DOING = 13u; /* DEVUI_OTA_KEY_DOING, 4 B */
+constexpr uint8_t TAG_FW_PEND = 14u;  /* DEVUI_OTA_KEY_PEND, 40 B */
+constexpr uint8_t TAG_FW_NORB = 15u;  /* DEVUI_OTA_KEY_NORB, 1 B */
+constexpr uint8_t OWNER_OWNED = 2u;  /* DEVUI_STORE_OWNER_KEY's value with an owner (devui_conn.h) */
+static_assert(DEVUI_PAIR_BASE_MAX <= 252u && DEVUI_PAIR_BASE_MAX % 4u == 0u, "a record's length is one byte, padded");
+static_assert(DEVUI_OWNER_KEYS_STORE_MAX <= 252u, "a record's length is one byte");
+/* the longest value of any tag, padded: the buffer of an appended record */
+constexpr uint32_t ST_VALUE_MAX = DEVUI_PAIR_BASE_MAX > ((DEVUI_OWNER_KEYS_STORE_MAX + 3u) & ~3u)
+                                      ? DEVUI_PAIR_BASE_MAX
+                                      : ((DEVUI_OWNER_KEYS_STORE_MAX + 3u) & ~3u);
+
+/* The largest value of each tag (tag n at n - 1) */
+inline uint8_t tag_max(uint8_t tag)
+{
+    static const uint8_t MAX[ST_TAGS] = {32u, 4u, 1u, 4u, 16u, 8u, (uint8_t)DEVUI_PAIR_BASE_MAX,
+                                         (uint8_t)DEVUI_OWNER_KEYS_STORE_MAX, 4u, 36u, 7u, 6u, 4u, 40u, 1u};
+    return tag >= 1u && tag <= ST_TAGS ? MAX[tag - 1u] : 0u;
+}
+
+inline uint32_t padded(uint32_t len)
+{
+    return (len + 3u) & ~3u;
+}
+
+/* the largest log of one value per tag: the header, and 4 B + the value padded to 4 for each */
+constexpr uint32_t ST_IMAGE = 4u + (4u + 32u) + (4u + 4u) + (4u + 4u) + (4u + 4u) + (4u + 16u) + (4u + 8u) +
+                               (4u + DEVUI_PAIR_BASE_MAX) + (4u + ((DEVUI_OWNER_KEYS_STORE_MAX + 3u) & ~3u)) +
+                               (4u + 4u) + (4u + 36u) + (4u + 8u) + (4u + 8u) + (4u + 4u) + (4u + 40u) + (4u + 4u);
+
+struct Store {
+    const StoreFlash *fl;
+    uint32_t end; /* where the next record goes */
+    bool dirty;   /* the log is not clean to append to: never written by the SDK, or a record cut by a reset */
+    bool open;
+};
+
+inline uint16_t crc16(uint16_t crc, const uint8_t *p, size_t n) /* CRC-16/CCITT-FALSE */
+{
+    while (n-- > 0) {
+        crc = (uint16_t)(crc ^ (uint16_t)(*p++ << 8));
+        for (int i = 0; i < 8; i++) {
+            crc = (uint16_t)((crc & 0x8000u) != 0 ? (uint16_t)(crc << 1) ^ 0x1021u : (uint16_t)(crc << 1));
+        }
+    }
+    return crc;
+}
+
+/* The CRC of a value in the flash, a chunk at a time; false when the flash did not read. */
+inline bool value_crc(const Store &st, uint32_t off, uint32_t len, uint16_t *crc)
+{
+    uint32_t chunk[ST_CHUNK / 4];
+    for (uint32_t i = 0; i < len; i += ST_CHUNK) {
+        uint32_t k = len - i < ST_CHUNK ? len - i : ST_CHUNK;
+        if (!st.fl->read(off + i, chunk, padded(k))) {
+            return false;
+        }
+        *crc = crc16(*crc, (const uint8_t *)chunk, k);
+    }
+    return true;
+}
+
+/* Walks the log: fn(tag, len, offset of the value) for each whole record; stops at the first free word or at a record
+ * cut by a reset (st.dirty), and leaves st.end there. */
+template <typename F> void store_walk(Store &st, F fn)
+{
+    uint32_t off = 4;
+    uint32_t magic = 0;
+    st.end = 4;
+    if (!st.fl->read(0, &magic, 4) || magic != ST_MAGIC) {
+        st.dirty = true; /* never written by the SDK (erased, or what a factory firmware left): the first store erases */
+        return;
+    }
+    st.dirty = false;
+    while (off + 4 <= ST_SIZE) {
+        uint32_t w = 0;
+        if (!st.fl->read(off, &w, 4)) {
+            st.dirty = true;
+            break;
+        }
+        if (w == 0xFFFFFFFFu) {
+            break; /* free from here on */
+        }
+        const uint8_t *h = (const uint8_t *)&w;
+        uint16_t crc = crc16(0xFFFFu, h, 2);
+        /* a length above its tag's (a value no store of this port writes) is taken as cut, too: never copied whole */
+        if (h[0] == 0 || h[0] > ST_TAGS || h[1] > tag_max(h[0]) || off + 4 + padded(h[1]) > ST_SIZE || !value_crc(st, off + 4, h[1], &crc) ||
+            crc != (uint16_t)(h[2] | h[3] << 8)) {
+            st.dirty = true; /* cut by a reset: nothing after it is trusted, and the next store compacts */
+            break;
+        }
+        fn(h[0], h[1], off + 4);
+        off += 4 + padded(h[1]);
+    }
+    st.end = off;
+}
+
+inline void store_open(Store &st, const StoreFlash *fl)
+{
+    st.fl = fl;
+    store_walk(st, [](uint8_t, uint8_t, uint32_t) {});
+    st.open = true;
+}
+
+/* Where the last value of tag is: its length (and *at), or -1 when none. */
+inline int store_find(Store &st, uint8_t tag, uint32_t *at)
+{
+    int len = -1;
+    store_walk(st, [&](uint8_t t, uint8_t l, uint32_t off) {
+        if (t == tag) {
+            len = l;
+            *at = off;
+        }
+    });
+    return len;
+}
+
+/* The last value of tag into buf: its length, -1 when none, -2 when it does not fit cap or the flash did not read. */
+inline int store_get(Store &st, uint8_t tag, uint8_t *buf, size_t cap)
+{
+    uint32_t at = 0, chunk[ST_CHUNK / 4];
+    int len = st.open ? store_find(st, tag, &at) : -1;
+    if (len < 0) {
+        return -1;
+    }
+    if ((size_t)len > cap) {
+        return -2;
+    }
+    for (uint32_t i = 0; i < (uint32_t)len; i += ST_CHUNK) {
+        uint32_t k = (uint32_t)len - i < ST_CHUNK ? (uint32_t)len - i : ST_CHUNK;
+        if (!st.fl->read(at + i, chunk, padded(k))) {
+            return -2;
+        }
+        memcpy(buf + i, chunk, k);
+    }
+    return len;
+}
+
+/* Whether tag's last value is val. */
+inline bool store_same(Store &st, uint8_t tag, const uint8_t *val, uint8_t len)
+{
+    uint32_t at = 0, chunk[ST_CHUNK / 4];
+    if (store_find(st, tag, &at) != len) {
+        return false;
+    }
+    for (uint32_t i = 0; i < len; i += ST_CHUNK) {
+        uint32_t k = len - i < ST_CHUNK ? len - i : ST_CHUNK;
+        if (!st.fl->read(at + i, chunk, padded(k)) || memcmp(chunk, val + i, k) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* A record whose value is already at out + 4: its header and padding; its size. */
+inline uint32_t seal(uint8_t *out, uint8_t tag, uint8_t len)
+{
+    out[0] = tag;
+    out[1] = len;
+    uint16_t crc = crc16(crc16(0xFFFFu, out, 2), out + 4, len);
+    out[2] = (uint8_t)(crc & 0xFFu);
+    out[3] = (uint8_t)(crc >> 8);
+    memset(out + 4 + len, 0xFF, padded(len) - len);
+    return 4 + padded(len);
+}
+
+/* The sector erased and written again with the last value of each tag, but the ones skip names (a factory reset), and
+ * with tag's new value in place of its old one (tag 0: none). The new log is built in the RAM first (ST_IMAGE B, on the
+ * stack for this call only); the magic goes last, so a sector cut in the middle reads as never written. */
+inline bool store_compact(Store &st, uint8_t tag, const uint8_t *val, uint8_t len, bool (*skip)(uint8_t))
+{
+    uint32_t image[(ST_IMAGE + 3u) / 4u];
+    uint8_t *img = (uint8_t *)image;
+    uint32_t used = 4;
+    if (tag != 0 && len > tag_max(tag)) {
+        return false;
+    }
+    for (uint8_t t = 1; t <= ST_TAGS; t++) {
+        if (skip != nullptr && skip(t)) {
+            continue;
+        }
+        if (t == tag) {
+            memcpy(img + used + 4, val, len);
+            used += seal(img + used, t, len);
+            continue;
+        }
+        /* the last whole value (a walk stops at a cut record: what is before it is whole), read in place */
+        uint32_t at = 0;
+        int l = store_find(st, t, &at);
+        if (l >= 0) {
+            if (!st.fl->read(at, img + used + 4, padded((uint32_t)l))) {
+                return false;
+            }
+            used += seal(img + used, t, (uint8_t)l);
+        }
+    }
+    if (!st.fl->erase()) {
+        return false;
+    }
+    if (used > 4 && !st.fl->write(4, image + 1, used - 4)) {
+        return false;
+    }
+    image[0] = ST_MAGIC;
+    if (!st.fl->write(0, image, 4)) {
+        return false;
+    }
+    st.end = used;
+    st.dirty = false;
+    return true;
+}
+
+/* What the factory reset keeps (devui_reset_keeps_key): the clock floor, the owner keys an OWNER_KEY brought and the
+ * firmware update's state (the floor of security_version must never go back) */
+inline bool reset_keeps(uint8_t tag)
+{
+    return tag == TAG_FLOOR || tag == TAG_OKEYS || (tag >= TAG_FW_FLOOR && tag <= TAG_FW_NORB);
+}
+
+/* Whether the last HELLO_ACK said the board has an owner (TAG_OWNER) */
+inline bool store_owned(Store &st)
+{
+    uint8_t v = 0;
+    return store_get(st, TAG_OWNER, &v, 1) == 1 && v == OWNER_OWNED;
+}
+
+/* tag's value, as it is: appended, or the sector compacted when the log is full (or, in the limbo, past half: above) */
+inline bool store_set(Store &st, uint8_t tag, const uint8_t *val, uint8_t len)
+{
+    if (!st.open || len > tag_max(tag)) {
+        return false;
+    }
+    if (store_same(st, tag, val, len)) {
+        return true; /* the same value: the flash is not written again (store_find walked the log: st is fresh) */
+    }
+    uint32_t need = 4 + padded(len);
+    /* in the limbo, past half the sector: compacted now, while losing it costs no owner; never on the store that gives
+     * the board its owner (that one appends, and the board has an owner with about half of the sector free) */
+    bool early = st.end > ST_SIZE / 2 && !(tag == TAG_OWNER && len == 1 && val[0] == OWNER_OWNED) && !store_owned(st);
+    if (!st.dirty && !early && st.end + need <= ST_SIZE) {
+        uint32_t rec[(4u + ST_VALUE_MAX) / 4u];
+        memcpy((uint8_t *)rec + 4, val, len);
+        seal((uint8_t *)rec, tag, len);
+        if (st.fl->write(st.end, rec, need)) {
+            st.end += need;
+            return true;
+        }
+    }
+    return store_compact(st, tag, val, len, nullptr);
+}
+
+/* Whether a RECONNECT_WINDOW_MS of now ms may leave the stored one as it is (above): within [stored / 2,
+ * stored * 5 / 4]. */
+inline bool window_keeps(uint32_t stored, uint32_t now)
+{
+    return now >= stored / 2u && (uint64_t)now * 4u <= (uint64_t)stored * 5u;
+}
+
+/* A value of the core (the HAL's store): as store_set, but the window only when it moved out of window_keeps'. */
+inline bool store_put(Store &st, uint8_t tag, const uint8_t *val, uint8_t len)
+{
+    if (tag == TAG_WINDOW && len == 4u) {
+        uint8_t b[4];
+        if (store_get(st, TAG_WINDOW, b, sizeof b) == 4) {
+            uint32_t stored = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+            uint32_t now = (uint32_t)val[0] | (uint32_t)val[1] << 8 | (uint32_t)val[2] << 16 | (uint32_t)val[3] << 24;
+            if (window_keeps(stored, now)) {
+                return true;
+            }
+        }
+    }
+    return store_set(st, tag, val, len);
+}
+
+} // namespace devui8266
+
+#endif /* DEVUI_8266_STORE_H */

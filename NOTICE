@@ -1,0 +1,8 @@
+ThingFace
+Copyright 2026 START BIT SISTEMAS LTDA
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The optional component devui_ota includes Monocypher 4.0.2 (its folder monocypher/; in the repository,
+ports/esp-idf/devui_ota/monocypher/), by Loup Vaillant, Michael Savage and Fabio Scotoni, dual-licensed under the
+2-clause BSD licence and CC0-1.0 (see LICENCE.md in that folder).

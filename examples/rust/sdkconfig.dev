@@ -1,0 +1,5 @@
+# The service's development build (CONFIG_DEVUI_TRUST_DEV), for who works on the SDK or on the service; a product
+# never uses it. The board goes to gw.thingface.com:443 with the SDK's staging roots, or to DEVUI_HOST with the
+# roots of DEVUI_CA (build.rs). Added after the defaults:
+#   ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev"
+CONFIG_DEVUI_TRUST_DEV=y

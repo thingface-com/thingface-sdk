@@ -1,0 +1,12 @@
+description: The P4's Wi-Fi for the Rust example of the ThingFace SDK (ESP-Hosted on the board's C6)
+dependencies:
+  # The versions of the LED example (examples/led/main/idf_component.yml) and of the C6 (F0 T0.12). Only on the P4:
+  # another chip would link them in.
+  espressif/esp_hosted:
+    version: "==3.0.7"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_wifi_remote:
+    version: "==1.6.2"
+    rules:
+      - if: "target == esp32p4"

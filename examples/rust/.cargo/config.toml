@@ -1,0 +1,64 @@
+[build]
+# The S3, the test default board. Another chip: its target here and MCU below (xtensa-esp32-espidf, esp32;
+# riscv32imc-esp-espidf, esp32c3; riscv32imac-esp-espidf, esp32c6; riscv32imafc-esp-espidf, esp32p4).
+target = "xtensa-esp32s3-espidf"
+# target-dir stays inside the crate (the default): with one outside, esp-idf-sys does not find this Cargo.toml and
+# drops the extra components without a word (a lesson from earlier products).
+
+[target.xtensa-esp32s3-espidf]
+linker = "ldproxy"
+runner = "espflash flash --monitor"
+rustflags = ["--cfg", "espidf_time64"]
+
+[target.xtensa-esp32-espidf]
+linker = "ldproxy"
+runner = "espflash flash --monitor"
+rustflags = ["--cfg", "espidf_time64"]
+
+[target.riscv32imc-esp-espidf]
+linker = "ldproxy"
+runner = "espflash flash --monitor"
+rustflags = ["--cfg", "espidf_time64"]
+
+[target.riscv32imac-esp-espidf]
+linker = "ldproxy"
+runner = "espflash flash --monitor"
+rustflags = ["--cfg", "espidf_time64"]
+
+[target.riscv32imafc-esp-espidf]
+linker = "ldproxy"
+runner = "espflash flash --monitor"
+rustflags = ["--cfg", "espidf_time64"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[env]
+MCU = "esp32s3"
+# The C of the SDK must be rebuilt when it changes, and esp-idf-sys reruns its build (the cmake of the ESP-IDF) only
+# when a file it tracks changes: the sdkconfig and the bindings headers, never the sources of an extra component.
+# Without this, an edited devui_esp.c links the old object (the "old C" of an earlier product, which needed a
+# hand-bumped regen-tag). esp-idf-sys tracks the files of every ESP_IDF_GLOB_* (and copies them, harmlessly, under
+# its out dir): here, every source of the SDK's component. Files only: a glob that matches a folder stops the build
+# (embuild copies each match as a file).
+ESP_IDF_GLOB_DEVUI_BASE = { value = "../..", relative = true }
+ESP_IDF_GLOB_DEVUI_CORE_C = "core/**/*.c"
+ESP_IDF_GLOB_DEVUI_CORE_H = "core/**/*.h"
+ESP_IDF_GLOB_DEVUI_PORT_C = "ports/esp-idf/devui/*.c"
+ESP_IDF_GLOB_DEVUI_PORT_PRIV_H = "ports/esp-idf/devui/*.h"
+ESP_IDF_GLOB_DEVUI_PORT_H = "ports/esp-idf/devui/include/*.h"
+ESP_IDF_GLOB_DEVUI_PORT_CMAKE = "ports/esp-idf/devui/CMakeLists.txt"
+ESP_IDF_GLOB_DEVUI_PORT_KCONFIG = "ports/esp-idf/devui/Kconfig"
+ESP_IDF_GLOB_DEVUI_PORT_YML = "ports/esp-idf/devui/idf_component.yml"
+ESP_IDF_GLOB_DEVUI_CMAKE = "cmake/*.cmake"
+ESP_IDF_GLOB_DEVUI_PACK = "tools/devui_pack.py"
+ESP_IDF_GLOB_DEVUI_TRUST_PY = "tools/devui_trust.py"
+ESP_IDF_GLOB_DEVUI_TRUST_PINS = "ports/esp-idf/devui/trust/*.sha256"
+ESP_IDF_GLOB_DEVUI_TRUST_PEM = "ports/esp-idf/devui/trust/*/*.pem"
+# The partition table goes into the ESP-IDF project of esp-idf-sys (its out dir), where the sdkconfig names it. The
+# leading slash anchors the glob to this folder: without it, the glob (gitignore rules) also matched the copies under
+# target/, which change at every build, and esp-idf-sys rebuilt the whole ESP-IDF every time.
+ESP_IDF_GLOB_PART_BASE = { value = ".", relative = true }
+ESP_IDF_GLOB_PART_CSV = "/partitions.csv"
+# the P4's defaults (ESP-Hosted, PSRAM), which the ESP-IDF loads beside sdkconfig.defaults: tracked, so a change rebuilds
+ESP_IDF_GLOB_PART_P4 = "/sdkconfig.defaults.esp32p4"

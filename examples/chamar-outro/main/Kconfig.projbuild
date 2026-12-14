@@ -1,0 +1,25 @@
+menu "devui example: call another device"
+    config CHAMAR_ALIAS
+        string "Alias of the link to the device called (a-z, 0-9 and '-', up to 32)"
+        default "portao"
+        help
+            The alias the owner chose when linking this device to the other one in the portal (this device's page,
+            "Ligar a outro dispositivo"). Not a secret: the link lives in the cloud, and this board only names it.
+    config CHAMAR_ACAO
+        string "Value of the payload's \"acao\" field"
+        default "pulso"
+        help
+            The payload is {"acao":"<this>","nonce":"<16 hex>"}: the gate example takes "pulso". Letters,
+            digits, '_' and '-' only.
+    config CHAMAR_TIMEOUT_MS
+        int "How long the call waits for the answer (ms)"
+        range 1000 10000
+        default 10000
+    config CHAMAR_BUTTON_GPIO
+        int "Button that makes a call (-1: only the call when it comes online)"
+        range -1 48
+        default 0
+        help
+            Pressed (to ground, with the internal pull-up), it makes one more call. GPIO 0 is the BOOT button of the
+            DevKits.
+endmenu

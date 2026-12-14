@@ -1,0 +1,22 @@
+menu "devui example: the simple database"
+    config BANCO_TABELA
+        string "Table of the credits ([a-z][a-z0-9_]{0,31}), declared by the owner in the portal"
+        default "creditos"
+    config BANCO_VALOR
+        int "Value of each credit (field \"valor\")"
+        range 1 1000000
+        default 550
+    config BANCO_FUSO
+        string "IANA time zone of the month's sum (field \"tz\")"
+        default "America/Sao_Paulo"
+    config BANCO_FILA_FLASH
+        bool "Keep the queue of inserts in the NVS (survives a restart); off: in the RAM"
+        default y
+    config BANCO_BUTTON_GPIO
+        int "Button that inserts a credit (-1: only the one when it first comes online)"
+        range -1 48
+        default 0
+        help
+            Pressed (to ground, with the internal pull-up), it inserts one more credit, online or not. GPIO 0 is the
+            BOOT button of the DevKits.
+endmenu

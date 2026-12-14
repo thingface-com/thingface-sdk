@@ -1,0 +1,28 @@
+{
+  "name": "ThingFace",
+  "version": "1.17.0",
+  "description": "The device's own web UI, served by the ThingFace cloud behind a login over one outbound WSS connection. DevUI is a thin C++ layer over the SDK's C99 core and its ESP-IDF port, for the Arduino core 3.3 (ESP-IDF 5.5) on pioarduino, and over a port of its own for the ESP8266 (Arduino core 3.1.2, espressif8266).",
+  "keywords": "web ui, cloud, websocket, remote, iot, esp32, esp8266",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thingface-com/thingface-sdk.git"
+  },
+  "homepage": "https://thingface.com",
+  "authors": [
+    {
+      "name": "ThingFace",
+      "email": "support@thingface.com",
+      "maintainer": true
+    }
+  ],
+  "license": "Apache-2.0",
+  "frameworks": "arduino",
+  "platforms": "espressif32, espressif8266",
+  "headers": "DevUI.h",
+  "export": {
+    "exclude": [
+      ".pio",
+      "build"
+    ]
+  }
+}

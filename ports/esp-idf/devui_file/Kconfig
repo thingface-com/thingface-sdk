@@ -1,0 +1,12 @@
+menu "ThingFace files (devui_file)"
+
+    config DEVUI_FILE_BUF
+        int "Bytes of the file read and sent at a time"
+        range 512 65536
+        default 4096
+        help
+            The buffer devui_file_send reads the file into and writes to the storage from, taken from the heap while
+            an upload runs. A larger one makes fewer calls to the app's read (an SD card likes 16 KB or more); it
+            changes nothing of the protocol.
+
+endmenu

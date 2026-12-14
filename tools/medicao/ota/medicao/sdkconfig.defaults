@@ -1,0 +1,9 @@
+# Base da T37.4: -Os (o nível do componente devui do SDK e o do Arduino), sem Wi-Fi, sem o watchdog de tarefa; o
+# gerenciador de energia ligado só para trocar o relógio da CPU em tempo de execução (min = max: sem DFS de fato).
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_ESP_TASK_WDT_EN=n
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_PM_ENABLE=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../../ports/esp-idf/devui/partitions.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

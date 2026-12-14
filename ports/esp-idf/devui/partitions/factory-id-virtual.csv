@@ -1,0 +1,13 @@
+# Name,   Type, SubType, Offset,   Size, Flags
+# The test setup only (DP7 of the F3: the factory identity is proven with the IDF's virtual eFuse, never a burned one):
+# factory-id.csv plus efuse_em, where CONFIG_EFUSE_VIRTUAL_KEEP_IN_FLASH keeps the virtual eFuse, so a key "burned"
+# in it survives the restart. Never in a product: the release build refuses CONFIG_EFUSE_VIRTUAL.
+nvs,        data, nvs,      0x9000,   0x5000
+otadata,    data, ota,      0xe000,   0x2000
+ota_0,      app,  ota_0,    0x10000,  0x1e0000
+ota_1,      app,  ota_1,    0x1f0000, 0x1e0000
+devui,      data, nvs,      0x3d0000, 0x4000
+devui_id,   data, nvs,      0x3d4000, 0x3000
+devui_keys, data, nvs_keys, 0x3d7000, 0x1000, encrypted
+efuse_em,   data, efuse,    0x3d8000, 0x2000
+coredump,   data, coredump, 0x3f0000, 0x10000

@@ -1,0 +1,6 @@
+build/
+managed_components/
+main/ca.pem
+sdkconfig
+sdkconfig.old
+sdkconfig.local

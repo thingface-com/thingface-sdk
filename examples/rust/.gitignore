@@ -1,0 +1,5 @@
+target/
+.embuild/
+local.env
+*.pem
+sdkconfig

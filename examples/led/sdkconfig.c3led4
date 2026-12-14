@@ -1,0 +1,5 @@
+# Um C3 de USB nativo (303A:1001, sem conversor) sem LED de usuário na placa: este perfil é para um LED
+# externo no GPIO 4, com resistor para o terra, aceso em nível alto (16/10). O padrão do exemplo para o C3 (WS2812 no
+# GPIO 8, o da DevKitM-1) não acende nada nele. Só para essa placa; o padrão do Kconfig continua o das DevKits.
+CONFIG_EXAMPLE_LED_PLAIN=y
+CONFIG_EXAMPLE_LED_GPIO=4

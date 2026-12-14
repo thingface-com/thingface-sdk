@@ -1,0 +1,34 @@
+{
+  "name": "ThingFaceESPUI",
+  "version": "1.17.0",
+  "description": "ThingFace adapter for ESPUI: the ESPUI 2.2.4 API (MIT, by Lukas Bachschwell) over the ThingFace SDK; the ESPUI front is the device's UI in the ThingFace cloud and its WebSocket goes through the device's channel, with no web server on the device.",
+  "keywords": "web ui, cloud, espui, websocket, remote, iot, esp32",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thingface-com/thingface-sdk.git"
+  },
+  "homepage": "https://thingface.com",
+  "authors": [
+    {
+      "name": "ThingFace",
+      "email": "support@thingface.com",
+      "maintainer": true
+    }
+  ],
+  "license": "Apache-2.0 AND MIT",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "headers": "ThingFaceESPUI.h",
+  "dependencies": [
+    {
+      "name": "bblanchon/ArduinoJson",
+      "version": "7.4.2"
+    }
+  ],
+  "export": {
+    "exclude": [
+      ".pio",
+      "build"
+    ]
+  }
+}

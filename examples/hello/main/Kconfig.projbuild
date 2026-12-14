@@ -1,0 +1,8 @@
+menu "devui hello world"
+    config HELLO_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+    config HELLO_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+endmenu

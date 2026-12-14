@@ -1,0 +1,15 @@
+# Name,   Type, SubType, Offset,   Size
+# The SDK's partition table (scope 6.10; F0 T5.2, F2 T3.2): two OTA slots of 1.875 MB on a 4 MB flash, room for the
+# app with Wi-Fi, TLS and the SDK plus a bundle of up to 512 KB in .rodata; the key lives in its own NVS partition
+# (devui), so erasing the app's NVS never changes the device_id. examples/led names this file; examples/rust keeps a
+# copy (esp-idf-sys copies the table into a project of its own), and tests/test_partitions.py keeps the two equal.
+# The layout of the Arduino core's "Minimal SPIFFS" (F2 DP39): nvs, otadata and ota_0 where the core's upload writes
+# boot_app0.bin (0xe000) and the app (0x10000) whatever the table says, devui in place of its SPIFFS, past both slots,
+# where no upload of the core reaches, and its coredump (64 KB, at the end of 4 MB: the core writes a core dump to the
+# flash; the IDF builds ignore it unless they enable one).
+nvs,      data, nvs,     0x9000,   0x5000
+otadata,  data, ota,     0xe000,   0x2000
+ota_0,    app,  ota_0,   0x10000,  0x1e0000
+ota_1,    app,  ota_1,   0x1f0000, 0x1e0000
+devui,    data, nvs,     0x3d0000, 0x4000
+coredump, data, coredump,0x3f0000, 0x10000

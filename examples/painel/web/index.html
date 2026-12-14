@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel ao vivo</title>
+<style>
+  :root { color-scheme: light dark; --fundo: #fff; --texto: #1d1d1f; --fraco: #6b6b70; --borda: #d8d8dc; --linha: #2f6fdb; --ok: #1a7f37; --velho: #b42318; --velho-fundo: #fdecea; }
+  @media (prefers-color-scheme: dark) { :root { --fundo: #161618; --texto: #ececf0; --fraco: #a0a0a8; --borda: #3a3a40; --linha: #7aa7ff; --ok: #4ac26b; --velho: #ff8a80; --velho-fundo: #3b1d1b; } }
+  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: var(--fundo); color: var(--texto); max-width: 48rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
+  .fraco { color: var(--fraco); }
+  #frescor { padding: .5rem .75rem; border-radius: 6px; border: 1px solid var(--borda); margin: .5rem 0 1rem; }
+  #frescor[data-f="atual"] { border-color: var(--ok); }
+  #frescor[data-f="velho"] { border-color: var(--velho); background: var(--velho-fundo); color: var(--velho); font-weight: 600; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; }
+  .cartao { border: 1px solid var(--borda); border-radius: 6px; padding: .5rem .75rem; }
+  .cartao h2 { font-size: .85rem; font-weight: 500; color: var(--fraco); margin: 0; }
+  .valor { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+  .velho .valor { color: var(--fraco); text-decoration: line-through; text-decoration-color: var(--velho); }
+  svg { width: 100%; height: 40px; display: block; }
+  polyline { fill: none; stroke: var(--linha); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .controles { margin: 1rem 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  button, select { font: inherit; }
+</style>
+<h1>Painel ao vivo</h1>
+<p class="fraco">Canal: <strong id="canal">?</strong> <span id="papel"></span></p>
+<p id="frescor" data-f="nenhum" role="status">Aguardando a primeira amostra da placa…</p>
+<div class="grade" id="grade">
+  <div class="cartao"><h2>Heap livre</h2><div class="valor" id="v-heap">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-heap"/></svg></div>
+  <div class="cartao"><h2>Heap mínimo desde o boot</h2><div class="valor" id="v-heap_min">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-heap_min"/></svg></div>
+  <div class="cartao"><h2>RSSI do Wi-Fi</h2><div class="valor" id="v-rssi">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-rssi"/></svg></div>
+  <div class="cartao"><h2>Temperatura do chip</h2><div class="valor" id="v-temp">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-temp"/></svg></div>
+</div>
+<p class="fraco">Ligada há <span id="uptime">-</span> · amostras que a placa não conseguiu mandar: <span id="perdidas">-</span> · lacunas vistas por esta aba: <span id="lacunas">0</span></p>
+<div class="controles">
+  <button id="pausar" disabled>Pausar</button>
+  <label>Período: <select id="periodo" disabled>
+    <option value="500">0,5 s</option><option value="1000">1 s</option><option value="2000">2 s</option><option value="5000">5 s</option><option value="10000">10 s</option>
+  </select></label>
+  <span id="envio" role="status" class="fraco"></span>
+</div>
+<script type="module">
+  // The "Painel ao vivo" example (F2 T12.1). Each sample is the board's state (D20): the page shows the last one and
+  // measures its age by this tab's clock from its arrival, never by comparing the board's clock with its own. With no
+  // sample for three periods, or no channel, it says VELHO and strikes the values out: never an old reading as current.
+  import { connect } from '/_devui/v1.js';
+  const $ = (id) => document.getElementById(id), dev = await connect();
+  const MAX = 120; // points per chart
+  const serie = { heap: [], heap_min: [], rssi: [], temp: [] };
+  let ultima = null, chegou = 0, periodo = 1000, aoVivo = true, seq = 0, lacunas = 0;
+  const dur = (s) => s < 120 ? `${s} s` : s < 7200 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`;
+  const kb = (b) => `${(b / 1024).toFixed(1)} KB`;
+  const desenhar = (k) => {
+    const v = serie[k].filter((x) => x !== null);
+    if (v.length < 2) { $('g-' + k).setAttribute('points', ''); return; }
+    const min = Math.min(...v), max = Math.max(...v), d = max - min || 1;
+    $('g-' + k).setAttribute('points', serie[k].map((x, i) => x === null ? null
+      : `${(i / (MAX - 1)) * 100},${38 - ((x - min) / d) * 36}`).filter(Boolean).join(' '));
+  };
+  const empurrar = (a) => {
+    if (seq && a.seq > seq + 1) lacunas += a.seq - seq - 1; // samples that never reached this tab
+    if (a.seq <= seq) return; // already seen (the history after a reconnection repeats some)
+    seq = a.seq;
+    const vals = { heap: a.heap, heap_min: a.heap_min, rssi: a.rssi, temp: a.temp_dc === null ? null : a.temp_dc / 10 };
+    for (const k in serie) { serie[k].push(vals[k]); if (serie[k].length > MAX) serie[k].shift(); }
+    ultima = a;
+  };
+  const mostrar = () => {
+    if (!ultima) return;
+    $('v-heap').textContent = kb(ultima.heap);
+    $('v-heap_min').textContent = kb(ultima.heap_min);
+    $('v-rssi').textContent = ultima.rssi === null ? '-' : `${ultima.rssi} dBm`;
+    $('v-temp').textContent = ultima.temp_dc === null ? '-' : `${(ultima.temp_dc / 10).toFixed(1)} °C`;
+    $('uptime').textContent = dur(ultima.uptime_s);
+    $('lacunas').textContent = lacunas;
+    for (const k in serie) desenhar(k);
+  };
+  const frescor = () => {
+    const f = $('frescor');
+    if (!ultima) return;
+    const idade = Math.floor((Date.now() - chegou) / 1000), limite = 3 * periodo / 1000;
+    const velho = dev.state !== 'online' || (aoVivo && idade > limite);
+    f.dataset.f = velho ? 'velho' : 'atual';
+    f.textContent = velho
+      ? `VELHO: amostra nº ${ultima.seq}, recebida há ${dur(idade)}. ${dev.state !== 'online' ? 'Sem canal com a placa.' : `A placa não manda amostra nova (espera-se uma a cada ${periodo / 1000} s).`}`
+      : aoVivo ? `Ao vivo: amostra nº ${ultima.seq}, recebida há ${idade} s.` : `Pausado: a última amostra é a nº ${ultima.seq}, de ${dur(idade)} atrás.`;
+    $('grade').classList.toggle('velho', velho);
+  };
+  dev.on('message', (m, meta) => {
+    if (!m || typeof m.periodo_ms !== 'number') return;
+    periodo = m.periodo_ms; aoVivo = !!m.ao_vivo;
+    $('periodo').value = String(periodo);
+    $('pausar').textContent = aoVivo ? 'Pausar' : 'Retomar';
+    $('perdidas').textContent = m.perdidas;
+    const novas = Array.isArray(m.historico) ? m.historico : m.amostra ? [m.amostra] : [];
+    if (Array.isArray(m.historico)) { // the whole recent picture, as the tab opens or comes back (a reboot included)
+      for (const k in serie) serie[k] = [];
+      seq = 0;
+    }
+    const antes = seq;
+    for (const a of novas) empurrar(a);
+    if (seq !== antes || m.historico) chegou = Date.now();
+    $('grade').dataset.estado = meta.state ? 'sim' : 'não';
+    mostrar(); frescor();
+  });
+  const estado = (st) => {
+    $('canal').textContent = st;
+    $('papel').textContent = `(papel: ${dev.user.role})`;
+    const pode = st === 'online' && dev.user.canSend;
+    $('pausar').disabled = !pode; $('periodo').disabled = !pode;
+    frescor();
+  };
+  dev.on('state', estado);
+  estado(dev.state);
+  setInterval(frescor, 1000);
+  // pause or resume: the absolute value, confirmed by the board's SDK (the next state says whether it applied)
+  $('pausar').onclick = async () => {
+    $('envio').textContent = 'enviando…';
+    try { await dev.send({ ao_vivo: !aoVivo }, { ack: 'device' }); $('envio').textContent = 'a placa recebeu'; }
+    catch (e) { $('envio').textContent = `falhou: ${e.code}`; }
+  };
+  // the period: a request, answered once the board applied it
+  $('periodo').onchange = async () => {
+    $('envio').textContent = 'enviando…';
+    try {
+      const r = await dev.request({ periodo_ms: Number($('periodo').value) });
+      $('envio').textContent = r && r.ok ? `período de ${r.periodo_ms / 1000} s aplicado` : `a placa recusou: ${r && r.erro}`;
+    } catch (e) { $('envio').textContent = `falhou: ${e.code}`; $('periodo').value = String(periodo); }
+  };
+</script>

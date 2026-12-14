@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Olá, mundo</title>
+<p>Estado: <strong id="estado">?</strong></p>
+<form id="f"><input id="txt" value="olá" autocomplete="off"> <button>Enviar</button></form>
+<p>Eco: <span id="eco">-</span></p>
+<script type="module">
+  // the hello world of scope §6.3: the device echoes what the page sends (F1 T2.9)
+  import { connect } from '/_devui/v1.js';
+  const $ = (id) => document.getElementById(id), dev = await connect();
+  const estado = (st) => { $('estado').textContent = st; };
+  dev.on('state', estado);
+  estado(dev.state);
+  dev.on('message', (m) => { $('eco').textContent = typeof m === 'string' ? m : JSON.stringify(m); });
+  $('f').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try { await dev.send($('txt').value); } catch (e) { $('eco').textContent = 'falhou: ' + e.code; }
+  };
+</script>

@@ -1,0 +1,13 @@
+description: The OTA example of the ThingFace SDK
+dependencies:
+  # Only the P4: it has no radio, and its Wi-Fi comes from the board's C6 over ESP-Hosted (SDIO); esp_wifi_remote turns
+  # the usual esp_wifi calls into calls to the C6. The versions of examples/led (the diagnostic firmware and the C6, T0.12). Only
+  # on that target, or the other chips would link them in.
+  espressif/esp_hosted:
+    version: "==3.0.7"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_wifi_remote:
+    version: "==1.6.2"
+    rules:
+      - if: "target == esp32p4"

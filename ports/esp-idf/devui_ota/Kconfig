@@ -1,0 +1,67 @@
+menu "devui_ota (ThingFace SDK: remote firmware update)"
+    config DEVUI_OTA_KEY_1
+        string "Firmware public key 1 (64 hex characters, from the portal)"
+        default ""
+        help
+            The product's Ed25519 firmware public key, as the portal shows it (Product > Firmware > Firmware key,
+            "Public key (hex)": 64 hex characters, 32 bytes). The board takes only releases signed by one of the keys
+            of this ring; nothing over the wire changes it. The build checks the text (64 hex characters, no key
+            twice, no gap in the ring) and fails the configure otherwise. Used when devui_ota_options_t.keys is NULL;
+            an app that passes its own keys ignores these. Empty: no key from the configuration (devui_ota_begin
+            with keys NULL then returns ESP_ERR_INVALID_ARG). The key is public: it may live in sdkconfig.defaults.
+    config DEVUI_OTA_KEY_2
+        string "Firmware public key 2 (the next one of the ring, after a rotation)"
+        depends on DEVUI_OTA_KEY_1 != ""
+        default ""
+        help
+            The second key of the ring, in the portal's order. After the portal rotates the firmware key, the release
+            that brings the new key is still signed by the old one: keep both until every board in the field runs a
+            build that has the new one.
+    config DEVUI_OTA_KEY_3
+        string "Firmware public key 3"
+        depends on DEVUI_OTA_KEY_2 != ""
+        default ""
+    config DEVUI_OTA_KEY_4
+        string "Firmware public key 4"
+        depends on DEVUI_OTA_KEY_3 != ""
+        default ""
+    config DEVUI_OTA_CONFIRM_DEADLINE_S
+        int "Seconds from the boot a new image has to reconnect to the cloud before the SDK reverts it (D-OTA22)"
+        range 120 86400
+        default 600
+        help
+            A new image confirms itself when it reconnected to the cloud, got the HELLO_ACK, stayed up 60 s and the
+            app's is_healthy agreed. This deadline is for the reconnection: if no HELLO_ACK came this long after the
+            boot (no network, the cloud out of reach), the SDK goes back to the image before, and that release is
+            suspended on the board (a reversion suspends it, as the bootloader's: docs/ota.md, "O freio"). Once the
+            image reconnected within it, the 60 s up and is_healthy go on to their end even past it (is_healthy false
+            reverts at once), up to a safety cap of 5 more minutes (or the 60 s plus 1 min, when confirm_ms is longer):
+            an image that reconnects but never stays up 60 s in a row is reverted at the deadline plus the cap.
+            10 minutes by default (decision D-OTA22 of 14/11/2026). Give more to a product whose network may take long
+            to come back after a restart (a gateway that boots slowly, a cellular modem); never less than the time to
+            connect. devui_ota_options_t.confirm_deadline_ms, when not 0, wins.
+    config DEVUI_OTA_ATTACHMENTS
+        bool "The release's attachments (the image of a coprocessor beside the app's; SDK 1.7.0)"
+        default n
+        help
+            On: the board takes the releases with attachments (docs/ota.md, "Anexos da release"): binaries the SDK
+            writes, before the app's image, into data partitions of the table named <name>_0 and <name>_1 (or only
+            <name>), and that the app reads with devui_ota_attachment (the image of an ESP32-C6 beside a P4, say). The
+            HELLO announces it (FW_CAP_ATTACH), and the cloud offers a release with attachments only to such a board.
+            Costs 4 KB of RAM for the offer's URLs. Off (the default): an offer with attachments is refused (espaco).
+    config DEVUI_OTA_CA_MINIMAL
+        bool "Download: only the roots of the CAs of the storage (smaller; see help) instead of the IDF's bundle"
+        depends on !MBEDTLS_KEY_EXCHANGE_ECDHE_RSA && !MBEDTLS_SSL_PROTO_TLS1_3
+        default n
+        help
+            Off (the default, decision D-OTA24 of 14/11/2026): the download of the firmware checks the storage's
+            certificate with the ESP-IDF's bundle of CAs (esp_crt_bundle; complete with
+            MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL, the IDF's default, ~63 KB of flash on examples/ota). On: with only
+            the ECDSA roots of the CAs Cloudflare issues its certificates from (Google Trust Services R3/R4, ISRG X2,
+            SSL.com ECC,
+            USERTrust ECC and Sectigo E46; ports/esp-idf/devui_ota/ca/minimal.pem), parsed for each download, and the
+            IDF's bundle is not linked by the OTA. Only offered with no ECDHE_RSA and no TLS 1.3, so the storage always
+            sends its ECDSA chain. The risk: if Cloudflare moves the storage to a CA outside this list, the boards stop
+            downloading and no OTA can fix them; keep it off unless the flash does not fit. Either way the chain needs
+            the curve P-384 (MBEDTLS_ECP_DP_SECP384R1_ENABLED): its roots are P-384 keys.
+endmenu

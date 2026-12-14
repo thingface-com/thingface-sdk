@@ -1,0 +1,2 @@
+# Test only: the serial command that stalls the owner task on purpose (the control of F1 T3.5). Never in a product.
+CONFIG_EXAMPLE_ESTADO_TEST_CMDS=y
