@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Wi-Fi</title>
+<style>
+:root{--fundo:#0a101a;--sup:#131c2b;--sup2:#1a2537;--campo:#0d1522;--borda:#263247;--bforte:#34435c;--bctl:#6a7a93;--texto:#e8ecf3;--fraco:#a3aec0;--sutil:#8593a8;--ambar:#f2a93b;--ambarc:#f2a93b;--sambar:#0e1a2b;--ok:#1fb6a6;--okf:rgba(31,182,166,.12);--okb:#1c5a55;--perigo:#f87171;--alerta:#fbbf24;--alf:rgba(245,158,11,.14);--alb:#6a4d14;--infof:#132538;--infob:#24446e;--info:#93c5fd;--dim:#34435c;--foco:#93c5fd}
+@media (prefers-color-scheme:light){:root{--fundo:#f5f6f8;--sup:#fff;--sup2:#eef1f4;--campo:#fff;--borda:#e4e7ec;--bforte:#d5dae1;--bctl:#808a99;--texto:#0b1220;--fraco:#4d5766;--sutil:#5f6b7e;--ambarc:#c27a0e;--ok:#0f766e;--okf:#e3f5f1;--okb:#a5dcd3;--perigo:#b42318;--alerta:#8a4b08;--alf:#fef3e2;--alb:#f2d09a;--infof:#e8f1fb;--infob:#b9d2f3;--info:#1d4fd0;--dim:#d5dae1;--foco:#2563eb}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fundo);color:var(--texto);font:14px/22px -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+main{max-width:440px;margin:0 auto;padding:24px 16px 20px;min-height:100vh;display:flex;flex-direction:column;gap:20px}
+h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em}
+h2{margin:0;font-size:15px;line-height:22px;font-weight:600}
+p{margin:0}
+.ser{font:11px/16px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--sutil)}
+.fr{color:var(--fraco)}
+.cab{display:flex;flex-direction:column;gap:6px}
+.car{background:var(--sup);border:1px solid var(--borda);border-radius:12px;overflow:hidden}
+.pad{padding:16px 16px 20px;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;justify-content:space-between;padding:6px 6px 6px 16px;border-bottom:1px solid var(--borda)}
+ul{list-style:none;margin:0;padding:0}
+li{border-bottom:1px solid var(--borda)}
+li:last-child{border-bottom:0}
+.lin{display:flex;align-items:center;gap:12px;min-height:56px;width:100%;padding:0 12px 0 16px;background:none;border:0;color:var(--texto);font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.lin:disabled{cursor:default;color:var(--sutil)}
+.nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rede{display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid var(--borda)}
+.rede div{display:flex;flex-direction:column;min-width:0}
+.rede b{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.rede span{font-size:13px;line-height:20px;color:var(--fraco)}
+label{font-weight:600;margin-bottom:6px}
+.cmp{display:flex;align-items:center;height:44px;background:var(--campo);border:1px solid var(--bctl);border-radius:8px;padding:0 2px 0 12px}
+.cmp.err{border-color:var(--perigo)}
+.cmp:focus-within{border-color:var(--foco);box-shadow:0 0 0 2px var(--foco)}
+input{flex:1;min-width:0;height:100%;background:transparent;border:0;outline:0;color:var(--texto);font:inherit;font-size:16px}
+input::placeholder{color:var(--sutil)}
+.aj{margin:6px 0 0;font-size:13px;line-height:20px;color:var(--fraco)}
+.er{margin:8px 0 0;display:flex;gap:8px;font-size:13px;line-height:20px;color:var(--perigo)}
+.ic{width:40px;height:40px;flex:none;display:flex;align-items:center;justify-content:center;background:none;border:0;border-radius:8px;color:var(--fraco);cursor:pointer}
+.bt{height:44px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:8px;font:inherit;font-size:15px;font-weight:600;cursor:pointer;width:100%}
+.p1{background:var(--ambar);border:1px solid var(--ambarc);color:var(--sambar);margin-top:20px}
+.p2{background:none;border:1px solid var(--bforte);color:var(--texto)}
+.fan{height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;background:none;border:0;border-radius:8px;color:var(--texto);font:inherit;font-weight:600;cursor:pointer}
+.vol{align-self:flex-start;margin:-8px 0 -8px -8px;padding:0 12px 0 4px;gap:6px}
+.not{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:8px;font-size:13px;line-height:20px}
+.inf{background:var(--infof);border:1px solid var(--infob)}
+.inf svg{color:var(--info)}
+.ale{background:var(--alf);border:1px solid var(--alb)}
+.ale svg{color:var(--alerta)}
+.vaz{display:flex;flex-direction:column;align-items:center;gap:8px;padding:36px 24px 32px;text-align:center;border-bottom:1px solid var(--borda);color:var(--fraco)}
+.vaz b{color:var(--texto);font-size:15px}
+ol{list-style:none;margin:0;padding:16px;display:flex;flex-direction:column;gap:14px}
+ol li{border:0;display:flex;align-items:center;gap:12px}
+.feito svg{color:var(--ok)}.agora{font-weight:600}.depois{color:var(--fraco)}.depois svg{color:var(--bctl)}
+.ok{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:16px 0 4px}
+.okc{width:64px;height:64px;border-radius:50%;background:var(--okf);border:1px solid var(--okb);display:flex;align-items:center;justify-content:center;color:var(--ok)}
+.cop{display:flex;align-items:center;gap:4px;min-height:44px;padding:4px 2px 4px 12px;background:var(--sup2);border:1px solid var(--borda);border-radius:8px}
+.cop span{flex:1;min-width:0;font:12px/18px ui-monospace,Menlo,Consolas,monospace;word-break:break-all}
+.rod{margin-top:auto;text-align:center;font-size:12px;line-height:16px;color:var(--sutil)}
+.gira{animation:g .9s linear infinite}@keyframes g{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.gira{animation:none}}
+svg{flex:none}
+button:focus-visible{outline:2px solid var(--foco);outline-offset:2px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<button class="fan vol" id="vol" hidden><svg width="18" height="18" data-i="volta"></svg><span data-t="redes"></span></button>
+<header class="cab"><p class="ser" id="prod"></p><h1 id="tit"></h1><p class="fr" id="sub"></p></header>
+
+<section class="car" id="s-lista" hidden>
+<div class="top"><h2 data-t="perto"></h2><button class="fan" id="atu"><svg width="16" height="16" data-i="atu"></svg><span data-t="atualizar"></span></button></div>
+<div class="vaz" id="busca" hidden><svg class="gira" width="24" height="24" data-i="gira"></svg><span data-t="procurando"></span></div>
+<div class="vaz" id="vazio" hidden><svg width="32" height="32" data-i="semwifi"></svg><b data-t="nenhuma"></b><span data-t="nenhuma2"></span></div>
+<ul id="lista"></ul>
+<button class="lin fr" id="outra"><svg width="20" height="20" data-i="mais"></svg><span class="nm" data-t="outra"></span><svg width="18" height="18" data-i="seta"></svg></button>
+</section>
+<div class="not inf" id="n-24" hidden><svg width="18" height="18" data-i="info"></svg><p data-t="ghz"></p></div>
+
+<section class="car" id="s-senha" hidden>
+<div class="rede"><svg width="22" height="22" id="sinal"></svg><div><b id="nome"></b><span id="sdesc"></span></div></div>
+<form class="pad" id="f-senha">
+<label for="senha" data-t="senha"></label>
+<div class="cmp" id="c-senha"><input id="senha" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="a-senha"><button type="button" class="ic" id="olho"><svg width="18" height="18" data-i="olho"></svg></button></div>
+<p class="aj" id="a-senha" data-t="guardada"></p>
+<p class="er" id="e-senha" role="alert" hidden><svg width="16" height="16" data-i="erro"></svg><span id="t-erro"></span></p>
+<button class="bt p1" data-t="conectar"></button>
+</form>
+</section>
+
+<section class="car" id="s-outra" hidden>
+<form class="pad" id="f-outra">
+<label for="onome" data-t="nomerede"></label>
+<div class="cmp"><input id="onome" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="MinhaRede_2G" aria-describedby="a-onome"></div>
+<p class="aj" id="a-onome" data-t="igual"></p>
+<label for="osenha" data-t="senha" style="margin-top:20px"></label>
+<div class="cmp"><input id="osenha" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="a-osenha"></div>
+<p class="aj" id="a-osenha" data-t="embranco"></p>
+<p class="er" id="e-outra" role="alert" hidden><svg width="16" height="16" data-i="erro"></svg><span data-t="invalido"></span></p>
+<button class="bt p1" data-t="conectar"></button>
+</form>
+</section>
+
+<section class="car" id="s-con" role="status" hidden>
+<div class="rede" style="border:0;padding-bottom:0"><svg width="22" height="22" data-i="wifi"></svg><div><b class="cnome"></b></div></div>
+<ol><li id="p1"></li><li id="p2"></li><li id="p3"></li></ol>
+</section>
+<div class="not ale" id="n-cai" hidden><svg width="18" height="18" data-i="alerta"></svg><p id="t-cai"></p></div>
+
+<section class="car" id="s-falha" hidden>
+<div class="rede"><svg width="22" height="22" id="fsinal"></svg><div><b class="cnome"></b></div></div>
+<div class="pad" style="gap:12px">
+<p class="er" style="margin:0;font-size:14px;line-height:22px" role="alert"><svg width="16" height="16" data-i="erro" style="margin-top:3px"></svg><span id="t-falha"></span></p>
+<p class="fr" id="t-falha2"></p>
+<div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><button class="bt p1" style="margin:0" id="denovo" data-t="denovo"></button><button class="bt p2" id="outrarede" data-t="escolher"></button></div>
+</div>
+</section>
+
+<header class="ok" id="s-ok" role="status" hidden><div class="okc"><svg width="32" height="32" data-i="check"></svg></div><h1 data-t="pronto"></h1><p class="fr" id="t-ok"></p></header>
+<section class="car pad" id="s-par" style="gap:12px" hidden>
+<h2 data-t="passo"></h2>
+<p class="fr" id="t-par"></p>
+<div class="cop" id="cop" hidden><span id="link"></span><button class="ic" id="copiar"><svg width="16" height="16" data-i="copiar"></svg></button></div>
+</section>
+<div class="not inf" id="n-fecha" hidden><svg width="18" height="18" data-i="info"></svg><p id="t-fecha"></p></div>
+
+<p class="rod" id="rod"></p>
+</main>
+<script>
+"use strict";
+var PT={redes:"Redes",perto:"Redes por perto",atualizar:"Atualizar",procurando:"Procurando redes…",nenhuma:"Nenhuma rede encontrada",nenhuma2:"A placa não achou redes de 2,4 GHz por perto. Aproxime a placa do roteador e toque em Atualizar.",outra:"Outra rede…",ghz:"A placa só enxerga redes de 2,4 GHz. Se a sua não aparece, confira se o roteador tem a rede de 2,4 GHz ligada.",escolha:"Escolha a rede Wi-Fi",escolha2:"É por ela que a placa se conecta ao ThingFace.",senhat:"Senha da rede",senha:"Senha",guardada:"A senha fica guardada só na placa.",conectar:"Conectar",mostrar:"Mostrar senha",esconder:"Esconder senha",forte:"Sinal forte",bom:"Sinal bom",fraco:"Sinal fraco",mfraco:"Sinal muito fraco",protegida:" · protegida por senha",aberta:" · aberta",empresa:"Rede corporativa: a placa não usa",outrat:"Outra rede",outra2:"Para a rede que não aparece na lista, como uma rede oculta.",nomerede:"Nome da rede",igual:"Escreva igual ao roteador, com maiúsculas e minúsculas.",embranco:"Deixe em branco se a rede não tem senha.",invalido:"Confira o nome (até 32 bytes) e a senha (de 8 a 63 caracteres sem acento, uma chave de 64 dígitos hexadecimais, ou nenhuma).",curta:"A senha de uma rede Wi-Fi tem de 8 a 63 caracteres, sem acento nem ç (ou é uma chave de 64 dígitos hexadecimais).",con:"Conectando",con2:"Leva até 30 segundos. Deixe esta página aberta.",pa:"A placa recebeu a senha",pb:"Entrando na rede",pc:"Conectando ao ThingFace",cai:"O celular pode sair desta rede por um instante enquanto a placa testa a sua. Se sair, entre de novo na rede {ap} e esta página volta.",errada:"A placa não entrou na {r}: a senha não confere. Confira maiúsculas e minúsculas e tente de novo.",semr:"A rede não respondeu",semr1:"A placa tentou por 30 segundos e não conseguiu entrar na {r}.",semr2:"A placa pode estar longe do roteador. Aproxime os dois e tente de novo, ou escolha outra rede.",semi:"Sem conexão com o ThingFace",semi1:"A placa entrou na rede {r}, mas ainda não conseguiu se conectar ao ThingFace.",semi2:"Confira se o roteador tem acesso à internet. A placa continua tentando e esta página avisa quando conseguir; você também pode escolher outra rede.",denovo:"Tentar de novo",escolher:"Escolher outra rede",pronto:"A placa está na rede",ok:"Conectada à rede {r} e ao ThingFace.",passo:"Próximo passo: parear a placa",par1:"Aponte a câmera para o QR que aparece na tela da placa. Ou guarde este link e abra quando o celular voltar à sua rede:",par0:"Siga a tela da placa para parear, ou procure o código de pareamento que ela mostra.",copiar:"Copiar o link de pareamento",copiado:"Link copiado",fecha:"A rede {ap} fecha em 10 s. O celular volta sozinho para a sua rede.",rod:"Rede da placa: {ap} · ThingFace"};
+var EN={redes:"Networks",perto:"Networks nearby",atualizar:"Refresh",procurando:"Looking for networks…",nenhuma:"No network found",nenhuma2:"The board found no 2.4 GHz network nearby. Move the board closer to the router and tap Refresh.",outra:"Other network…",ghz:"The board only sees 2.4 GHz networks. If yours is missing, check that the router's 2.4 GHz network is on.",escolha:"Choose the Wi-Fi network",escolha2:"The board connects to ThingFace through it.",senhat:"Network password",senha:"Password",guardada:"The password is kept on the board only.",conectar:"Connect",mostrar:"Show password",esconder:"Hide password",forte:"Strong signal",bom:"Good signal",fraco:"Weak signal",mfraco:"Very weak signal",protegida:" · password protected",aberta:" · open",empresa:"Enterprise network: the board does not use it",outrat:"Other network",outra2:"For a network that is not on the list, such as a hidden one.",nomerede:"Network name",igual:"Type it as the router has it, upper and lower case included.",embranco:"Leave it blank if the network has no password.",invalido:"Check the name (up to 32 bytes) and the password (8 to 63 characters with no accents, a 64 hex digit key, or none).",curta:"A Wi-Fi password has 8 to 63 characters, with no accents (or is a key of 64 hex digits).",con:"Connecting",con2:"It takes up to 30 seconds. Keep this page open.",pa:"The board got the password",pb:"Joining the network",pc:"Connecting to ThingFace",cai:"Your phone may leave this network for a moment while the board tests yours. If it does, join {ap} again and this page comes back.",errada:"The board did not join {r}: the password does not match. Check upper and lower case and try again.",semr:"The network did not answer",semr1:"The board tried for 30 seconds and could not join {r}.",semr2:"The board may be far from the router. Bring them closer and try again, or choose another network.",semi:"No connection to ThingFace",semi1:"The board joined {r}, but could not connect to ThingFace yet.",semi2:"Check that the router has internet access. The board keeps trying and this page tells you when it does; you can also choose another network.",denovo:"Try again",escolher:"Choose another network",pronto:"The board is on the network",ok:"Connected to {r} and to ThingFace.",passo:"Next step: pair the board",par1:"Point the camera at the QR code on the board's screen. Or keep this link and open it once your phone is back on your network:",par0:"Follow the board's screen to pair it, or look for the pairing code it shows.",copiar:"Copy the pairing link",copiado:"Link copied",fecha:"The network {ap} closes in 10 s. Your phone goes back to your network by itself.",rod:"Board's network: {ap} · ThingFace"};
+var T=/^pt/i.test(navigator.language||"pt")?PT:EN;
+document.documentElement.lang=T===PT?"pt-BR":"en";
+var I={volta:"<path d='m12 19-7-7 7-7'/><path d='M19 12H5'/>",atu:"<path d='M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8'/><path d='M21 3v5h-5'/><path d='M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16'/><path d='M8 16H3v5'/>",gira:"<path d='M21 12a9 9 0 1 1-6.219-8.56'/>",semwifi:"<path d='M12 20h.01'/><path d='M8.5 16.429a5 5 0 0 1 7 0'/><path d='M5 12.859a10 10 0 0 1 5.17-2.69'/><path d='M19 12.859a10 10 0 0 0-2.007-1.523'/><path d='M2 8.82a15 15 0 0 1 4.177-2.643'/><path d='M22 8.82a15 15 0 0 0-11.288-3.764'/><path d='m2 2 20 20'/>",mais:"<path d='M5 12h14'/><path d='M12 5v14'/>",seta:"<path d='m9 18 6-6-6-6'/>",info:"<circle cx='12' cy='12' r='10'/><path d='M12 16v-4'/><path d='M12 8h.01'/>",olho:"<path d='M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0'/><circle cx='12' cy='12' r='3'/>",erro:"<circle cx='12' cy='12' r='10'/><path d='M12 8v4'/><path d='M12 16h.01'/>",alerta:"<path d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/><path d='M12 9v4'/><path d='M12 17h.01'/>",check:"<path d='M20 6 9 17l-5-5'/>",copiar:"<rect x='8' y='8' width='14' height='14' rx='2'/><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/>",wifi:"<path d='M12 20h.01'/><path d='M8.5 16.429a5 5 0 0 1 7 0'/><path d='M5 12.859a10 10 0 0 1 14 0'/><path d='M2 8.82a15 15 0 0 1 20 0'/>",cad:"<rect x='3' y='11' width='18' height='11' rx='2'/><path d='M7 11V7a5 5 0 0 1 10 0v4'/>",ok:"<circle cx='12' cy='12' r='10'/><path d='m9 12 2 2 4-4'/>",vazio:"<circle cx='12' cy='12' r='9'/>"};
+var $=function(i){return document.getElementById(i)};
+/* an icon: only the constant paths above go into markup; nothing that came from the air (a network's name) does */
+function icon(svg,name){svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.75");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");svg.setAttribute("aria-hidden","true");svg.innerHTML=I[name];return svg}
+function mk(tag,cls){var e=document.createElementNS(tag==="svg"||tag==="path"?"http://www.w3.org/2000/svg":"http://www.w3.org/1999/xhtml",tag);if(cls)e.setAttribute("class",cls);return e}
+function sinal(svg,n){svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("fill","none");svg.setAttribute("stroke-width","2");svg.setAttribute("stroke-linecap","round");svg.setAttribute("role","img");svg.setAttribute("aria-label",[T.mfraco,T.fraco,T.bom,T.forte][n-1]);var d=["M12 20h.01","M8.5 16.429a5 5 0 0 1 7 0","M5 12.859a10 10 0 0 1 14 0","M2 8.82a15 15 0 0 1 20 0"];svg.textContent="";for(var i=0;i<4;i++){var p=mk("path");p.setAttribute("d",d[i]);p.setAttribute("stroke",i===0||i<n?"var(--texto)":"var(--dim)");svg.appendChild(p)}return svg}
+function sz(svg,n){svg.setAttribute("width",n);svg.setAttribute("height",n);return svg}
+/* a WPA password: 8 to 63 printable ASCII characters, or a key of 64 hex digits; none on an open network */
+function senhaBoa(s){return !s.length||/^[\x20-\x7e]{8,63}$/.test(s)||/^[0-9a-fA-F]{64}$/.test(s)}
+function fmt(s,o){return s.replace(/\{(\w+)\}/g,function(_,k){return o[k]==null?"":o[k]})}
+document.querySelectorAll("[data-t]").forEach(function(e){e.textContent=T[e.getAttribute("data-t")]});
+document.querySelectorAll("[data-i]").forEach(function(e){icon(e,e.getAttribute("data-i"))});
+
+var S={ap:"",rede:null,senha:"",redes:[],tela:"",timer:0};
+var TELAS={lista:["s-lista","n-24"],senha:["s-senha","vol"],outra:["s-outra","vol"],con:["s-con","n-cai"],falha:["s-falha"],ok:["s-ok","s-par","n-fecha"]};
+function tela(t){S.tela=t;["s-lista","n-24","s-senha","vol","s-outra","s-con","n-cai","s-falha","s-ok","s-par","n-fecha"].forEach(function(i){$(i).hidden=TELAS[t].indexOf(i)<0});$("tit").hidden=$("sub").hidden=t==="ok";var h={lista:[T.escolha,T.escolha2],senha:[T.senhat,""],outra:[T.outrat,T.outra2],con:[T.con,T.con2]}[t];if(h){$("tit").textContent=h[0];$("sub").textContent=h[1];$("sub").hidden=!h[1]}window.scrollTo(0,0)}
+function nomeDe(r){return r.s!=null?r.s:r.x}
+function get(u){return fetch(u,{cache:"no-store"}).then(function(r){if(!r.ok)throw r;return r.json()})}
+function post(u,b){return fetch(u,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","X-Devui-Wifi":"1"},body:b||""}).then(function(r){return r.json().then(function(j){if(!r.ok)throw j;return j})})}
+
+function lista(){get("/api/redes").then(function(j){S.redes=j.redes;var busca=j.buscando&&!j.redes.length;$("busca").hidden=!busca;$("vazio").hidden=busca||j.redes.length>0;var ul=$("lista");ul.textContent="";j.redes.forEach(function(r){var li=mk("li"),b=mk("button","lin");b.type="button";b.appendChild(sinal(sz(mk("svg"),20),r.n));var nm=mk("span","nm");nm.textContent=nomeDe(r);b.appendChild(nm);if(r.e){b.disabled=true;b.title=T.empresa;nm.textContent=nomeDe(r)+" — "+T.empresa}else{if(r.p)b.appendChild(icon(sz(mk("svg"),16),"cad"));b.appendChild(icon(sz(mk("svg"),18),"seta"));b.onclick=function(){escolher(r)}}li.appendChild(b);ul.appendChild(li)});if(busca)setTimeout(lista,1500)}).catch(function(){setTimeout(lista,2000)})}
+$("atu").onclick=function(){$("busca").hidden=false;$("vazio").hidden=true;$("lista").textContent="";post("/api/atualizar").then(function(){setTimeout(lista,1500)},function(){setTimeout(lista,1500)})};
+
+function escolher(r){S.rede=r;S.senha="";if(!r.p){conectar();return}sinal($("sinal"),r.n);$("nome").textContent=nomeDe(r);$("sdesc").textContent=[T.mfraco,T.fraco,T.bom,T.forte][r.n-1]+T.protegida;$("senha").value="";erroSenha("");tela("senha");$("senha").focus()}
+function erroSenha(m){$("e-senha").hidden=!m;$("a-senha").hidden=!!m;$("t-erro").textContent=m;$("c-senha").classList.toggle("err",!!m);$("senha").setAttribute("aria-invalid",m?"true":"false");$("senha").setAttribute("aria-describedby",m?"e-senha":"a-senha")}
+$("olho").setAttribute("aria-label",T.mostrar);
+$("olho").onclick=function(){var v=$("senha").type==="password";$("senha").type=v?"text":"password";this.setAttribute("aria-label",v?T.esconder:T.mostrar)};
+$("f-senha").onsubmit=function(e){e.preventDefault();var s=$("senha").value;if(!senhaBoa(s)){erroSenha(T.curta);return}S.senha=s;conectar()};
+$("vol").onclick=function(){tela("lista");lista()};
+$("outra").onclick=function(){$("onome").value="";$("osenha").value="";$("e-outra").hidden=true;tela("outra");$("onome").focus()};
+$("f-outra").onsubmit=function(e){e.preventDefault();var n=$("onome").value,s=$("osenha").value;if(!n||new TextEncoder().encode(n).length>32||!senhaBoa(s)){$("e-outra").hidden=false;return}S.rede={s:n,n:1,p:s?1:0};S.senha=s;conectar()};
+
+function corpo(){var r=S.rede;return(r.s!=null?"s="+encodeURIComponent(r.s):"x="+r.x)+"&p="+encodeURIComponent(S.senha)}
+function conectar(){var nome=nomeDe(S.rede);document.querySelectorAll(".cnome").forEach(function(e){e.textContent=nome});$("t-cai").textContent=fmt(T.cai,{ap:S.ap});passos(1);tela("con");var de=S.tela;post("/api/conectar",corpo()).then(function(){acompanhar()},function(){if(de==="outra"){tela("outra");$("e-outra").hidden=false}else if(de==="senha"){tela("senha");erroSenha(T.curta)}else{tela("lista");lista()}})}
+function passos(n){var t=[T.pa,T.pb,T.pc];for(var i=0;i<3;i++){var li=$("p"+(i+1));li.textContent="";var c=i<n-1?"feito":i===n-1?"agora":"depois";li.className=c;li.appendChild(icon(sz(mk("svg"),20),c==="feito"?"ok":c==="agora"?"gira":"vazio"));if(c==="agora")li.lastChild.setAttribute("class","gira");var s=mk("span");s.textContent=t[i];li.appendChild(s)}}
+function acompanhar(){clearTimeout(S.timer);get("/api/estado").then(function(j){mostrar(j);if(j.estado==="tentando"||j.estado==="sem_internet")S.timer=setTimeout(acompanhar,j.estado==="tentando"?1000:3000);else if(j.estado==="pronto"&&!j.par)S.timer=setTimeout(acompanhar,1000)}).catch(function(){if(S.tela==="con")S.timer=setTimeout(acompanhar,1500)})}
+function mostrar(j){var r={r:j.rede!=null?j.rede:j.rx||"",ap:S.ap};if(j.estado==="tentando"){passos(Math.max(1,j.passo|0));if(S.tela!=="con")tela("con")}else if(j.estado==="senha"){if(S.rede&&S.rede.p&&S.tela!=="outra"){tela("senha");erroSenha(fmt(T.errada,r))}else{falha(T.senhat,fmt(T.errada,r),"")}}else if(j.estado==="sem_resposta"){falha(T.semr,fmt(T.semr1,r),T.semr2)}else if(j.estado==="sem_internet"){if(S.tela!=="falha")falha(T.semi,fmt(T.semi1,r),T.semi2)}else if(j.estado==="pronto"){$("t-ok").textContent=fmt(T.ok,r);$("t-fecha").textContent=fmt(T.fecha,r);$("cop").hidden=!j.par;$("t-par").textContent=j.par?T.par1:T.par0;if(j.par)$("link").textContent=j.par.replace(/^https:\/\//,"");if(S.tela!=="ok")tela("ok")}}
+function falha(t,a,b){document.querySelectorAll(".cnome").forEach(function(e){e.textContent=S.rede?nomeDe(S.rede):""});sinal($("fsinal"),S.rede&&S.rede.n||4);$("t-falha").textContent=a;$("t-falha2").textContent=b;$("t-falha2").hidden=!b;tela("falha");$("tit").textContent=t;$("sub").hidden=true;$("denovo").hidden=!S.rede}
+$("denovo").onclick=function(){conectar()};
+$("outrarede").onclick=function(){tela("lista");lista()};
+$("copiar").setAttribute("aria-label",T.copiar);
+$("copiar").onclick=function(){var t="https://"+$("link").textContent,b=this;function feito(){b.setAttribute("aria-label",T.copiado);b.title=T.copiado}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(feito,velho)}else velho();function velho(){var a=mk("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");feito()}catch(e){}a.remove()}};
+
+get("/api/estado").then(function(j){S.ap=j.ap||"";$("prod").textContent=j.produto||"";$("rod").textContent=fmt(T.rod,{ap:S.ap});if(j.estado==="ocioso"){tela("lista");lista()}else{S.rede=j.rede!=null?{s:j.rede,n:1,p:1}:j.rx?{x:j.rx,n:1,p:1}:null;mostrar(j);if(j.estado==="tentando"||j.estado==="pronto"||j.estado==="sem_internet")acompanhar()}}).catch(function(){tela("lista");lista()});
+</script>
+</body>
+</html>

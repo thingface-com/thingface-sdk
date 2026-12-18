@@ -135,6 +135,9 @@ SHELL = ["DevUI.h", "ThingFace.h", "DevUI.cpp", "devui_arduino.h", "devui_esp_ar
          "DevUIImprov.h", "DevUIImprov.cpp",
          # a file sent to the cloud (1.14.0; spec §13n): the API and the ESP32's wrapper of the ESP-IDF component
          "DevUIFile.h", "DevUIFile.cpp", "devui_file_arduino.c",
+         # the Wi-Fi set up from a phone (proposal 2026-12-17-wifi-pelo-celular of the hub): the API and the ESP32's
+         # wrapper of the ESP-IDF component devui_wifi; and the QR code of a text (devui_qr), header only
+         "DevUIWifi.h", "DevUIWifi.cpp", "devui_wifi_arduino.c", "DevUIQr.h",
          "DevUIOta.h", "DevUIOta.cpp", "devui_ota_arduino.c", "devui_8266_ota.h", "devui_8266_ota.cpp"]
 # what devui.h includes from the ESP-IDF, for the ESP8266's core, which has none (arduino/compat), beside devui.h; and
 # the stand-in of the header the devui_ota component's CMakeLists.txt writes from its Kconfig (no ring from a config)
@@ -154,6 +157,22 @@ OTA_FILES = {"include/devui_ota.h": "devui_ota.h", "devui_ota_esp.c": "devui_ota
 FILE = os.path.join(ROOT, "ports", "esp-idf", "devui_file")
 FILE_FILES = {"include/devui_file.h": "devui_file.h", "devui_file.c": "devui_file.c.inc",
               "devui_file_parse.c": "devui_file_parse.c", "devui_file_parse.h": "devui_file_parse.h"}
+# The Wi-Fi set up from a phone (proposal 2026-12-17-wifi-pelo-celular): the ESP-IDF component devui_wifi, beside
+# devui.h in src/devui/: its header and its three sources as .c.inc (compiled by devui_wifi_arduino.c, never for the
+# ESP8266), with the pure part's and the page's headers
+WIFI = os.path.join(ROOT, "ports", "esp-idf", "devui_wifi")
+WIFI_FILES = {"include/devui_wifi.h": "devui_wifi.h", "devui_wifi.c": "devui_wifi.c.inc",
+              "wifi_setup_core.c": "wifi_setup_core.c.inc", "wifi_setup_core.h": "wifi_setup_core.h",
+              "wifi_setup_page.c": "wifi_setup_page.c.inc", "wifi_setup_page.h": "wifi_setup_page.h"}
+# The QR code of a text (§3.9 of the same proposal): the ESP-IDF component devui_qr, plain C with no ESP-IDF header,
+# compiled as it is on both chips. Project Nayuki's encoder in its own folder with its licence (MIT, NOTICE), its source
+# as qrcodegen.c.inc: devui_qr.c compiles it inside itself under the SDK's own names (devui_qrcodegen_names.h), and
+# never by itself, since LVGL's lv_qrcode carries the same encoder with the same names (18/12/2026)
+QR = os.path.join(ROOT, "ports", "esp-idf", "devui_qr")
+QR_FILES = {"include/devui_qr.h": "devui_qr.h", "devui_qr.c": "devui_qr.c",
+            "devui_qrcodegen_names.h": "devui_qrcodegen_names.h",
+            "qrcodegen/qrcodegen.c": "qrcodegen/qrcodegen.c.inc", "qrcodegen/qrcodegen.h": "qrcodegen/qrcodegen.h",
+            "qrcodegen/LICENSE": "qrcodegen/LICENSE"}
 # the port's headers under include/ that devui_esp.c.inc includes besides devui.h (devui_esp_fw.h: the seam of
 # devui_ota, P87; without it the ESP32's build stops at devui_esp.c.inc)
 PORT_INCLUDES = ["devui_esp_fw.h"]
@@ -483,6 +502,10 @@ def pack(out, endpoint=None, roots=None, order_keys=None):
         copy(os.path.join(OTA, *rel.split("/")), os.path.join(src, "devui", place))
     for rel, place in FILE_FILES.items():
         copy(os.path.join(FILE, *rel.split("/")), os.path.join(src, "devui", place))
+    for rel, place in WIFI_FILES.items():
+        copy(os.path.join(WIFI, *rel.split("/")), os.path.join(src, "devui", *place.split("/")))
+    for rel, place in QR_FILES.items():
+        copy(os.path.join(QR, *rel.split("/")), os.path.join(src, "devui", *place.split("/")))
     # the port's own headers, which devui_esp.c.inc includes from its folder (devui_why.h, F1 T3.4)
     for name in sorted(os.listdir(PORT)):
         if name.endswith(".h"):
@@ -662,6 +685,7 @@ def package_problems(dest, endpoint=False):
     need = core + SHELL + ["devui/devui.h", "devui/devui_esp.c.inc", "devui/devui_why.h", "devui/devui_waits.h",
                            *["devui/" + n for n in port_includes()], *["devui/" + n for n in OTA_FILES.values()],
                            *["devui/" + n for n in FILE_FILES.values()],
+                           *["devui/" + n for n in WIFI_FILES.values()], *["devui/" + n for n in QR_FILES.values()],
                            "devui_build_epoch.h",
                            "devui/devui_proto.h",
                            "esp_websocket_client.h", WS_SOURCE, "esp_websocket_client/LICENSE"] + \
@@ -697,6 +721,18 @@ def package_problems(dest, endpoint=False):
         p = os.path.join(src, "devui", place)
         if os.path.isfile(p) and sha256(p) != sha256(os.path.join(FILE, *rel.split("/"))):
             out.append(f"pacote: src/devui/{place} não é o ports/esp-idf/devui_file/{rel}")
+    for comp, files, name in ((WIFI, WIFI_FILES, "devui_wifi"), (QR, QR_FILES, "devui_qr")):
+        for rel, place in files.items():  # as they are in the component
+            p = os.path.join(src, "devui", *place.split("/"))
+            if os.path.isfile(p) and sha256(p) != sha256(os.path.join(comp, *rel.split("/"))):
+                out.append(f"pacote: src/devui/{place} não é o ports/esp-idf/{name}/{rel}")
+    if os.path.isfile(os.path.join(src, "devui", "qrcodegen", "qrcodegen.c")):
+        out.append("pacote: src/devui/qrcodegen/qrcodegen.c como .c: seus nomes colidiriam com o qrcodegen do LVGL; vai "
+                   "como qrcodegen.c.inc, compilado dentro do devui_qr.c")
+    for name in ("devui_wifi.c", "wifi_setup_core.c", "wifi_setup_page.c"):
+        if os.path.isfile(os.path.join(src, "devui", name)):
+            out.append(f"pacote: src/devui/{name} como .c: o builder do ESP8266 o compilaria (sem ESP-IDF); vai como "
+                       f"{name}.inc")
     if os.path.isfile(os.path.join(src, "devui", "devui_file.c")):
         out.append("pacote: src/devui/devui_file.c como .c: o builder do ESP8266 o compilaria (sem ESP-IDF); vai "
                    "como devui_file.c.inc")

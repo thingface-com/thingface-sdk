@@ -60,6 +60,29 @@ add_executable(test_improv test_improv.c ${PROJECT_SOURCE_DIR}/ports/esp-idf/dev
 target_include_directories(test_improv PRIVATE ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_improv/include)
 target_compile_options(test_improv PRIVATE ${DEVUI_WARNINGS})
 add_test(NAME improv COMMAND test_improv)
+# devui_wifi's pure part (ports/esp-idf/devui_wifi/wifi_setup_core.c, no ESP-IDF header; proposal
+# 2026-12-17-wifi-pelo-celular of the hub): the board's network, the DNS answer, the routes, the JSON, the form, the
+# reasons and the times, with the malformed inputs of anyone on the board's network.
+add_executable(test_wifi_setup test_wifi_setup.c ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_wifi/wifi_setup_core.c)
+target_include_directories(test_wifi_setup PRIVATE ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_wifi)
+target_compile_options(test_wifi_setup PRIVATE ${DEVUI_WARNINGS})
+add_test(NAME wifi_setup COMMAND test_wifi_setup)
+# devui_qr (proposal 2026-12-17-wifi-pelo-celular of the hub, section 3.9): the QR code of a text, with Project Nayuki's
+# encoder (qrcodegen/, MIT), compiled with its own warnings (the third party's code, not the SDK's).
+add_executable(test_qr test_qr.c ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_qr/devui_qr.c)
+target_include_directories(test_qr PRIVATE ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_qr/include
+                           ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_qr)
+target_compile_options(test_qr PRIVATE ${DEVUI_WARNINGS})
+add_test(NAME qr COMMAND test_qr)
+# devui_qr beside another copy of the same encoder under its own names, as LVGL's lv_qrcode carries it (18/12/2026):
+# the build links both (the SDK's copy is devui_qrcodegen_*), and the run compares their codes
+add_executable(test_qr_names test_qr_names.c ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_qr/devui_qr.c
+               ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_qr/qrcodegen/qrcodegen.c)
+target_include_directories(test_qr_names PRIVATE ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_qr/include
+                           ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_qr)
+set_source_files_properties(test_qr_names.c ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_qr/devui_qr.c PROPERTIES
+                            COMPILE_OPTIONS "${DEVUI_WARNINGS}")
+add_test(NAME qr_names COMMAND test_qr_names)
 # devui_file's pure part (ports/esp-idf/devui_file/devui_file_parse.c, no ESP-IDF header): the parts of an upload and
 # the cloud's answers of spec §13n.1.
 add_executable(test_file_parse test_file_parse.c ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui_file/devui_file_parse.c)
@@ -243,6 +266,18 @@ if(Python3_FOUND)
     # devui_add_bundle passes it
     add_test(NAME app_room COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
              ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_app_room.py)
+    # devui_qr read back by OpenCV's decoder (tests/test_qr_decode.py): only where cv2 and numpy import; elsewhere the
+    # test is not registered, and this line is what says so (never a pass for nothing)
+    execute_process(COMMAND ${Python3_EXECUTABLE} -c "import cv2, numpy" RESULT_VARIABLE devui_no_cv2
+                    OUTPUT_QUIET ERROR_QUIET)
+    if(devui_no_cv2 EQUAL 0)
+        add_test(NAME qr_decode COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_qr_decode.py
+                 $<TARGET_FILE:test_qr>)
+    else()
+        message(STATUS "qr_decode: sem o OpenCV (cv2) e o numpy no Python, o teste não é registrado")
+    endif()
+    # devui_wifi's page (tools/wifi_page.py): the gzip in wifi_setup_page.c is page/index.html as it is, within budget
+    add_test(NAME wifi_page COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/wifi_page.py --check)
     # the copy of the lib the board serves in the local mode (F3 T9.2): its gzip is the file of its SHA-256
     add_test(NAME local_lib COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/local_assets.py --self-check)
     # security.txt (RFC 9116) and SECURITY.md (F2 T14.1): valid, a month from Expires, the same as the server's

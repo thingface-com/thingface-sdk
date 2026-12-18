@@ -14,7 +14,10 @@ painel) and in Arduino (arduino/examples/Ola, Formulario, Painel), on the PC:
     file that lost it, is caught;
   - no example opens an access point or a local server (scope §10.2, item 12): no call that does it in any example's
     source, the earlier ones included (the port scan with the cloud down is the test, on the board). Controls: a
-    copy of an example with a softAP, an HTTP server, a UDP socket, OTA by the network or mDNS is caught;
+    copy of an example with a softAP, an HTTP server, a UDP socket, OTA by the network or mDNS is caught. The SDK's
+    devui_wifi (examples/wifi-celular, arduino/examples/WifiCelular; proposal 2026-12-17-wifi-pelo-celular of the hub)
+    is what the rule allows: its network always has WPA2 and a password shown on the product only, and its page
+    answers on that network only; the example calls devui_wifi_setup_start, never the radio's AP nor a server;
   - the bootloader's rollback (P87, T39.5): every ESP-IDF example whose table has two OTA slots, and every example
     with devui_ota whatever its table, turns CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE on in its sdkconfig.defaults (an
     OTA never updates the bootloader: what the first flashing by cable gives is what the board keeps). Controls: a

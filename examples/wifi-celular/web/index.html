@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wi-Fi pelo celular</title>
+<style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#0a101a;color:#e8ecf3}
+main{max-width:480px;margin:0 auto;padding:24px 16px}
+p{color:#a3aec0}
+</style>
+</head>
+<body>
+<main>
+<h1>A placa está na rede</h1>
+<p>Este exemplo mostra o Wi-Fi configurado pelo celular: a interface da placa é só esta página.</p>
+<p id="rede"></p>
+</main>
+<script type="module">
+  // the board sends its network's name to each tab as it opens (main/main.c)
+  import { connect } from '/_devui/v1.js';
+  const dev = await connect();
+  dev.on('message', (m) => {
+    if (m && typeof m.rede === 'string') document.getElementById('rede').textContent = 'Rede: ' + m.rede;
+  });
+</script>
+</body>
+</html>

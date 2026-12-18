@@ -33,7 +33,8 @@ V_OTHER = ".".join(V.split(".")[:2] + [str(int(V.split(".")[2]) + 1)])
 # what tools/pack_arduino.py reads from the SDK (examples/: hello's components.pinned, and the page and the C files the
 # F2 examples' Arduino twins share with their ESP-IDF twin, TWINS)
 PARTS = ["arduino", "core", os.path.join("ports", "esp-idf", "devui"), os.path.join("ports", "esp-idf", "devui_ota"),
-         os.path.join("ports", "esp-idf", "devui_file"),
+         os.path.join("ports", "esp-idf", "devui_file"), os.path.join("ports", "esp-idf", "devui_wifi"),
+         os.path.join("ports", "esp-idf", "devui_qr"),
          "cmake", "tools", "LICENSE", "examples"]
 CA = """-----BEGIN CERTIFICATE-----
 MIIBtest

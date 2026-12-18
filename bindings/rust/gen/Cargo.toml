@@ -1,6 +1,6 @@
 [package]
 name = "devui-bindgen"
-version = "1.17.0"
+version = "1.18.1"
 edition = "2021"
 publish = false
 description = "Generates bindings/rust/devui/src/sys.rs from devui.h, with its version mark (F1 T3.1); runs on the PC"

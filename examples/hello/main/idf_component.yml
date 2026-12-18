@@ -3,5 +3,5 @@
 dependencies:
   idf: ">=5.5"
   thingface/devui:
-    version: "1.17.0"
+    version: "1.18.1"
     override_path: "../../../ports/esp-idf/devui"

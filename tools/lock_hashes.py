@@ -26,6 +26,10 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HASH = re.compile(r"^manifest_hash: ([0-9a-f]{64})$", re.M)
+# the IDF Component Manager of the IDF 5.5.5's builds (its constraints file): another version hashes the same manifests
+# differently (18/12/2026: the 2.5.3 of an updated python env on the PC wrote 11 hashes that the build in the VM, with
+# the 2.5.2, rewrote and the CI refused). DEVUI_IDF_PYTHON (tools/bump_version.py) points to an env that has it.
+MANAGER = "2.5.2"
 
 
 def components_of(example):
@@ -72,8 +76,15 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         import idf_component_manager  # noqa: F401
+        from importlib.metadata import version
     except ImportError:
         print("lock_hashes: sem o idf_component_manager: rode com o python do IDF (~/.espressif/python_env/idf5.5_*/)")
+        return 2
+    have = version("idf-component-manager")
+    if have != MANAGER:
+        print(f"lock_hashes: o idf-component-manager deste python é o {have}, e o build do IDF 5.5.5 usa o {MANAGER}: "
+              f"o hash sairia outro. Rode com um python que tenha o {MANAGER} (pip install idf-component-manager=={MANAGER} "
+              "num venv; no bump_version.py, DEVUI_IDF_PYTHON=<esse python>)")
         return 2
     wrong, total = [], 0
     for example, paths in locks(os.path.abspath(a.root)).items():

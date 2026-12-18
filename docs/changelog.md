@@ -7,6 +7,41 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.18.1 (18/12/2026), protocolo 1.2
+
+- **O QR do SDK convive com o do LVGL** (`devui_qr`): a cópia do codificador que o SDK traz exportava os mesmos nomes
+  globais da que vem no LVGL (`lv_qrcode`), e um firmware com o LVGL e o `DevUIWifi` não linkava ("multiple definition
+  of qrcodegen_getSize"). Agora a cópia do SDK é compilada dentro do `devui_qr` com nomes próprios
+  (`devui_qrcodegen_*`): os dois convivem, e nada muda na API.
+- **Wi-Fi pelo celular, da prova numa placa com tela** (`devui_wifi`): a página espera a placa se conectar ao ThingFace
+  por 90 s (eram 45) e, se mostrar o aviso de sem conexão, continua consultando e passa a "Pronto" quando a conexão
+  vier; numa placa com pouco heap o primeiro TLS pode falhar com a rede da placa no ar, e o seguinte conecta. Os textos
+  da página dizem "conectar ao ThingFace" em vez de "chegar à internet", e o módulo registra o heap ao entrar na rede
+  escolhida ([Wi-Fi pelo celular](wifi-pelo-celular.md)).
+- **A rede configurada pelo celular sobrevive ao reinício** (`devui_wifi`): na 1.18.0 a rede que funcionou não chegava
+  à flash (o driver pula a escrita quando a configuração é igual à que ele já usa), e a placa voltava a abrir a rede
+  dela no boot seguinte. Agora ela é gravada de fato.
+- **O Improv Serial convive com o Wi-Fi pelo celular** (`devui_wifi` com `devui_improv`): a rede passada pelo cabo, com
+  a rede da placa aberta ou não, vira a rede guardada (antes ficava só na RAM e se perdia no reinício), e a rede da placa
+  fecha; sem isso, sem rede guardada ela abria e fechava a cada segundo. Vale para qualquer rede que o app passe à
+  estação por conta própria.
+- **O nome da rede da placa muda a cada abertura** (`devui_wifi`, com `DEVUI_WIFI_PASS_EACH_OPEN`): os 4 caracteres
+  depois do prefixo são sorteados junto com a senha (`Horas-7K3Q`). Com o nome fixo, um Android que já tinha lido o QR
+  da placa reaproveitava a senha velha e não entrava pelo QR novo. Com `DEVUI_WIFI_PASS_FIXED`, o fim do MAC continua.
+- **A senha da rede da placa em minúsculas**, mais fácil de digitar no celular. Uma senha fixa guardada antes, em
+  maiúsculas, continua valendo.
+
+## 1.18.0 (17/12/2026), protocolo 1.2
+
+- **Wi-Fi pelo celular** (`devui_wifi`; no Arduino, `DevUIWifi`): sem rede guardada, ou com a guardada fora por 2
+  minutos, a placa abre uma rede própria com senha, e o celular que entra nela abre sozinho a página da placa: a lista
+  de redes, a senha, o teste na hora e o "Pronto" quando a placa chega à nuvem. Sem cabo, sem computador e sem app. É
+  um módulo à parte: quem não o usa não paga nada em flash nem em RAM ([Wi-Fi pelo celular](wifi-pelo-celular.md)).
+- **O QR pelo SDK** (`devui_qr`; no Arduino, `DevUIQr.h`): a matriz de um texto, para o produto desenhar o QR de Wi-Fi
+  da rede da placa e o do pareamento em qualquer tela, sem depender de biblioteca de tela; e o QR em caracteres na
+  serial, para um produto sem tela ([O QR](wifi-pelo-celular.md#o-qr)).
+- Exemplos novos: `examples/wifi-celular` e `arduino/examples/WifiCelular`, e `arduino/examples/QrNaTela` (TFT_eSPI).
+
 ## 1.17.0 (14/12/2026), protocolo 1.2
 
 - **Os exemplos são builds de release**: sem configuração nenhuma, cada exemplo do ESP-IDF e o do Rust leva a placa ao

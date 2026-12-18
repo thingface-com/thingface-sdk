@@ -1,4 +1,4 @@
-<!-- pt-BR: 71aaca2fe135fe2e -->
+<!-- pt-BR: 5c933b344fb2cbd5 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,43 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.18.1 (18/12/2026), protocol 1.2
+
+- **The SDK's QR lives beside LVGL's** (`devui_qr`): the copy of the encoder the SDK carries exported the same global
+  names as the one in LVGL (`lv_qrcode`), and a firmware with LVGL and `DevUIWifi` did not link ("multiple definition of
+  qrcodegen_getSize"). Now the SDK's copy is compiled inside `devui_qr` under its own names (`devui_qrcodegen_*`): both
+  live together, and nothing changes in the API.
+- **Wi-Fi from the phone, from the test on a board with a screen** (`devui_wifi`): the page waits 90 s (it was 45) for
+  the board to connect to ThingFace and, if it shows the no-connection notice, keeps asking and turns to "Done" when the
+  connection comes; on a board with little heap the first TLS may fail with the board's network up, and the next one
+  connects. The page says "connect to ThingFace" instead of "reach the internet", and the module logs the heap when it
+  joins the network chosen ([Wi-Fi from the phone](wifi-pelo-celular.md)).
+- **The network set up from the phone survives a reboot** (`devui_wifi`): in 1.18.0 the network that worked never
+  reached the flash (the driver skips the write when the config equals the one it runs with), and the board opened its
+  own network again at the next boot. Now it is written for real.
+- **Improv Serial lives beside Wi-Fi from the phone** (`devui_wifi` with `devui_improv`): the network given over the
+  cable, with the board's network up or not, becomes the stored one (it stayed in RAM only and was lost at a reboot),
+  and the board's network closes; before, with no network stored, it opened and closed every second. The same holds
+  for any network the app gives the station on its own.
+- **The board's network name changes at each opening** (`devui_wifi`, with `DEVUI_WIFI_PASS_EACH_OPEN`): the 4
+  characters after the prefix are drawn with the password (`Horas-7K3Q`). With a fixed name, an Android that had once
+  read the board's QR gave the old password and did not join through the new QR. With `DEVUI_WIFI_PASS_FIXED`, the end
+  of the MAC stays.
+- **The board's network password in lowercase**, easier to type on a phone. A fixed password kept before, in
+  uppercase, stays valid.
+
+## 1.18.0 (17/12/2026), protocol 1.2
+
+- **Wi-Fi from the phone** (`devui_wifi`; on Arduino, `DevUIWifi`): with no network stored, or with the stored one away
+  for 2 minutes, the board opens a network of its own with a password, and a phone that joins it opens the board's page
+  by itself: the list of networks, the password, the test on the spot and "Done" once the board reaches the cloud. No
+  cable, no computer and no app. It is a module apart: who does not use it pays nothing in flash or RAM
+  ([Wi-Fi from the phone](wifi-pelo-celular.md)).
+- **The QR from the SDK** (`devui_qr`; on Arduino, `DevUIQr.h`): a text's matrix, for the product to draw the Wi-Fi QR
+  of the board's network and the pairing one on any screen, with no display library; and the QR in characters on the
+  serial, for a product with no screen ([The QR](wifi-pelo-celular.md#the-qr)).
+- New examples: `examples/wifi-celular` and `arduino/examples/WifiCelular`, and `arduino/examples/QrNaTela` (TFT_eSPI).
 
 ## 1.17.0 (14/12/2026), protocol 1.2
 

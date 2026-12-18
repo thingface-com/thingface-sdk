@@ -817,6 +817,7 @@ def pages(root):
            ("docs/arquivos.md", "arquivos.html", "Arquivos: a placa envia um arquivo para a nuvem"),
            ("docs/preferencias.md", "preferencias.html", "Preferências da conta: fuso e idioma"),
            ("docs/modo-local.md", "modo-local.html", "Modo local: a interface na rede local"),
+           ("docs/wifi-pelo-celular.md", "wifi-pelo-celular.html", "Wi-Fi pelo celular"),
            ("docs/arduino.md", "arduino.html", "A biblioteca Arduino"),
            ("docs/cli.md", "cli.html", "Referência da CLI")]
     out = [(src, page, title, md(src)) for src, page, title in out]
@@ -920,6 +921,7 @@ EN_TITLES = {"docs/quickstart.md": "From zero to the LED on the page",
              "docs/arquivos.md": "Files: the board sends a file to the cloud",
              "docs/preferencias.md": "The account's preferences: time zone and language",
              "docs/modo-local.md": "Local mode: the interface on the local network",
+             "docs/wifi-pelo-celular.md": "Wi-Fi from the phone",
              "docs/arduino.md": "The Arduino library",
              "docs/cli.md": "CLI reference"}
 EN_MARK = re.compile(r"\A<!-- pt-BR: ([0-9a-f]{16}) -->\n")

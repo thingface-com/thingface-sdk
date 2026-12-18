@@ -1,0 +1,17 @@
+menu "ThingFace Wi-Fi from the phone (devui_wifi)"
+
+    config DEVUI_WIFI_TASK_STACK
+        int "Stack of the task that runs the board's network while it is up"
+        default 4096
+        help
+            One task while the board's network is up (and none while it is down): the DNS, the scan, the test of the
+            network the page chose. It ends, and its stack is freed, when the board's network closes.
+
+    config DEVUI_WIFI_HTTP_STACK
+        int "Stack of the page's HTTP server while the board's network is up"
+        default 4096
+        help
+            The esp_http_server's task that serves the page and its API, started when the board's network opens and
+            stopped when it closes.
+
+endmenu

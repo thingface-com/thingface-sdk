@@ -27,7 +27,8 @@ entry that matches nothing fails too, so a stale exception does not stay behind.
 on a stale exception, on an archive that does not open, on a git that cannot list a repository, or when nothing was
 read (a check that read nothing proves nothing); 2 on a bad usage.
 
-The third-party code the SDK ships under its own permissive licence (THIRD_PARTY: Monocypher, in devui_ota, P87) must
+The third-party code the SDK ships under its own permissive licence (THIRD_PARTY: Monocypher, in devui_ota, P87; the
+QR Code generator, in devui_qr) must
 keep its licence file beside it and be named, with its licence, in the NOTICE at ROOT, wherever its folder is (in the
 repository, ports/esp-idf/devui_ota/monocypher; in the package of the component, monocypher/): a copy without them
 fails.
@@ -70,7 +71,8 @@ EXCEPTIONS = {}
 # Third-party code under its own permissive licence: (a file that marks its folder, the licence file that must sit
 # beside it, the words the NOTICE at ROOT must hold for it). The folder's path relative to ROOT must be in the NOTICE
 # too, so a moved copy is named where it is.
-THIRD_PARTY = [("monocypher-ed25519.c", "LICENCE.md", ("Monocypher 4.0.2", "2-clause BSD", "CC0-1.0"))]
+THIRD_PARTY = [("monocypher-ed25519.c", "LICENCE.md", ("Monocypher 4.0.2", "2-clause BSD", "CC0-1.0")),
+               ("qrcodegen.c", "LICENSE", ("QR Code generator library 1.8.0", "MIT License"))]
 
 MAX_DEPTH = 3  # archives inside archives
 MAX_UNPACKED = 256 * 1024 * 1024  # bytes of one file taken out of an archive
