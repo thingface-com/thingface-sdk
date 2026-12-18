@@ -2,7 +2,7 @@
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Wi-Fi from the phone
 
-The customer buys the board, plugs it in and does everything from the phone: puts the board on the home Wi-Fi, creates
+The customer buys the board, plugs it in and does everything from the phone: puts the board on their Wi-Fi, creates
 the account and pairs it. No cable, no computer and no app to install. It is the optional module `devui_wifi` (on
 Arduino, `DevUIWifi`), for ESP-IDF and Arduino on the ESP32 family.
 
@@ -21,7 +21,7 @@ Arduino, `DevUIWifi`), for ESP-IDF and Arduino on the ESP32 family.
    network"; a network on which the board cannot connect to ThingFace in 90 s says so, and the board stays on it, trying;
    once it does, the page turns to "Done".
 5. **Done.** The page says "The board is on the network" and offers the pairing link to copy. The board's network
-   closes 10 s later, and the phone goes back to the home network by itself.
+   closes 10 s later, and the phone goes back to the network it was on by itself.
 6. **Pairing.** The pairing QR on the product's screen (or the link) opens `app.thingface.com/parear?c=…`. Whoever has
    no account yet creates one there: the e-mail's confirmation link goes back to the pairing.
 7. **A new router.** When the stored network does not answer for 2 minutes, the board opens its network again and
@@ -34,7 +34,7 @@ board gets an IP, and the board's network, if up, closes.
 
 ## Turning it on
 
-The module runs the board's connection to the home Wi-Fi: the app does **not** call `esp_wifi_connect` (on Arduino,
+The module runs the board's connection to the customer's Wi-Fi: the app does **not** call `esp_wifi_connect` (on Arduino,
 `WiFi.begin`). Call it before `devui_start`, since the board's key is born with the radio on.
 
 ### ESP-IDF
@@ -148,7 +148,7 @@ password comes only in `DEVUI_WIFI_SETUP_OPEN`, and the SDK never logs it.
   `devui_wifi_setup_close`. With no network stored it does not close by itself: it is the only way in. Closed by the
   app, it opens by itself again only after `open_after_ms` (2 minutes), also with no network stored.
 - **Only the network that worked goes to the flash:** while the module runs the driver stores in RAM; the board's
-  network and a network under test never reach the flash. After a test that failed, the board goes back to the home
+  network and a network under test never reach the flash. After a test that failed, the board goes back to the stored
   network. A network given from outside (Improv, the app) reaches the flash once it gives an IP.
 
 ## The QR
@@ -230,9 +230,9 @@ shipping, and leave for after `DEVUI_WIFI_SETUP_JOINED` what the product can all
 - The board's network password only appears on the product's screen (or label): who is not in front of the board does
   not get in.
 - The page and its API answer only to whoever is on the board's network (the requester's address is checked), never to
-  someone on the home network. The requests that change something carry the page's own header, which another site's
+  someone on the customer's network. The requests that change something carry the page's own header, which another site's
   page cannot send.
-- The page goes over HTTP inside the board's WPA2 network, as in the [local mode](modo-local.md). The home network's
+- The page goes over HTTP inside the board's WPA2 network, as in the [local mode](modo-local.md). The customer network's
   password stays in the board's NVS only: never in the log, the cloud or back to the page.
 - Changing the network does not change the owner. A paired board that opens its network again lets whoever is in front
   of it change the Wi-Fi; the pairing stays, as for someone holding the board.
@@ -248,5 +248,5 @@ shipping, and leave for after `DEVUI_WIFI_SETUP_JOINED` what the product can all
   the Wi-Fi page does not come up (the log says so). Use one or the other.
 - **The iPhone** opens the page in a network sign-in window, which closes when the board's network closes. That is why
   the pairing link is copied rather than opened there.
-- **The channel.** When the board tests the home network, its own network moves to the home channel, and the phone may
+- **The channel.** When the board tests the network chosen, its own network moves to that network's channel, and the phone may
   leave it for a moment. The page says so and comes back by itself when the phone joins again.
