@@ -121,6 +121,24 @@ static void the_opening_gives_up_before_the_gateway(const char *root)
     }
 }
 
+/* The TCP keep-alive (18/12/2026): a customer's router forgot an idle connection between 240 s and 270 s, and the board
+ * fell every ~6 min with no tab open. Both board ports turn it on with the same numbers, and the probe goes out well
+ * before the shortest NAT measured and before the gateway's idle ping (180 s). */
+static void the_keep_alive_beats_the_nat(const char *root)
+{
+    const char *text;
+    CHECK(DEVUI_TCP_KEEPALIVE_IDLE_S < 240 && DEVUI_TCP_KEEPALIVE_IDLE_S < 180);
+    CHECK(DEVUI_TCP_KEEPALIVE_INTVL_S > 0 && DEVUI_TCP_KEEPALIVE_COUNT > 0);
+    CHECK(define_in(root, "arduino/src/devui_esp8266.cpp", "P_TCP_KEEPALIVE_IDLE_S") == DEVUI_TCP_KEEPALIVE_IDLE_S);
+    CHECK(define_in(root, "arduino/src/devui_esp8266.cpp", "P_TCP_KEEPALIVE_INTVL_S") == DEVUI_TCP_KEEPALIVE_INTVL_S);
+    CHECK(define_in(root, "arduino/src/devui_esp8266.cpp", "P_TCP_KEEPALIVE_COUNT") == DEVUI_TCP_KEEPALIVE_COUNT);
+    text = read_in(root, "arduino/src/devui_esp8266.cpp");
+    CHECK(text != NULL && strstr(text, "t->tcp.keepAlive(P_TCP_KEEPALIVE_IDLE_S, P_TCP_KEEPALIVE_INTVL_S, P_TCP_KEEPALIVE_COUNT);") != NULL);
+    text = read_in(root, "ports/esp-idf/devui/devui_esp.c");
+    CHECK(text != NULL && strstr(text, "esp_transport_ssl_set_keep_alive(c->ssl, &keep_alive);") != NULL);
+    CHECK(text != NULL && strstr(text, ".keep_alive_idle = DEVUI_TCP_KEEPALIVE_IDLE_S,") != NULL);
+}
+
 /* devui_stop's STOPPED (11/11): it waits for the closer that gives the client's memory back, but never longer than the
  * cap. A closer that ends normally (its close, then the destroy up to the network timeout) always beats the cap, so the
  * cap never cuts one; a closer stuck in the destroy (the WebSocket task stuck: no limit) does not hold STOPPED past it.
@@ -152,6 +170,7 @@ int main(int argc, char **argv)
     if (argc == 3) {
         devui_h_tells_them(argv[1]);
         the_opening_gives_up_before_the_gateway(argv[2]);
+        the_keep_alive_beats_the_nat(argv[2]);
         a_stuck_closer_never_holds_stopped(argv[2], read_in(argv[2], "ports/esp-idf/devui/include/devui.h"));
     }
     return TEST_RESULT();

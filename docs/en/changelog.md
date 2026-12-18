@@ -9,6 +9,13 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
+## 1.18.2 (18/12/2026), protocol 1.2
+
+- **An idle connection survives a router that forgets idle TCP** (ESP32 through ESP-IDF and Arduino, and ESP8266): the
+  SDK turns on TCP keep-alive on its connection to ThingFace, with a probe after 120 s without traffic. The router of
+  one network measured forgot an idle connection between 240 s and 270 s, and a board nobody was looking at dropped
+  silently every ~6 min and reconnected. Nothing changes in the API.
+
 ## 1.18.1 (18/12/2026), protocol 1.2
 
 - **The SDK's QR lives beside LVGL's** (`devui_qr`): the copy of the encoder the SDK carries exported the same global

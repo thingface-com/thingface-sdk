@@ -150,6 +150,10 @@ extern "C" void devui_arduino_pair_line(const char *line); /* DevUI.cpp: the pai
 #define P_SEND_WAIT_MS 10000u /* as the ESP-IDF port's DEVUI_ESP_SEND_WAIT_MS */
 #define P_CLOSE_WAIT_MS 500u  /* the close frame's wait, before the socket goes */
 #define P_OPEN_TIMEOUT_MS 15000u      /* TLS and the upgrade, under the gateway's opening_timeout_ms (devui_waits.h) */
+/* the TCP keep-alive under a NAT that forgets an idle connection (DEVUI_TCP_KEEPALIVE_* of devui_waits.h, 18/12/2026) */
+#define P_TCP_KEEPALIVE_IDLE_S 120
+#define P_TCP_KEEPALIVE_INTVL_S 15
+#define P_TCP_KEEPALIVE_COUNT 4
 #define P_DNS_TIMEOUT_MS 5000u        /* the gateway's name (lwIP's DNS, its own retries within it) */
 #define P_TCP_TIMEOUT_MS 5000u        /* the TCP connection (writes then take 2 ms at most: tx_pump) */
 /* The WebSocket silent for this long is taken as dead (as the ESP-IDF port's DEVUI_ESP_WS_SILENCE_MS): until the
@@ -1848,6 +1852,7 @@ bool tls_begin()
     Transport *t = s.tr;
     size_t in = s.tls_full ? P_TLS_IN_FULL : P_TLS_IN;
     t->tcp.setNoDelay(true); /* small frames go out at once (scope §6.4) */
+    t->tcp.keepAlive(P_TCP_KEEPALIVE_IDLE_S, P_TCP_KEEPALIVE_INTVL_S, P_TCP_KEEPALIVE_COUNT); /* the NAT keeps the entry */
     t->tcp.setTimeout(2);    /* a write never waits (tx_pump): it takes what lwIP takes now */
 #if defined(DEVUI_MEASURE_LOG)
     s.at_tcp = micros64();

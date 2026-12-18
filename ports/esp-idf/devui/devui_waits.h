@@ -37,6 +37,16 @@
 #define DEVUI_ESP_OPEN_TIMEOUT_MS 15000
 #define DEVUI_GATEWAY_OPENING_MS 20000
 
+/* The TCP keep-alive of the gateway's connection (18/12/2026): a router's NAT that forgets an idle TCP connection drops
+ * it silently on both sides. One measured on a customer's network forgot it between 240 s and 270 s, under the gateway's
+ * idle ping of 300 s then, and the board fell every ~6 min with no tab open (DEVUI_OFFLINE_SILENT). A probe after
+ * DEVUI_TCP_KEEPALIVE_IDLE_S without traffic keeps the NAT's entry alive whatever ping the gateway asks for; the SDK's
+ * own ping deadline still decides that the connection is gone. The ESP8266 port has the same numbers
+ * (P_TCP_KEEPALIVE_*). */
+#define DEVUI_TCP_KEEPALIVE_IDLE_S 120
+#define DEVUI_TCP_KEEPALIVE_INTVL_S 15
+#define DEVUI_TCP_KEEPALIVE_COUNT 4
+
 /* devui_stop publishes DEVUI_STATUS_STOPPED once the closer task gave the client's memory back (its TLS session), so an
  * app may wait for that status before opening a TLS of its own (11/11). The closer may take its close (up to
  * DEVUI_ESP_CLOSER_CLOSE_MS) and then the client's destroy, which waits for the WebSocket task up to the network timeout

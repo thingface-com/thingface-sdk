@@ -7,6 +7,13 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.18.2 (18/12/2026), protocolo 1.2
+
+- **A conexão parada sobrevive a um roteador que esquece o TCP ocioso** (ESP32 pelo ESP-IDF e pelo Arduino, e
+  ESP8266): o SDK liga o keepalive do TCP na conexão com o ThingFace, com uma sonda depois de 120 s sem tráfego. O
+  roteador de uma rede medida esquecia a conexão parada entre 240 s e 270 s, e a placa sem ninguém olhando a interface
+  caía em silêncio a cada ~6 min e reconectava. Nada muda na API.
+
 ## 1.18.1 (18/12/2026), protocolo 1.2
 
 - **O QR do SDK convive com o do LVGL** (`devui_qr`): a cópia do codificador que o SDK traz exportava os mesmos nomes

@@ -1142,6 +1142,15 @@ static int t_connect(void *ctx, const char *host, const char *device_id)
             .headers = s.headers,
             .propagate_control_frames = true,
         };
+        /* the transport keeps the pointer and esp-tls applies it to the socket at the opening; the client's own
+         * keep_alive_enable never reaches an ext_transport (devui_waits.h) */
+        static esp_transport_keep_alive_t keep_alive = {
+            .keep_alive_enable = true,
+            .keep_alive_idle = DEVUI_TCP_KEEPALIVE_IDLE_S,
+            .keep_alive_interval = DEVUI_TCP_KEEPALIVE_INTVL_S,
+            .keep_alive_count = DEVUI_TCP_KEEPALIVE_COUNT,
+        };
+        esp_transport_ssl_set_keep_alive(c->ssl, &keep_alive);
         esp_transport_ssl_crt_bundle_attach(c->ssl, trust_attach);
         if (esp_transport_ws_set_config(c->ws, &wc) != ESP_OK) { /* no memory: the upgrade would go without devui.1 */
             esp_transport_destroy(c->ws);
