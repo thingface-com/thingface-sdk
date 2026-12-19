@@ -550,20 +550,27 @@ static int check_send(devui_conn_t *c, uint16_t session, size_t len)
  * a CALL's slot in calls, a DB's in db), length u16, then the bytes (a CALL's or a DB's: its TLV payload). */
 #define TXQ_CALL 2u
 #define TXQ_DB 3u
+#define TXQ_FETCH 4u /* a FETCH (§13o.2), with its slot in fetch */
 
 /* a CALL or a DB: a frame of its own that takes no uplink credit (spec §13f.1, §13k.1) */
 static bool txq_is_call(const uint8_t *p)
 {
-    return p[1] == TXQ_CALL || p[1] == TXQ_DB;
+    return p[1] == TXQ_CALL || p[1] == TXQ_DB || p[1] == TXQ_FETCH;
 }
 
 static uint8_t txq_type(uint8_t kind)
 {
-    return (uint8_t)(kind == TXQ_CALL ? DEVUI_T_CALL : kind == TXQ_DB ? DEVUI_T_DB : DEVUI_T_DATA);
+    return (uint8_t)(kind == TXQ_CALL    ? DEVUI_T_CALL
+                     : kind == TXQ_DB    ? DEVUI_T_DB
+                     : kind == TXQ_FETCH ? DEVUI_T_FETCH
+                                         : DEVUI_T_DATA);
 }
 
 static void call_sent(devui_conn_t *c, uint32_t slot, uint32_t id);
 static void db_sent(devui_conn_t *c, uint32_t slot, uint32_t id);
+#if DEVUI_FETCH_MAX > 0
+static void fetch_sent(devui_conn_t *c, uint32_t slot, uint32_t id);
+#endif
 
 static void txq_item(const uint8_t *p, uint8_t *flags, bool *reply, uint16_t *session, uint32_t *rid, size_t *len)
 {
@@ -580,7 +587,7 @@ static void txq_item(const uint8_t *p, uint8_t *flags, bool *reply, uint16_t *se
 static int tx_now(devui_conn_t *c, uint8_t flags, uint8_t kind, uint16_t session, uint32_t rid, const uint8_t *data,
                   size_t len, size_t *off)
 {
-    bool reply = kind == 1u, call = kind == TXQ_CALL || kind == TXQ_DB;
+    bool reply = kind == 1u, call = kind == TXQ_CALL || kind == TXQ_DB || kind == TXQ_FETCH;
     uint32_t id = reply ? rid : c->tx_id + 1u;
     int rc = send_pieces(c, txq_type(kind), (uint8_t)(call ? 0u : flags), session, id, data, len, off);
     if (rc == DEVUI_ERR_AGAIN && *off == 0) {
@@ -593,6 +600,10 @@ static int tx_now(devui_conn_t *c, uint8_t flags, uint8_t kind, uint16_t session
     if (call && (rc == DEVUI_OK || rc == DEVUI_ERR_AGAIN)) {
         if (kind == TXQ_DB) {
             db_sent(c, rid, id); /* its first piece went: the DB_REPLY names this id */
+#if DEVUI_FETCH_MAX > 0
+        } else if (kind == TXQ_FETCH) {
+            fetch_sent(c, rid, id); /* and the FETCH_REPLY and the FETCH_CHUNK name this one */
+#endif
         } else {
             call_sent(c, rid, id); /* its first piece went: the CALL_REPLY names this id */
         }
@@ -968,6 +979,10 @@ static void apply_params(devui_conn_t *c, uint8_t frame_type, const uint8_t *pay
         case DEVUI_TLV_AUDIT_QUOTA: /* allowed only in the HELLO_ACK (§13c) */
             p->audit_burst = devui_get_u16(t.value);
             p->audit_per_h = devui_get_u16(t.value + 2);
+            break;
+        case DEVUI_TLV_FETCH_QUOTA: /* allowed only in the HELLO_ACK (§13o.1) */
+            p->fetch_burst = devui_get_u16(t.value);
+            p->fetch_per_min = devui_get_u16(t.value + 2);
             break;
         default: break; /* the receiver already checked sizes; anything else is not a parameter */
         }
@@ -1973,6 +1988,403 @@ int devui_conn_db(devui_conn_t *c, const devui_db_req_t *q, devui_conn_db_cb_t c
     }
     return rc;
 }
+
+/* --- the requests through the cloud (spec §13o; the hub's proposal 2026-12-19) ------------------------------------- */
+
+#if DEVUI_FETCH_MAX > 0
+#define FETCH_UNIT 60000u /* one request in the bucket's units: per ms, the bucket gains fetch_per_min of them */
+
+/* One request of the bucket of FETCH_QUOTA: true, and spent, when it holds one; kept across connections, as the
+ * AUDIT's (audit_take). */
+static bool fetch_take(devui_conn_t *c, uint64_t now)
+{
+    uint64_t cap = (uint64_t)c->params.fetch_burst * FETCH_UNIT;
+    if (c->fetch_burst != c->params.fetch_burst || c->fetch_per_min != c->params.fetch_per_min) {
+        c->fetch_burst = c->params.fetch_burst;
+        c->fetch_per_min = c->params.fetch_per_min;
+        c->fetch_tokens = cap;
+        c->fetch_last = now;
+    } else if (now > c->fetch_last) {
+        uint64_t add = (now - c->fetch_last) * c->fetch_per_min;
+        c->fetch_tokens = add >= cap - c->fetch_tokens ? cap : c->fetch_tokens + add;
+        c->fetch_last = now;
+    }
+    if (c->fetch_tokens < FETCH_UNIT) {
+        return false;
+    }
+    c->fetch_tokens -= FETCH_UNIT;
+    return true;
+}
+
+/* The body's credit: DEVUI_FETCH_WINDOW_FRAMES frames of the MAX_RX_FRAME, less the header and the chunk's 8 B. */
+static uint32_t fetch_window(const devui_conn_t *c)
+{
+    uint32_t frame = c->cfg.max_rx_frame > DEVUI_HDR_SIZE + 8u + 1u ? c->cfg.max_rx_frame - DEVUI_HDR_SIZE - 8u : 1u;
+    return DEVUI_FETCH_WINDOW_FRAMES * frame;
+}
+
+/* Ends a request: its slot is freed first, so the callback may make another. */
+static void fetch_end_one(devui_fetch_slot_t *s, uint8_t result, uint32_t retry, uint16_t code)
+{
+    devui_conn_fetch_cb_t cb = s->cb;
+    void *ctx = s->ctx;
+    devui_conn_fetch_ev_t e;
+    memset(s, 0, sizeof *s);
+    memset(&e, 0, sizeof e);
+    e.kind = DEVUI_FETCH_EV_END;
+    e.result = result;
+    e.retry_after_ms = retry;
+    e.error_code = code;
+    if (cb != NULL) {
+        cb(ctx, &e);
+    }
+}
+
+static void fetch_sent(devui_conn_t *c, uint32_t slot, uint32_t id)
+{
+    devui_fetch_slot_t *s;
+    if (slot >= DEVUI_FETCH_MAX || !c->fetch[slot].used) {
+        return;
+    }
+    s = &c->fetch[slot];
+    s->sent = true;
+    s->id = id;
+    s->deadline = now_ms(c) + DEVUI_FETCH_REPLY_WAIT_MS;
+}
+
+static devui_fetch_slot_t *fetch_by_id(devui_conn_t *c, uint32_t id)
+{
+    size_t i;
+    for (i = 0; i < DEVUI_FETCH_MAX; i++) {
+        if (c->fetch[i].used && c->fetch[i].sent && c->fetch[i].id == id) {
+            return &c->fetch[i];
+        }
+    }
+    return NULL;
+}
+
+/* A FETCH_WANT for the slot (§13o.4): the next byte expected and the window; with credit 0, the end (the body no
+ * longer wanted). True when it went or was kept in the backlog. */
+static bool fetch_want_send(devui_conn_t *c, devui_fetch_slot_t *s, uint32_t credit)
+{
+    uint8_t *p = c->txbuf + DEVUI_HDR_SIZE;
+    size_t used = 0, cap = DEVUI_CONN_CTLBUF - DEVUI_HDR_SIZE;
+    bool rewind = s->gap && credit != 0u;
+    if (c->state != DEVUI_CONN_READY || c->closing || c->ctlq_len + 2u + DEVUI_HDR_SIZE + 24u > DEVUI_CONN_CTLQ) {
+        return false;
+    }
+    (void)(put_u32(p, cap, &used, DEVUI_TLV_FETCH_ID, s->id) && put_u32(p, cap, &used, DEVUI_TLV_OFFSET, s->next) &&
+           put_u32(p, cap, &used, DEVUI_TLV_CREDIT_BYTES, credit) &&
+           (!rewind || put_u8(p, cap, &used, DEVUI_TLV_FETCH_FLAGS, DEVUI_FETCH_FLAG_REWIND)));
+    if (send_ctl(c, DEVUI_T_FETCH_WANT, 0, DEVUI_SESSION_CONN, ++c->tx_id, used) != DEVUI_OK) {
+        return false;
+    }
+    s->asked = s->next;
+    s->want_at = now_ms(c);
+    s->gap = false;
+    return true;
+}
+
+static void fetch_want(devui_conn_t *c, devui_fetch_slot_t *s)
+{
+    s->want_owed = !fetch_want_send(c, s, fetch_window(c));
+}
+
+/* A FETCH_REPLY the receiver let down (FETCH_ID and FETCH_RESULT in it): HEAD to the request it names, then END at once
+ * when no body follows. One no longer waited is logged and dropped, never an ERROR. */
+static void fetch_reply(devui_conn_t *c, const uint8_t *payload, size_t len)
+{
+    devui_tlv_t t;
+    devui_conn_fetch_ev_t e;
+    devui_fetch_slot_t *s;
+    uint32_t id = tlv_get_in(DEVUI_T_FETCH_REPLY, payload, len, DEVUI_TLV_FETCH_ID, &t) ? devui_get_u32(t.value) : 0u;
+    s = fetch_by_id(c, id);
+    if (s == NULL || s->body) {
+        log_msg(c, DEVUI_LOG_INFO, DEVUI_STR("FETCH_REPLY of a request not waited for: dropped"));
+        return;
+    }
+    memset(&e, 0, sizeof e);
+    e.kind = DEVUI_FETCH_EV_HEAD;
+    e.result = (uint8_t)(tlv_get_in(DEVUI_T_FETCH_REPLY, payload, len, DEVUI_TLV_FETCH_RESULT, &t) ? t.value[0] : 0u);
+    if (tlv_get_in(DEVUI_T_FETCH_REPLY, payload, len, DEVUI_TLV_FETCH_STATUS, &t)) {
+        e.status = devui_get_u16(t.value);
+    }
+    if (tlv_get_in(DEVUI_T_FETCH_REPLY, payload, len, DEVUI_TLV_FETCH_TYPE, &t)) {
+        e.type = (const char *)t.value;
+        e.type_len = t.len;
+    }
+    if (tlv_get_in(DEVUI_T_FETCH_REPLY, payload, len, DEVUI_TLV_FETCH_LOCATION, &t)) {
+        e.location = (const char *)t.value;
+        e.location_len = t.len;
+    }
+    if (tlv_get_in(DEVUI_T_FETCH_REPLY, payload, len, DEVUI_TLV_FETCH_SIZE, &t)) {
+        e.size = devui_get_u32(t.value);
+    }
+    if (tlv_get_in(DEVUI_T_FETCH_REPLY, payload, len, DEVUI_TLV_FETCH_TAG, &t)) {
+        e.tag = t.value;
+    }
+    if (tlv_get_in(DEVUI_T_FETCH_REPLY, payload, len, DEVUI_TLV_RETRY_AFTER_MS, &t)) {
+        e.retry_after_ms = devui_get_u32(t.value);
+    }
+    if (e.result == DEVUI_FETCH_RESULT_OK && e.size > 0u) {
+        s->body = true;
+        s->size = e.size;
+        s->next = 0;
+        s->asked = 0;
+        s->last_byte = now_ms(c);
+        s->want_at = s->last_byte;
+        if (s->cb != NULL) {
+            s->cb(s->ctx, &e);
+        }
+        return;
+    }
+    if (s->cb != NULL) {
+        s->cb(s->ctx, &e);
+    }
+    fetch_end_one(s, e.result, e.retry_after_ms, 0);
+}
+
+/* A FETCH_CHUNK (its form checked by the receiver): the next byte expected goes to the app, and the credit is renewed
+ * at its half; a piece before it is a repeat (dropped), one past it a gap (dropped, and the next FETCH_WANT goes with
+ * REWIND); a piece of nothing waited is dropped. The end comes with the last byte. */
+static void fetch_chunk(devui_conn_t *c, const uint8_t *payload, size_t len)
+{
+    devui_conn_fetch_ev_t e;
+    devui_fetch_slot_t *s = fetch_by_id(c, devui_get_u32(payload));
+    uint32_t off = devui_get_u32(payload + 4);
+    size_t n = len - 8u;
+    if (s == NULL || !s->body) {
+        return;
+    }
+    if (off != s->next || (uint64_t)off + n > s->size) {
+        if (off > s->next) {
+            s->gap = true;
+        }
+        return;
+    }
+    memset(&e, 0, sizeof e);
+    e.kind = DEVUI_FETCH_EV_DATA;
+    e.data = payload + 8;
+    e.len = n;
+    e.offset = off;
+    s->next += (uint32_t)n;
+    s->last_byte = now_ms(c);
+    if (s->cb != NULL) {
+        s->cb(s->ctx, &e);
+    }
+    if (!s->used || !s->body) {
+        return; /* the callback ended the connection meanwhile */
+    }
+    if (s->next >= s->size) {
+        fetch_end_one(s, DEVUI_FETCH_RESULT_OK, 0, 0);
+        return;
+    }
+    if (s->next - s->asked >= fetch_window(c) / 2u) {
+        fetch_want(c, s);
+    }
+}
+
+static void fetch_refused(devui_conn_t *c, uint32_t id, uint16_t code, uint32_t retry)
+{
+    devui_fetch_slot_t *s = fetch_by_id(c, id);
+    if (s != NULL && !s->body) {
+        fetch_end_one(s, DEVUI_FETCH_RESULT_UNAVAILABLE, retry, code);
+    }
+}
+
+static void fetch_tick(devui_conn_t *c, uint64_t now)
+{
+    size_t i;
+    for (i = 0; i < DEVUI_FETCH_MAX; i++) {
+        devui_fetch_slot_t *s = &c->fetch[i];
+        if (!s->used || !s->sent) {
+            continue;
+        }
+        if (!s->body) {
+            if (now >= s->deadline) {
+                log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("fetch: no FETCH_REPLY in time (indisponivel)"));
+                fetch_end_one(s, DEVUI_FETCH_RESULT_UNAVAILABLE, 0, 0);
+            }
+            continue;
+        }
+        if (now - s->last_byte >= DEVUI_FETCH_GIVEUP_MS) {
+            log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("fetch: the body stopped (indisponivel)"));
+            (void)fetch_want_send(c, s, 0u); /* the cloud lets go of the body */
+            fetch_end_one(s, DEVUI_FETCH_RESULT_UNAVAILABLE, 0, 0);
+            continue;
+        }
+        if (s->want_owed || (now - s->want_at >= DEVUI_FETCH_REPEAT_MS && now - s->last_byte >= DEVUI_FETCH_REPEAT_MS)) {
+            fetch_want(c, s);
+        }
+    }
+}
+
+/* The connection ended: every request gets indisponivel (the reconnection never brings its answer). */
+static void fetch_end(devui_conn_t *c)
+{
+    size_t i;
+    bool was = c->fetch_ending;
+    c->fetch_ending = true;
+    for (i = 0; i < DEVUI_FETCH_MAX; i++) {
+        if (c->fetch[i].used) {
+            fetch_end_one(&c->fetch[i], DEVUI_FETCH_RESULT_UNAVAILABLE, 0, 0);
+        }
+    }
+    c->fetch_ending = was;
+}
+
+/* The request's form (§13o.2), with no room: DEVUI_OK, or DEVUI_ERR_INVALID; *need, the FETCH payload's size. */
+static int fetch_check(const devui_conn_fetch_req_t *q, size_t *need)
+{
+    size_t ul, i, k, n;
+    uint8_t method = q->method == 0u ? DEVUI_FETCH_METHOD_GET : q->method;
+    if (q->url == NULL) {
+        return DEVUI_ERR_INVALID;
+    }
+    ul = strlen(q->url);
+    if (ul < DEVUI_FETCH_URL_MIN || ul > DEVUI_FETCH_URL_MAX || memcmp(q->url, "https://", 8) != 0) {
+        return DEVUI_ERR_INVALID;
+    }
+    for (i = 0; i < ul; i++) {
+        if ((uint8_t)q->url[i] <= 0x20u || (uint8_t)q->url[i] >= 0x7Fu) {
+            return DEVUI_ERR_INVALID;
+        }
+    }
+    if (method != DEVUI_FETCH_METHOD_GET && method != DEVUI_FETCH_METHOD_POST) {
+        return DEVUI_ERR_INVALID;
+    }
+    if ((q->body != NULL) != (q->body_len > 0u) || q->body_len > DEVUI_FETCH_BODY_MAX ||
+        (q->body_len > 0u && method != DEVUI_FETCH_METHOD_POST)) {
+        return DEVUI_ERR_INVALID;
+    }
+    if (q->n_headers > DEVUI_FETCH_HEADERS_N || (q->n_headers > 0u && q->headers == NULL)) {
+        return DEVUI_ERR_INVALID;
+    }
+    n = 3u + ul + (method != DEVUI_FETCH_METHOD_GET ? 4u : 0u) + (q->body_len > 0u ? 3u + q->body_len : 0u) +
+        (q->tag != NULL ? 35u : 0u) + 7u + 7u;
+    if (q->n_headers > 0u) {
+        n += 3u + 1u;
+        for (k = 0; k < q->n_headers; k++) {
+            const char *nm = q->headers[k].name, *v = q->headers[k].value;
+            size_t nl = nm != NULL ? strlen(nm) : 0u, vl = v != NULL ? strlen(v) : 0u;
+            if (nl < 1u || nl > DEVUI_FETCH_HEADER_NAME_MAX || vl > DEVUI_FETCH_HEADER_VALUE_MAX) {
+                return DEVUI_ERR_INVALID;
+            }
+            for (i = 0; i < nl; i++) {
+                char ch = nm[i];
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-')) {
+                    return DEVUI_ERR_INVALID;
+                }
+            }
+            for (i = 0; i < vl; i++) {
+                uint8_t ch = (uint8_t)v[i];
+                if (!(ch == 0x09u || (ch >= 0x20u && ch <= 0x7Eu))) {
+                    return DEVUI_ERR_INVALID; /* never CR nor LF: the header injection */
+                }
+            }
+            n += 1u + nl + 2u + vl;
+        }
+    }
+    *need = n;
+    return DEVUI_OK;
+}
+
+/* The request's TLVs (§13o.2) at p, as fetch_check measured them (the room is there). */
+static void fetch_compose(uint8_t *p, size_t cap, const devui_conn_fetch_req_t *q, uint32_t credit)
+{
+    size_t used = 0, k;
+    uint8_t method = q->method == 0u ? DEVUI_FETCH_METHOD_GET : q->method;
+    (void)devui_tlv_put(p, cap, &used, DEVUI_TLV_FETCH_URL, q->url, (uint16_t)strlen(q->url));
+    if (method != DEVUI_FETCH_METHOD_GET) {
+        (void)put_u8(p, cap, &used, DEVUI_TLV_FETCH_METHOD, method);
+    }
+    if (q->n_headers > 0u) {
+        size_t start = used;
+        used += 3u;
+        p[used++] = q->n_headers;
+        for (k = 0; k < q->n_headers; k++) {
+            size_t nl = strlen(q->headers[k].name), vl = q->headers[k].value != NULL ? strlen(q->headers[k].value) : 0u;
+            p[used++] = (uint8_t)nl;
+            memcpy(p + used, q->headers[k].name, nl);
+            used += nl;
+            devui_put_u16(p + used, (uint16_t)vl);
+            used += 2u;
+            if (vl > 0u) {
+                memcpy(p + used, q->headers[k].value, vl);
+            }
+            used += vl;
+        }
+        p[start] = DEVUI_TLV_FETCH_HEADERS;
+        devui_put_u16(p + start + 1u, (uint16_t)(used - start - 3u));
+    }
+    if (q->body_len > 0u) {
+        (void)devui_tlv_put(p, cap, &used, DEVUI_TLV_FETCH_BODY, q->body, (uint16_t)q->body_len);
+    }
+    if (q->tag != NULL) {
+        (void)devui_tlv_put(p, cap, &used, DEVUI_TLV_FETCH_TAG, q->tag, 32);
+    }
+    (void)put_u32(p, cap, &used, DEVUI_TLV_FETCH_MAX, q->max != 0u ? q->max : DEVUI_FETCH_DEFAULT_MAX);
+    (void)put_u32(p, cap, &used, DEVUI_TLV_CREDIT_BYTES, credit);
+}
+
+int devui_conn_fetch(devui_conn_t *c, const devui_conn_fetch_req_t *q, devui_conn_fetch_cb_t cb, void *ctx)
+{
+    size_t need = 0, i;
+    int slot = -1, rc;
+    uint8_t *p;
+    if (q == NULL) {
+        return DEVUI_ERR_INVALID;
+    }
+    rc = fetch_check(q, &need);
+    if (rc != DEVUI_OK) {
+        return rc;
+    }
+    if (need + DEVUI_CONN_TXQ_HDR > DEVUI_CONN_TXQ || need > DEVUI_FETCH_PAYLOAD_MAX) {
+        return DEVUI_ERR_TOO_LARGE; /* never fits the queue, however empty */
+    }
+    if (c->state != DEVUI_CONN_READY || c->fetch_ending || c->closing || !c->params.owned) {
+        return DEVUI_ERR_STATE;
+    }
+    if (c->params.fetch_burst == 0u || c->params.fetch_per_min == 0u) {
+        return DEVUI_ERR_UNSUPPORTED; /* the cloud of this connection announced no FETCH_QUOTA (§13o.1) */
+    }
+    for (i = 0; i < DEVUI_FETCH_MAX; i++) {
+        if (!c->fetch[i].used) {
+            slot = (int)i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return DEVUI_ERR_FETCH_SLOTS;
+    }
+    if (c->txq_len + DEVUI_CONN_TXQ_HDR + need > DEVUI_CONN_TXQ) {
+        c->txq_refused = true;
+        return DEVUI_ERR_QUEUE_FULL;
+    }
+    if (!fetch_take(c, now_ms(c))) {
+        return DEVUI_ERR_FETCH_BUCKET;
+    }
+    p = c->txq + c->txq_len + DEVUI_CONN_TXQ_HDR;
+    fetch_compose(p, need, q, fetch_window(c));
+    c->fetch[slot].used = true;
+    c->fetch[slot].cb = cb;
+    c->fetch[slot].ctx = ctx;
+    rc = tx_enqueue(c, 0, TXQ_FETCH, DEVUI_SESSION_CONN, (uint32_t)slot, p, need);
+    if (rc != DEVUI_OK) {
+        memset(&c->fetch[slot], 0, sizeof c->fetch[slot]); /* the transport failed: the connection ends; no callback */
+    }
+    return rc;
+}
+#else
+int devui_conn_fetch(devui_conn_t *c, const devui_conn_fetch_req_t *q, devui_conn_fetch_cb_t cb, void *ctx)
+{
+    (void)c;
+    (void)q;
+    (void)cb;
+    (void)ctx;
+    return DEVUI_ERR_UNSUPPORTED;
+}
+#endif
 
 /* A log line with numbers: before, then a decimal, then after (the core has no printf; texts in the flash maybe). */
 static void dbq_log_num(const devui_conn_t *c, const char *before, size_t v, const char *after)
@@ -3363,6 +3775,9 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
         if (h->session == DEVUI_SESSION_CONN) {
             call_refused(c, h->id, code, retry); /* the ERROR of a CALL ends it (spec §13f.1) */
             db_refused(c, h->id, code, retry);   /* and a DB's (§13k.1) */
+#if DEVUI_FETCH_MAX > 0
+            fetch_refused(c, h->id, code, retry); /* and a FETCH's (§13o.2) */
+#endif
         }
         if (c->ev.error != NULL) {
             c->ev.error(c->ev.ctx, code, h->session, h->id, retry);
@@ -3439,6 +3854,14 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
     case DEVUI_T_DB_REPLY:
         db_reply(c, o->data, o->len);
         return;
+#if DEVUI_FETCH_MAX > 0
+    case DEVUI_T_FETCH_REPLY:
+        fetch_reply(c, o->data, o->len);
+        return;
+    case DEVUI_T_FETCH_CHUNK:
+        fetch_chunk(c, o->data, o->len);
+        return;
+#endif
     case DEVUI_T_OWNER_KEY:
         owner_key_on_frame(c, o->data, o->len);
         return;
@@ -4041,6 +4464,9 @@ void devui_conn_stop(devui_conn_t *c)
     }
     calls_end(c); /* a port may never report this close (devui_conn_on_closed): the calls end here */
     db_end(c);    /* and the requests to the database (the queue's records stay) */
+#if DEVUI_FETCH_MAX > 0
+    fetch_end(c); /* and the requests through the cloud */
+#endif
 }
 
 int devui_conn_unpair(devui_conn_t *c)
@@ -4161,6 +4587,9 @@ void devui_conn_on_closed(devui_conn_t *c, uint16_t code)
 #endif
     calls_end(c); /* the calls of this connection end: sem_resposta, or not sent (spec §13f.4) */
     db_end(c);    /* and its requests to the database: indisponivel (§13k.1); the queue's head waits for the next one */
+#if DEVUI_FETCH_MAX > 0
+    fetch_end(c); /* and its requests through the cloud: indisponivel (§13o.2) */
+#endif
     c->ctlq_len = 0; /* the frames held for the transport that closed never go (D8: at most once) */
     if (c->txq_sent > 0) {
         txq_pop(c); /* the rest of a message begun on it: the next connection never sends half of one */
@@ -4358,6 +4787,9 @@ void devui_conn_tick(devui_conn_t *c)
             return; /* a call's callback stopped it: nothing more to the transport it closed */
         }
         db_tick(c, now);
+#if DEVUI_FETCH_MAX > 0
+        fetch_tick(c, now);
+#endif
         if (c->state != DEVUI_CONN_READY) {
             return; /* a request's callback stopped it */
         }

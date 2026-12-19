@@ -52,6 +52,26 @@ extern "C" {
 #define DEVUI_T_DB_REPLY 0x27u
 #define DEVUI_DB_PAYLOAD_MAX 4160u
 #define DEVUI_DB_QUERY_MAX 4096u
+/* The requests through the cloud (spec §13o; the hub's proposal 2026-12-19): FETCH goes up (from the cloud: 4400), in
+ * pieces with MORE, the reassembled payload at most DEVUI_FETCH_PAYLOAD_MAX; FETCH_REPLY comes down, in pieces when it
+ * does not fit a frame, at most the MAX_RX_MSG plus DEVUI_CALL_REPLY_EXTRA; FETCH_CHUNK comes down with no TLV (fetch
+ * id u32, offset u32, bytes), and FETCH_WANT goes up with the body's credit. The cloud announces it with FETCH_QUOTA
+ * in the HELLO_ACK: without it, the device never sends a FETCH. */
+#define DEVUI_T_FETCH 0x28u
+#define DEVUI_T_FETCH_REPLY 0x29u
+#define DEVUI_T_FETCH_CHUNK 0x2Au
+#define DEVUI_T_FETCH_WANT 0x2Bu
+#define DEVUI_FETCH_PAYLOAD_MAX 8192u
+#define DEVUI_FETCH_URL_MIN 9u
+#define DEVUI_FETCH_URL_MAX 1024u
+#define DEVUI_FETCH_BODY_MAX 4096u
+#define DEVUI_FETCH_HEADERS_N 4u
+#define DEVUI_FETCH_HEADER_NAME_MAX 64u
+#define DEVUI_FETCH_HEADER_VALUE_MAX 512u
+#define DEVUI_FETCH_HEADERS_MAX (1u + DEVUI_FETCH_HEADERS_N * (1u + DEVUI_FETCH_HEADER_NAME_MAX + 2u + DEVUI_FETCH_HEADER_VALUE_MAX))
+#define DEVUI_FETCH_TYPE_MAX 64u
+#define DEVUI_FETCH_LOCATION_MAX 1024u
+#define DEVUI_FETCH_CHUNK_MIN 9u
 #define DEVUI_T_BUNDLE_WANT 0x30u
 #define DEVUI_T_BUNDLE_CHUNK 0x31u
 #define DEVUI_T_BUNDLE_DONE 0x32u
@@ -301,6 +321,33 @@ extern "C" {
 #define DEVUI_FW_PARTITION_MAX 16u
 #define DEVUI_FW_KEY_ID_LEN 8u
 #define DEVUI_FW_KEYS_MAX 4u
+/* the requests through the cloud (§13o): the block 0xB0–0xBD */
+#define DEVUI_TLV_FETCH_QUOTA 0xB0u    /* 4 B: burst (u16) ‖ requests per minute (u16), in the HELLO_ACK */
+#define DEVUI_TLV_FETCH_URL 0xB1u      /* ASCII, 9 to 1,024 B, starting with https:// */
+#define DEVUI_TLV_FETCH_METHOD 0xB2u   /* u8: 1 GET, 2 POST; absent, GET */
+#define DEVUI_TLV_FETCH_HEADERS 0xB3u  /* n (u8, 1 to 4), then name_len u8 ‖ name ‖ value_len u16 ‖ value each */
+#define DEVUI_TLV_FETCH_BODY 0xB4u     /* 1 to 4,096 B, only in a POST */
+#define DEVUI_TLV_FETCH_TAG 0xB5u      /* 32 B, a SHA-256 */
+#define DEVUI_TLV_FETCH_MAX 0xB6u      /* u32, never 0; absent, 65,536 */
+#define DEVUI_TLV_FETCH_ID 0xB7u       /* u32, the id of the FETCH; never 0 */
+#define DEVUI_TLV_FETCH_RESULT 0xB8u   /* u8, DEVUI_FETCH_RESULT_* */
+#define DEVUI_TLV_FETCH_STATUS 0xB9u   /* u16, the HTTP status of the origin */
+#define DEVUI_TLV_FETCH_TYPE 0xBAu     /* ASCII, 1 to 64 B */
+#define DEVUI_TLV_FETCH_SIZE 0xBBu     /* u32, the body's size */
+#define DEVUI_TLV_FETCH_LOCATION 0xBCu /* ASCII, 1 to 1,024 B, the Location of a POST's 3xx */
+#define DEVUI_TLV_FETCH_FLAGS 0xBDu    /* u8, bit 0 REWIND */
+#define DEVUI_FETCH_FLAG_REWIND 0x01u
+#define DEVUI_FETCH_METHOD_GET 1u
+#define DEVUI_FETCH_METHOD_POST 2u
+/* FETCH_RESULT values (§13o.3). A value this version does not know is no wire error: it reaches the app unnamed. */
+#define DEVUI_FETCH_RESULT_OK 0u
+#define DEVUI_FETCH_RESULT_SAME 1u        /* igual: the body is the one the device has (FETCH_TAG); no body */
+#define DEVUI_FETCH_RESULT_INVALID 2u     /* invalido */
+#define DEVUI_FETCH_RESULT_FORBIDDEN 3u   /* proibido: off the product's list, or no owner */
+#define DEVUI_FETCH_RESULT_QUOTA 4u       /* cota: the month's allowance */
+#define DEVUI_FETCH_RESULT_LIMIT 5u       /* limite: RETRY_AFTER_MS */
+#define DEVUI_FETCH_RESULT_UNAVAILABLE 6u /* indisponivel: RETRY_AFTER_MS when known */
+#define DEVUI_FETCH_RESULT_TOO_LARGE 7u   /* grande_demais */
 /* DB_RESULT values (§13k.2). A value this version does not know is no wire error: it reaches the app unnamed. */
 #define DEVUI_DB_RESULT_OK 0u
 #define DEVUI_DB_RESULT_INVALID 1u     /* invalido: not JSON, unknown op, a field off the table's schema */
@@ -323,6 +370,8 @@ extern "C" {
 #define DEVUI_CALL_RESULT_TOO_LARGE 8u    /* grande_demais */
 /* Is this the alias of a link (§13f.1)? 1 to DEVUI_CALL_ALIAS_MAX bytes of a-z, 0-9 and '-'. */
 bool devui_call_alias_ok(const uint8_t *s, size_t len);
+/* The form of a FETCH_HEADERS (§13o.2): devui_rx checks it on the cloud's side, devui_conn builds it on the device's. */
+bool devui_fetch_headers_ok(const uint8_t *v, size_t len);
 
 /* SESSION_KIND values (§7.1): 0 a browser's tab (the default when absent), 1 the tunnel (reserved, D24: refused with
  * 4400), 2 a call of the HTTP API with a device key (F3 B18, decision A4 of 26/10). Any other is refused with 4400. */

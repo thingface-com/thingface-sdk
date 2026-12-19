@@ -2518,6 +2518,7 @@ void on_open_transport()
 }
 
 void db_stop(); /* the database's queue lets go (P82, T17.3): below, with the rest of it */
+void fetch_stop(); /* and the requests through the cloud's records (spec §13o) */
 
 void do_stop()
 {
@@ -2528,6 +2529,7 @@ void do_stop()
     why(DEVUI_OFFLINE_STOPPED, 0);
     devui_conn_stop(s.conn); /* t_close(1000) when connected */
     db_stop();               /* the database's queue, after its requests ended (P82, T17.3) */
+    fetch_stop();
     drop_socket();
     s.close_pending = false;
     s.reported_gen = s.gen;
@@ -2835,6 +2837,66 @@ void db_stop()
     }
     free(dbq_buf);
     dbq_buf = nullptr;
+}
+
+/* The requests through the cloud (spec §13o): the app's callback of each one in the core, until its END, in loop(). */
+struct FetchRec {
+    FetchRec *prev;
+    FetchRec *next;
+    void (*cb)(const devui_fetch_event_t *e, void *ctx);
+    void *ctx;
+};
+FetchRec *fetch_recs;
+
+void fetch_unlink(FetchRec *r)
+{
+    if (r->prev != nullptr) {
+        r->prev->next = r->next;
+    } else {
+        fetch_recs = r->next;
+    }
+    if (r->next != nullptr) {
+        r->next->prev = r->prev;
+    }
+}
+
+void fetch_core_cb(void *ctx, const devui_conn_fetch_ev_t *c)
+{
+    FetchRec *rec = (FetchRec *)ctx;
+    void (*cb)(const devui_fetch_event_t *, void *) = rec->cb;
+    void *app_ctx = rec->ctx;
+    if (c->kind == DEVUI_FETCH_EV_END) {
+        fetch_unlink(rec);
+        free(rec);
+    }
+    if (cb == nullptr) {
+        return;
+    }
+    devui_fetch_event_t e = {};
+    e.kind = (uint8_t)c->kind;
+    e.result = c->result;
+    e.status = c->status;
+    e.type = c->type;
+    e.type_len = c->type_len;
+    e.location = c->location;
+    e.location_len = c->location_len;
+    e.size = c->size;
+    e.tag = c->tag;
+    e.data = c->data;
+    e.len = c->len;
+    e.offset = c->offset;
+    e.retry_after_ms = c->retry_after_ms;
+    e.error_code = c->error_code;
+    cb(&e, app_ctx);
+}
+
+void fetch_stop()
+{
+    while (fetch_recs != nullptr) {
+        FetchRec *r = fetch_recs;
+        fetch_unlink(r);
+        free(r);
+    }
 }
 
 } // namespace
@@ -3227,6 +3289,7 @@ devui_err_t devui_factory_reset(void)
         bool sent = devui_conn_unpair(s.conn) == DEVUI_OK; /* t_close: the close frame with 1000 */
         s.may_wait = false;
         db_stop();
+        fetch_stop();
         drop_socket();
         LOGI("reset de fábrica: %S", sent ? PSTR("UNPAIR enviado, conexão fechada com 1000") : PSTR("offline, sem UNPAIR"));
         s.close_pending = false;
@@ -3430,6 +3493,74 @@ static devui_err_t db_call(uint8_t scope, const char *op, const char *table, con
     case DEVUI_ERR: return ESP_FAIL;
     default: return ESP_ERR_INVALID_STATE; /* offline, no RNG for the op_id, or the transport failed */
     }
+}
+
+/* A request through the cloud (spec §13o): into the core here, in the app's context; the events come in loop(). */
+devui_err_t devui_fetch(const devui_fetch_request_t *req, void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx)
+{
+    if (req == nullptr || req->url == nullptr || req->n_headers > DEVUI_FETCH_HEADERS_N ||
+        (req->n_headers > 0 && req->headers == nullptr)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!s.running || from_sys()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    devui_conn_fetch_header_t h[DEVUI_FETCH_HEADERS_N];
+    for (uint8_t i = 0; i < req->n_headers; i++) {
+        h[i].name = req->headers[i].name;
+        h[i].value = req->headers[i].value;
+    }
+    devui_conn_fetch_req_t q = {};
+    q.url = req->url;
+    q.method = req->method;
+    q.headers = req->n_headers > 0 ? h : nullptr;
+    q.n_headers = req->n_headers;
+    q.body = req->body;
+    q.body_len = req->body_len;
+    q.tag = req->tag;
+    q.max = req->max;
+    FetchRec *rec = (FetchRec *)calloc(1, sizeof *rec);
+    if (rec == nullptr) {
+        return ESP_ERR_NO_MEM;
+    }
+    rec->cb = cb;
+    rec->ctx = ctx;
+    rec->next = fetch_recs;
+    if (fetch_recs != nullptr) {
+        fetch_recs->prev = rec;
+    }
+    fetch_recs = rec;
+    int rc;
+    {
+        InCall busy;
+        rc = devui_conn_fetch(s.conn, &q, fetch_core_cb, rec);
+    }
+    if (rc != DEVUI_OK) {
+        fetch_unlink(rec);
+        free(rec);
+    }
+    switch (rc) {
+    case DEVUI_OK: return ESP_OK;
+    case DEVUI_ERR_INVALID: return ESP_ERR_INVALID_ARG;
+    case DEVUI_ERR_TOO_LARGE: return ESP_ERR_INVALID_SIZE;
+    case DEVUI_ERR_UNSUPPORTED: return DEVUI_ERR_FETCH_OFF;
+    case DEVUI_ERR_FETCH_SLOTS:
+    case DEVUI_ERR_FETCH_BUCKET: return DEVUI_ERR_FETCH_LIMIT;
+    case DEVUI_ERR_QUEUE_FULL: return ESP_ERR_NO_MEM;
+    default: return ESP_ERR_INVALID_STATE;
+    }
+}
+
+devui_err_t devui_fetch_get(const char *url, const uint8_t *tag, uint32_t max,
+                            void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx)
+{
+    devui_fetch_request_t q;
+    memset(&q, 0, sizeof q);
+    q.url = url;
+    q.method = DEVUI_FETCH_GET;
+    q.tag = tag;
+    q.max = max;
+    return devui_fetch(&q, cb, ctx);
 }
 
 devui_err_t devui_db_request(uint8_t scope, const char *op, const char *table, const char *query,

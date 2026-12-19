@@ -658,7 +658,7 @@ class CliTest(CliBase):
                          rf"bwk_[a-z2-7]{{{nums['IdLen']}}}_[A-Za-z0-9_-]{{{nums['SecretLen']}}}")
         # POST /v1/products/<project_key>/bundle (and DELETE, the unpublishing of the P84), and the key as
         # Authorization: Bearer; the tables of the product (P84) on the same prefix
-        self.assertIn('s is ["", "v1", "products", { Length: > 0 } pk, "bundle" or "oidc" or "tables"]', v1)
+        self.assertIn('s is ["", "v1", "products", { Length: > 0 } pk, "bundle" or "oidc" or "tables" or "fetch"]', v1)
         self.assertIn('"bundle" => Publish.HandleAsync(h, pk)', v1)
         self.assertIn('"bundle" when h.Request.Method == "DELETE" => Interface.UnpublishV1Async(h, pk)', v1)
         self.assertIn('"bundle" => "POST,DELETE"', v1)
@@ -730,6 +730,75 @@ class TablesApi(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+class FetchApi(TablesApi):
+    """The fake route of the product's destinations (the hub's proposal 2026-12-19, D2): PUT keeps the list and answers
+    the new version, GET the list in force; a host that is an IP is refused as the cloud does (422 invalid_fetch)."""
+
+    def handle_any(self, method):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        srv = self.server
+        srv.requests.append({"method": method, "path": self.path, "headers": dict(self.headers.items()),
+                             "body": body})
+        if self.path != f"/v1/products/{PKEY}/fetch":
+            return self.answer(404, {"error": "not_found"})
+        if self.headers.get("Authorization") != f"Bearer {KEY}":
+            return self.answer(401, {"error": "unauthorized"})
+        if method == "PUT":
+            lista = json.loads(body)
+            if any(str(d.get("host", "")).replace(".", "").isdigit() for d in lista):
+                return self.answer(422, {"error": "invalid_fetch", "why": "fetch[0].host: sem IP"})
+            srv.tables, srv.version = lista, srv.version + 1
+            return self.answer(200, {"version": srv.version, "fetch": lista, "at": 1})
+        return self.answer(200, {"fetch": srv.tables, "version": srv.version, "at": 1})
+
+
+class FetchTest(CliBase):
+    """`devui fetch push <destinos.json>` sends the list to PUT /v1/products/<pk>/fetch with the publication's key; the
+    cloud checks it (422 with the field, nothing changed); `devui fetch get` prints the list in force."""
+
+    OK = [{"host": "outlook.office365.com", "path_prefix": "/owa/calendar/", "methods": ["GET"], "max_bytes": 131072}]
+
+    def setUp(self):
+        super().setUp()
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FetchApi)
+        self.srv.requests, self.srv.reply, self.srv.tables, self.srv.version = [], None, [], 0
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.api = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def write(self, value):
+        path = os.path.join(self.tmp, "destinos.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(value if isinstance(value, str) else json.dumps(value))
+        return path
+
+    def test_push_and_get(self):
+        rc, out, err = self.run_cli("fetch", "push", self.write(self.OK), "--project-key", PKEY)
+        self.assertEqual(rc, devui.OK, err)
+        req = self.srv.requests[0]
+        self.assertEqual((req["method"], req["path"]), ("PUT", f"/v1/products/{PKEY}/fetch"))
+        self.assertEqual(json.loads(req["body"]), self.OK)
+        self.assertIn("versão 1", out)
+        self.assertNotIn(KEY, out + err)
+        rc, out, err = self.run_cli("fetch", "get", "--project-key", PKEY)
+        self.assertEqual(rc, devui.OK, err)
+        self.assertEqual(json.loads(out), self.OK)
+
+    def test_the_clouds_refusal_says_the_field(self):
+        rc, _, err = self.run_cli("fetch", "push", self.write([{"host": "10.0.0.1", "methods": ["GET"]}]),
+                                  "--project-key", PKEY)
+        self.assertEqual(rc, devui.BUNDLE_REFUSED, err)
+        self.assertIn("fetch[0].host", err)
+
+    def test_not_a_list_or_not_json_is_refused_here(self):
+        for value in ['{"host":"a.com"}', '[{"host":']:
+            rc, _, err = self.run_cli("fetch", "push", self.write(value), "--project-key", PKEY)
+            self.assertEqual(rc, devui.USAGE, err)
+            self.assertIn("nada foi enviado", err)
+        self.assertEqual(self.srv.requests, [])
 
 
 class TablesTest(CliBase):

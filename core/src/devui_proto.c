@@ -130,6 +130,10 @@ bool devui_type_is_known(uint8_t type)
     case DEVUI_T_FW_STATUS:     /* sent only; from the cloud, 4400 */
     case DEVUI_T_FW_WANT:       /* sent only; from the cloud, 4400 */
     case DEVUI_T_FW_CHUNK:
+    case DEVUI_T_FETCH:       /* the requests through the cloud (§13o): sent only; from the cloud, 4400 */
+    case DEVUI_T_FETCH_REPLY:
+    case DEVUI_T_FETCH_CHUNK:
+    case DEVUI_T_FETCH_WANT:  /* sent only; from the cloud, 4400 */
     case DEVUI_T_ERROR:
         return true;
     default:
@@ -258,6 +262,22 @@ static const tlv_rule_t tlv_rules[] DEVUI_RODATA = {
     {DEVUI_TLV_FW_PROGRESS, 1, 0},
     {DEVUI_TLV_FW_ERROR, 1, 0},
     {DEVUI_TLV_FW_DETAIL, 4, 0},
+    /* the requests through the cloud (§13o): the floors of 1 B (9 of the URL) are devui_tlv_size_ok's, the form of the
+     * headers and the values (a URL not https, a body in a GET, an id of 0) the type's rule (rx) */
+    {DEVUI_TLV_FETCH_QUOTA, 4, 0},
+    {DEVUI_TLV_FETCH_URL, 0, DEVUI_FETCH_URL_MAX},
+    {DEVUI_TLV_FETCH_METHOD, 1, 0},
+    {DEVUI_TLV_FETCH_HEADERS, 0, DEVUI_FETCH_HEADERS_MAX},
+    {DEVUI_TLV_FETCH_BODY, 0, DEVUI_FETCH_BODY_MAX},
+    {DEVUI_TLV_FETCH_TAG, 32, 0},
+    {DEVUI_TLV_FETCH_MAX, 4, 0},
+    {DEVUI_TLV_FETCH_ID, 4, 0},
+    {DEVUI_TLV_FETCH_RESULT, 1, 0},
+    {DEVUI_TLV_FETCH_STATUS, 2, 0},
+    {DEVUI_TLV_FETCH_TYPE, 0, DEVUI_FETCH_TYPE_MAX},
+    {DEVUI_TLV_FETCH_SIZE, 4, 0},
+    {DEVUI_TLV_FETCH_LOCATION, 0, DEVUI_FETCH_LOCATION_MAX},
+    {DEVUI_TLV_FETCH_FLAGS, 1, 0},
 };
 
 bool devui_tlv_size_ok(uint8_t frame_type, uint8_t tlv_type, uint16_t len)
@@ -275,6 +295,13 @@ bool devui_tlv_size_ok(uint8_t frame_type, uint8_t tlv_type, uint16_t len)
     case DEVUI_TLV_FW_URL:
         return len >= DEVUI_FW_URL_MIN;
     case DEVUI_TLV_FW_ATTACH:
+        return len >= 1u;
+    case DEVUI_TLV_FETCH_URL:
+        return len >= DEVUI_FETCH_URL_MIN;
+    case DEVUI_TLV_FETCH_HEADERS:
+    case DEVUI_TLV_FETCH_BODY:
+    case DEVUI_TLV_FETCH_TYPE:
+    case DEVUI_TLV_FETCH_LOCATION:
         return len >= 1u;
     default:
         return true;
@@ -321,7 +348,7 @@ bool devui_tlv_allowed(uint8_t frame_type, uint8_t t)
         return t == DEVUI_TLV_BUNDLE_STATUS || t == DEVUI_TLV_OFFSET ||
                in_range(t, DEVUI_TLV_OWNED, DEVUI_TLV_UPDATE_ADVISED) || t == DEVUI_TLV_PAIR_BASE_URL ||
                t == DEVUI_TLV_REFUSAL || t == DEVUI_TLV_OWNER_GEN || t == DEVUI_TLV_OWNER_SIG ||
-               t == DEVUI_TLV_AUDIT_QUOTA || t == DEVUI_TLV_UNOWN_SIG;
+               t == DEVUI_TLV_AUDIT_QUOTA || t == DEVUI_TLV_UNOWN_SIG || t == DEVUI_TLV_FETCH_QUOTA;
     case DEVUI_T_PAIR:
         return in_range(t, DEVUI_TLV_PAIR_OP, DEVUI_TLV_PAIR_RESULT);
     case DEVUI_T_SESSION_OPEN:
@@ -370,6 +397,14 @@ bool devui_tlv_allowed(uint8_t frame_type, uint8_t t)
                t == DEVUI_TLV_RETRY_AFTER_MS || t == DEVUI_TLV_TEXT;
     case DEVUI_T_FW_WANT: /* §13m.4 */
         return t == DEVUI_TLV_FW_RELEASE || t == DEVUI_TLV_OFFSET || t == DEVUI_TLV_CREDIT_BYTES;
+    case DEVUI_T_FETCH: /* §13o.2 */
+        return in_range(t, DEVUI_TLV_FETCH_URL, DEVUI_TLV_FETCH_MAX) || t == DEVUI_TLV_CREDIT_BYTES;
+    case DEVUI_T_FETCH_REPLY:
+        return t == DEVUI_TLV_FETCH_TAG || in_range(t, DEVUI_TLV_FETCH_ID, DEVUI_TLV_FETCH_LOCATION) ||
+               t == DEVUI_TLV_RETRY_AFTER_MS;
+    case DEVUI_T_FETCH_WANT: /* §13o.4 */
+        return t == DEVUI_TLV_FETCH_ID || t == DEVUI_TLV_OFFSET || t == DEVUI_TLV_CREDIT_BYTES ||
+               t == DEVUI_TLV_FETCH_FLAGS;
     case DEVUI_T_ERROR:
         return in_range(t, DEVUI_TLV_ERROR_CODE, DEVUI_TLV_TEXT) || t == DEVUI_TLV_QUOTA_KIND;
     default:

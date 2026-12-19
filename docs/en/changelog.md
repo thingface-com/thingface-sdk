@@ -9,6 +9,23 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
+## 1.21.0 (19/12/2026), protocol 1.2
+
+- **Requests through the cloud** (`devui_fetch`, `devui_fetch_get`; `DevUI.fetch` and `DevUI.fetchGet` on Arduino): the
+  board asks for an HTTPS request (GET, or POST of up to 4 KB) over the connection it already has with ThingFace, and
+  the cloud makes it and returns the answer in pieces of about 1 KB. The board's second TLS goes away, which took 40 to
+  66 KB of RAM. Only to the destinations the product declares in the console's "Internet access through the cloud" tab
+  (or `devui fetch` in the CLI); with the tag (the SHA-256 of the body the board already has), an equal answer comes
+  back with no body. The SDK keeps up to 2 requests in flight and the bucket the cloud announces (burst 5, 10 a minute).
+  The bytes count in the month's allowance, both ways. With no such feature in the cloud, `DEVUI_ERR_FETCH_OFF`;
+  `DEVUI_FETCH_MAX 0` takes the code out of the firmware ([Requests through the cloud](requisicoes-pela-nuvem.md)). The
+  new `BuscarPelaNuvem` example shows it on Arduino.
+- **`devui fetch`** in the CLI: writes (`devui fetch push list.json --project-key pk_…`) and shows (`devui fetch get`) the
+  product's destination list, with the publishing key.
+- **The protocol**: the `FETCH`, `FETCH_REPLY`, `FETCH_CHUNK` and `FETCH_WANT` frames and the `FETCH_QUOTA` in the
+  `HELLO_ACK` (spec `devui-1` §13o), with no new version: an older cloud does not announce it, and an older board
+  ignores it.
+
 ## 1.20.0 (19/12/2026), protocol 1.2
 
 - **Wi-Fi from a phone on a board with little memory** (`devui_wifi`): on a board with a screen and no PSRAM, the page

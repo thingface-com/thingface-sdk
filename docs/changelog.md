@@ -7,6 +7,21 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.21.0 (19/12/2026), protocolo 1.2
+
+- **Requisições pela nuvem** (`devui_fetch`, `devui_fetch_get`; `DevUI.fetch` e `DevUI.fetchGet` no Arduino): a placa
+  pede um HTTPS (GET, ou POST de até 4 KB) pela conexão que já tem com o ThingFace, e a nuvem faz o pedido e devolve a
+  resposta em pedaços de cerca de 1 KB. Some o segundo TLS da placa, que ocupava de 40 a 66 KB de RAM. Só aos destinos
+  que o produto declara na aba "Acesso à internet pela nuvem" do console (ou `devui fetch` na CLI); com a marca
+  (`tag`, o SHA-256 do corpo que a placa já tem), uma resposta igual volta sem corpo. O SDK mantém até 2 pedidos em
+  curso e o balde que a nuvem anuncia (rajada 5, 10 por minuto). Os bytes contam na franquia do mês, ida e volta. Sem o
+  recurso na nuvem, `DEVUI_ERR_FETCH_OFF`; `DEVUI_FETCH_MAX 0` tira o código do firmware
+  ([Requisições pela nuvem](requisicoes-pela-nuvem.md)). O exemplo novo `BuscarPelaNuvem` mostra o uso no Arduino.
+- **`devui fetch`** na CLI: grava (`devui fetch push lista.json --project-key pk_…`) e mostra (`devui fetch get`) a lista
+  de destinos do produto, pela chave de publicação.
+- **O protocolo**: os quadros `FETCH`, `FETCH_REPLY`, `FETCH_CHUNK` e `FETCH_WANT` e o `FETCH_QUOTA` no `HELLO_ACK`
+  (spec `devui-1` §13o), sem versão nova: uma nuvem anterior não anuncia o recurso, e a placa anterior o ignora.
+
 ## 1.20.0 (19/12/2026), protocolo 1.2
 
 - **Wi-Fi pelo celular numa placa com pouca memória** (`devui_wifi`): numa placa sem PSRAM com tela, a página dizia

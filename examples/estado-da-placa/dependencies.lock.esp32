@@ -27,6 +27,6 @@ direct_dependencies:
 - espressif/esp_websocket_client
 - espressif/led_strip
 - idf
-manifest_hash: c1beb3b8452b208e77df0c67121110d96a0015739c147edf8bebdee39e0e2959
+manifest_hash: ad0ed40debe61207338cabc8827dadfdae82893f3d7046abebfea88d367b65cc
 target: esp32
 version: 2.0.0

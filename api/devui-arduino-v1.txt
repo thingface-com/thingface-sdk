@@ -18,6 +18,7 @@ typedef DevUIClass::MessageCallback | typedef void (*MessageCallback)(const devu
 typedef DevUIClass::EventCallback | typedef void (*EventCallback)(const devui_event_t *ev, void *ctx);
 typedef DevUIClass::CallCallback | typedef void (*CallCallback)(const devui_call_result_t *r, void *ctx);
 typedef DevUIClass::DbCallback | typedef void (*DbCallback)(const devui_db_result_t *r, void *ctx);
+typedef DevUIClass::FetchCallback | typedef void (*FetchCallback)(const devui_fetch_event_t *e, void *ctx);
 method DevUIClass::begin(const DevUIBundle &) | devui_err_t begin(const DevUIBundle &ui);
 method DevUIClass::begin(const DevUIBundle &, const char *) | devui_err_t begin(const DevUIBundle &ui, const char *fw_version);
 method DevUIClass::begin(const devui_config_t &) | devui_err_t begin(const devui_config_t &cfg);
@@ -45,6 +46,8 @@ method DevUIClass::dbDelete(uint8_t, const char *, const char *, DbCallback, voi
 method DevUIClass::dbFind(uint8_t, const char *, const char *, DbCallback, void *) | devui_err_t dbFind(uint8_t scope, const char *table, const char *query, DbCallback cb, void *ctx = nullptr);
 method DevUIClass::dbAggregate(uint8_t, const char *, const char *, DbCallback, void *) | devui_err_t dbAggregate(uint8_t scope, const char *table, const char *query, DbCallback cb, void *ctx = nullptr);
 method DevUIClass::dbQueue(uint8_t, uint16_t, size_t) | devui_err_t dbQueue(uint8_t where, uint16_t maxRecords, size_t maxBytes);
+method DevUIClass::fetch(const devui_fetch_request_t *, FetchCallback, void *) | devui_err_t fetch(const devui_fetch_request_t *req, FetchCallback cb, void *ctx = nullptr);
+method DevUIClass::fetchGet(const char *, FetchCallback, void *, const uint8_t *, uint32_t) | devui_err_t fetchGet(const char *url, FetchCallback cb, void *ctx = nullptr, const uint8_t *tag = nullptr, uint32_t max = 0);
 method DevUIClass::vaultPskText(char *, size_t) | devui_err_t vaultPskText(char *out, size_t size);
 method DevUIClass::vaultReset(bool) | devui_err_t vaultReset(bool newPsk);
 method DevUIClass::vaultEnroll(bool) | devui_err_t vaultEnroll(bool open);

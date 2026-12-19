@@ -125,6 +125,10 @@ static struct {
     const char *db_op, *db_table, *db_query, *db_id;
     void (*db_cb)(const devui_db_result_t *, void *);
     void *db_ctx;
+    /* devui_fetch (spec §13o): the request as the method built it */
+    devui_fetch_request_t fetch_q;
+    void (*fetch_cb)(const devui_fetch_event_t *, void *);
+    void *fetch_ctx;
     uint16_t db_max_records;
     size_t db_max_bytes;
     /* devui_get_prefs (P83) */
@@ -293,6 +297,25 @@ static void call_result(const devui_call_result_t *r, void *ctx)
 }
 
 /* the simple database (P82, T17.3): the shell passes each call through */
+devui_err_t devui_fetch(const devui_fetch_request_t *req, void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx)
+{
+    f.fetch_q = *req;
+    f.fetch_cb = cb;
+    f.fetch_ctx = ctx;
+    return f.rc;
+}
+
+devui_err_t devui_fetch_get(const char *url, const uint8_t *tag, uint32_t max,
+                            void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx)
+{
+    devui_fetch_request_t q = {};
+    q.url = url;
+    q.method = DEVUI_FETCH_GET;
+    q.tag = tag;
+    q.max = max;
+    return devui_fetch(&q, cb, ctx);
+}
+
 devui_err_t devui_db_request(uint8_t scope, const char *op, const char *table, const char *query,
                              void (*cb)(const devui_db_result_t *r, void *ctx), void *ctx)
 {
@@ -343,6 +366,12 @@ devui_err_t devui_db_queue(uint8_t where, uint16_t max_records, size_t max_bytes
     f.db_max_bytes = max_bytes;
     return f.rc;
 }
+static void fetch_event(const devui_fetch_event_t *e, void *ctx)
+{
+    (void)e;
+    (void)ctx;
+}
+
 static void db_result(const devui_db_result_t *r, void *ctx)
 {
     (void)r;
@@ -632,6 +661,19 @@ static void test_thin()
               std::strcmp(f.call_alias, "portao") == 0 && f.call_data == abrir && f.call_len == sizeof abrir - 1 &&
               f.call_timeout == 3000 && f.call_cb == call_result && f.call_ctx == &ctx_mark);
         CHECK(DevUI.call("portao", abrir, 2, call_result) == f.rc && f.call_ctx == nullptr && f.call_timeout == 0);
+        /* the requests through the cloud (spec §13o): fetchGet is a GET of devui_fetch, with the tag and the max */
+        static const char agenda[] = "https://outlook.office365.com/owa/calendar/x.ics";
+        static const uint8_t marca[32] = {1};
+        CHECK(DevUI.fetchGet(agenda, fetch_event, &ctx_mark, marca, 4096) == f.rc && f.fetch_q.url == agenda &&
+              f.fetch_q.method == DEVUI_FETCH_GET && f.fetch_q.tag == marca && f.fetch_q.max == 4096 &&
+              f.fetch_q.body == nullptr && f.fetch_q.n_headers == 0 && f.fetch_cb == fetch_event &&
+              f.fetch_ctx == &ctx_mark);
+        CHECK(DevUI.fetchGet(agenda, fetch_event) == f.rc && f.fetch_q.tag == nullptr && f.fetch_q.max == 0 &&
+              f.fetch_ctx == nullptr);
+        devui_fetch_request_t q = {};
+        q.url = agenda;
+        q.method = DEVUI_FETCH_POST;
+        CHECK(DevUI.fetch(&q, fetch_event) == f.rc && f.fetch_q.method == DEVUI_FETCH_POST);
         /* the simple database (P82, T17.3): each method is its function */
         static const char rec[] = "{\"valor\":550}";
         CHECK(DevUI.dbInsert(DEVUI_DB_DEVICE, "creditos", rec, db_result, &ctx_mark) == f.rc &&

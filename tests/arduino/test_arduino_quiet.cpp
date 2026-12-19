@@ -168,6 +168,14 @@ devui_err_t devui_call(const char *, const void *, size_t, uint32_t, void (*)(co
 {
     return ESP_OK;
 }
+devui_err_t devui_fetch(const devui_fetch_request_t *, void (*)(const devui_fetch_event_t *, void *), void *)
+{
+    return ESP_OK;
+}
+devui_err_t devui_fetch_get(const char *, const uint8_t *, uint32_t, void (*)(const devui_fetch_event_t *, void *), void *)
+{
+    return ESP_OK;
+}
 devui_err_t devui_db_request(uint8_t, const char *, const char *, const char *,
                              void (*)(const devui_db_result_t *, void *), void *)
 {

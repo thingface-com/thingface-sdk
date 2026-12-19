@@ -315,9 +315,14 @@ int main(void)
      * 10/11: the PREFS frame kept in the connection, the IANA zone, the POSIX rule and the language, with has_prefs)
      * add 184 B: 5,336 B on a 64-bit host, measured on 11/11 in the final round of the P84 (T26.2). The memory's
      * review of 26/11/2026 took the HELLO's transcript out of it (512 B) and made the connection's host a pointer
-     * without the orders' handler (254 B): 4,632 B on a 64-bit host, measured on 27/11; on the ESP8266, 4,136 B */
+     * without the orders' handler (254 B): 4,632 B on a 64-bit host, measured on 27/11; on the ESP8266, 4,136 B. The
+     * requests through the cloud (spec §13o, 19/12/2026: the DEVUI_FETCH_MAX slots of devui_conn_fetch, 2 of 64 B on a
+     * 64-bit host and of 56 B on the ESP8266, and the FETCH_QUOTA's bucket) add 168 B: 4,800 B on a 64-bit host,
+     * measured on 19/12 against 4,632 B of the main before them (6e9ed9b). They replace a second TLS of tens of KB on
+     * the board that uses them; DEVUI_FETCH_MAX 0 takes them out */
     printf("sizeof(devui_conn_t) no perfil 8266: %u B\n", (unsigned)sizeof(devui_conn_t));
-    CHECK(sizeof(devui_conn_t) < 4700u); /* the transcript's buffer or the host's copy back in it would not pass */
+    CHECK(sizeof(devui_conn_t) < 4900u); /* the transcript's buffer (512 B) or the host's copy (254 B) back in it would
+                                          * not pass */
 
     flash_size = 2u * 4096u;
 #if TRAP

@@ -12,6 +12,8 @@ Usage:
     devui.py tables push <tabelas.json> --project-key pk_... [--key-file FILE] [--api URL] [--timeout S]
                      [--oidc-token-file FILE] [--oidc-audience AUD]
     devui.py tables get --project-key pk_... [the same options]
+    devui.py fetch push <destinos.json> --project-key pk_... [--key-file FILE] [--api URL] [--timeout S]
+    devui.py fetch get --project-key pk_... [the same options]
     devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [--version V] [--security-version N]
                      [--key-id HEX16] [--commit C] [--notes TEXT | --notes-file FILE] [the same options]
     devui.py firmware releases --project-key pk_... [the same options]
@@ -188,7 +190,7 @@ import devui_pack  # noqa: E402
 import devui_sign  # noqa: E402
 
 # The SDK's version (core/include/devui/devui_version.h; tests/test_devui_cli.py keeps them equal)
-VERSION = "1.20.0"
+VERSION = "1.21.0"
 USER_AGENT = (f"devui-cli/{VERSION} (python/{platform.python_version()}; {sys.platform}; "
               "+https://github.com/thingface-com/thingface-sdk)")
 DEFAULT_API = "https://api.thingface.com"
@@ -764,6 +766,65 @@ def tables_get(a):
     n = len(tabelas)
     say(f"{n} {'tabela' if n == 1 else 'tabelas'}" + (f", versão {version}" if isinstance(version, int) else ""),
         "tables")
+    return OK
+
+
+# The destinations of the requests through the cloud (devui.1 spec §13o.5; the hub's proposal 2026-12-19, D2): the list
+# lives in the product, never in the firmware; the cloud checks it (the same rule as the console's and the Borda's).
+MAX_FETCH_FILE = 16 * 1024
+
+
+def fetch_push(a):
+    """PUT /v1/products/<pk>/fetch with the list of the file (checked by the cloud: 422 invalid_fetch with the field)."""
+    url = api_url(a.api, a.project_key, "fetch")
+    try:
+        with open(a.file, "rb") as f:
+            raw = f.read(MAX_FETCH_FILE + 1)
+    except OSError as e:
+        raise Fail(USAGE, f"não li {a.file}: {e}; nada foi enviado")
+    if len(raw) > MAX_FETCH_FILE:
+        raise Fail(USAGE, f"{a.file} passa de {MAX_FETCH_FILE} bytes; nada foi enviado")
+    try:
+        lista = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise Fail(USAGE, f"{a.file} não é JSON: {e}; nada foi enviado")
+    if not isinstance(lista, list):
+        raise Fail(USAGE, f"{a.file}: esperava uma lista de destinos ([{{host, methods, ...}}]); nada foi enviado")
+    body = json.dumps(lista, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    key = credential(a, "fetch")
+    status, headers, raw = request(url, "PUT", {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }, body, a.timeout)
+    if status not in (200, 201):
+        tables_refusal(status, headers, raw, "destinos recusados")
+    version = body_json(raw).get("version")
+    if not isinstance(version, int) or isinstance(version, bool):
+        raise Fail(UNEXPECTED, "a nuvem aceitou, mas não respondeu a versão da lista (o campo version): o --api aponta "
+                               "para outro servidor? Confira na aba Acesso à internet pela nuvem do produto")
+    n = len(lista)
+    print(f"devui fetch: gravados {n} {'destino' if n == 1 else 'destinos'} de {a.file}: versão {version} da lista do "
+          "produto")
+    return OK
+
+
+def fetch_get(a):
+    """GET /v1/products/<pk>/fetch: the product's list in force, as JSON on the standard output."""
+    url = api_url(a.api, a.project_key, "fetch")
+    key = credential(a, "fetch")
+    status, headers, raw = request(url, "GET", {"Authorization": f"Bearer {key}", "Accept": "application/json"},
+                                   None, a.timeout, MAX_TABLES_ANSWER)
+    if status != 200:
+        tables_refusal(status, headers, raw, "destinos recusados")
+    v = body_json(raw)
+    lista, version = v.get("fetch"), v.get("version")
+    if not isinstance(lista, list):
+        raise Fail(UNEXPECTED, "a nuvem respondeu sem a lista (o campo fetch): o --api aponta para outro servidor?")
+    print(json.dumps(lista, ensure_ascii=True, indent=2))
+    n = len(lista)
+    say(f"{n} {'destino' if n == 1 else 'destinos'}" + (f", versão {version}" if isinstance(version, int) else ""),
+        "fetch")
     return OK
 
 
@@ -1665,6 +1726,14 @@ def main(argv=None):
     tp.add_argument("file", help="o JSON das tabelas (a lista de {table, fields, device: {device, account?}, guest?})")
     credentials(tp)
     credentials(tsub.add_parser("get", allow_abbrev=False, help="mostra as tabelas do produto em vigor, em JSON"))
+    fe = sub.add_parser("fetch", allow_abbrev=False,
+                        help="os destinos das requisições pela nuvem do produto: grava (push) ou mostra (get)")
+    fesub = fe.add_subparsers(dest="action", required=True)
+    fp = fesub.add_parser("push", allow_abbrev=False, help="grava a lista de destinos no produto (uma versão nova)")
+    fp.add_argument("file", help="o JSON da lista ([{host, path_prefix?, methods, headers?, content_type?, "
+                                 "max_bytes?, min_interval_s?}])")
+    credentials(fp)
+    credentials(fesub.add_parser("get", allow_abbrev=False, help="mostra a lista de destinos do produto, em JSON"))
     credentials(sub.add_parser("unpublish", allow_abbrev=False,
                                help="tira do ar a publicação do produto em vigor, em todos os dispositivos dele"))
     p = sub.add_parser("publish", allow_abbrev=False, help="publica a UI na nuvem pela chave de publicação do produto")
@@ -1772,6 +1841,8 @@ def main(argv=None):
     try:
         if a.cmd == "tables":
             return tables_push(a) if a.action == "push" else tables_get(a)
+        if a.cmd == "fetch":
+            return fetch_push(a) if a.action == "push" else fetch_get(a)
         if a.cmd == "unpublish":
             return unpublish(a)
         if a.cmd == "firmware":

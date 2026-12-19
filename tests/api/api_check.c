@@ -26,6 +26,11 @@ devui_err_t (*const api_session_close)(uint16_t session, uint16_t reason) = devu
 devui_err_t (*const api_call)(const char *alias, const void *data, size_t len, uint32_t timeout_ms,
                               void (*cb)(const devui_call_result_t *r, void *ctx), void *ctx) = devui_call; /* F3 B18,
                                                                                                              * D6 */
+/* the requests through the cloud (spec §13o): an addition */
+devui_err_t (*const api_fetch)(const devui_fetch_request_t *req, void (*cb)(const devui_fetch_event_t *e, void *ctx),
+                               void *ctx) = devui_fetch;
+devui_err_t (*const api_fetch_get)(const char *url, const uint8_t *tag, uint32_t max,
+                                   void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx) = devui_fetch_get;
 /* the simple database (P82, T17.3): additions */
 devui_err_t (*const api_db_request)(uint8_t scope, const char *op, const char *table, const char *query,
                                     void (*cb)(const devui_db_result_t *r, void *ctx), void *ctx) = devui_db_request;

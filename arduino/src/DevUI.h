@@ -74,6 +74,7 @@ public:
     typedef void (*EventCallback)(const devui_event_t *ev, void *ctx);
     typedef void (*CallCallback)(const devui_call_result_t *r, void *ctx);
     typedef void (*DbCallback)(const devui_db_result_t *r, void *ctx);
+    typedef void (*FetchCallback)(const devui_fetch_event_t *e, void *ctx);
 
     /* devui_start with DEVUI_CONFIG_DEFAULT() and this UI; the pairing code goes to the serial. */
     devui_err_t begin(const DevUIBundle &ui);
@@ -134,6 +135,12 @@ public:
     devui_err_t dbAggregate(uint8_t scope, const char *table, const char *query, DbCallback cb, void *ctx = nullptr);
     /* devui_db_queue: the queue of inserts with no cloud (off by default; only DEVUI_DB_QUEUE_RAM on the ESP8266) */
     devui_err_t dbQueue(uint8_t where, uint16_t maxRecords, size_t maxBytes);
+    /* devui_fetch: a request through the cloud (spec §13o), to a destination the product declares; the body comes in
+     * order to cb (DEVUI_FETCH_DATA), and DEVUI_FETCH_END once. fetchGet: a GET of url, with tag (32 B, or nullptr) and
+     * max (0: 65,536). */
+    devui_err_t fetch(const devui_fetch_request_t *req, FetchCallback cb, void *ctx = nullptr);
+    devui_err_t fetchGet(const char *url, FetchCallback cb, void *ctx = nullptr, const uint8_t *tag = nullptr,
+                         uint32_t max = 0);
     /* devui_vault_psk_text, devui_vault_reset, devui_vault_enroll: the vault mode (F3 T8.2; the ESP32 with
      * CONFIG_DEVUI_VAULT only: ESP_ERR_NOT_SUPPORTED on the ESP8266) */
     devui_err_t vaultPskText(char *out, size_t size);

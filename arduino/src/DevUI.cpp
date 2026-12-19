@@ -548,6 +548,16 @@ devui_err_t DevUIClass::call(const char *alias, const void *data, size_t len, Ca
     return devui_call(alias, data, len, timeout_ms, cb, ctx);
 }
 
+devui_err_t DevUIClass::fetch(const devui_fetch_request_t *req, FetchCallback cb, void *ctx)
+{
+    return devui_fetch(req, cb, ctx);
+}
+
+devui_err_t DevUIClass::fetchGet(const char *url, FetchCallback cb, void *ctx, const uint8_t *tag, uint32_t max)
+{
+    return devui_fetch_get(url, tag, max, cb, ctx);
+}
+
 devui_err_t DevUIClass::dbRequest(uint8_t scope, const char *op, const char *table, const char *query, DbCallback cb,
                                   void *ctx)
 {

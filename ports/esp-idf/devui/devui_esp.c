@@ -225,6 +225,7 @@ typedef enum {
     EV_CALL,         /* devui_call: buf a call_req_t (F3 B18 stage 4) */
     EV_DB,           /* devui_db_*: call_obj a db_call_t (P82, T17.3) */
     EV_DB_QUEUE,     /* devui_db_queue: call_obj a db_queue_call_t */
+    EV_FETCH,        /* devui_fetch: call_obj a fetch_call_t (spec §13o) */
     /* the local mode (F3 T9.1, T9.2; spec §13g, P77): the two calls that run in the SDK's task, and the app's sends,
      * replies and closes to a local session (0x8000-0xFFFE), in q_app with the others, in order */
     EV_LOCAL_START,
@@ -319,6 +320,22 @@ typedef struct {
     void *ctx;
 } db_call_t;
 
+/* A request through the cloud in the core (devui_conn_fetch; spec §13o): the app's callback, until its END. In a
+ * list, for devui_stop. */
+typedef struct fetch_rec {
+    struct fetch_rec *prev;
+    struct fetch_rec *next;
+    void (*cb)(const devui_fetch_event_t *e, void *ctx);
+    void *ctx;
+} fetch_rec_t;
+
+/* devui_fetch on its way to the SDK's task (EV_FETCH's call_obj, the caller's: it waits for the answer) */
+typedef struct {
+    const devui_fetch_request_t *q;
+    void (*cb)(const devui_fetch_event_t *e, void *ctx);
+    void *ctx;
+} fetch_call_t;
+
 /* devui_db_queue on its way to the SDK's task (EV_DB_QUEUE's call_obj) */
 typedef struct {
     uint8_t where;
@@ -404,6 +421,8 @@ static struct {
     /* the database (P82, T17.3), the SDK's task's: the requests' records, and the queue's room (devui_db_queue) */
     db_rec_t *db_recs;
     uint8_t *dbq_buf;
+    /* the requests through the cloud (spec §13o), the SDK's task's: their records */
+    fetch_rec_t *fetch_recs;
     uint32_t silence_ms; /* ping interval plus pong timeout of the server (F1 T2.4) */
     /* the app's calls that run in the SDK's task (call_task): one at a time, and the answer */
     SemaphoreHandle_t call_lock;
@@ -2618,6 +2637,7 @@ static void e_server_time(void *ctx, uint64_t unix_ms)
 }
 
 static void db_stop(void); /* the database's queue lets go (P82, T17.3): below, with the rest of it */
+static void fetch_stop(void); /* and the requests through the cloud's records (spec §13o) */
 
 /* --- the SDK's task -------------------------------------------------------------------------------------------------- */
 
@@ -2736,6 +2756,7 @@ static devui_err_t reset_in_task(void)
         why(DEVUI_OFFLINE_STOPPED, 0);
         sent = devui_conn_unpair(s.conn) == DEVUI_OK; /* t_close: the closer task closes with 1000 */
         db_stop(); /* the queue's NVS copy goes with the erase below (the old owner's records) */
+        fetch_stop();
         if (s.cur != NULL) {
             drop_ws(0); /* between attempts the core closes nothing: the client goes all the same */
         }
@@ -2814,6 +2835,111 @@ static void db_stop(void)
     }
     free(s.dbq_buf);
     s.dbq_buf = NULL;
+}
+
+/* --- the requests through the cloud (spec §13o) ------------------------------------------------------------------ */
+
+static void fetch_unlink(fetch_rec_t *r)
+{
+    if (r->prev != NULL) {
+        r->prev->next = r->next;
+    } else {
+        s.fetch_recs = r->next;
+    }
+    if (r->next != NULL) {
+        r->next->prev = r->prev;
+    }
+}
+
+/* The core's callback: the app's, with the record freed at the END first, so the app may ask again. */
+static void fetch_core_cb(void *ctx, const devui_conn_fetch_ev_t *c)
+{
+    fetch_rec_t *rec = (fetch_rec_t *)ctx;
+    void (*cb)(const devui_fetch_event_t *, void *) = rec->cb;
+    void *app_ctx = rec->ctx;
+    devui_fetch_event_t e = {0};
+    e.kind = (uint8_t)c->kind;
+    e.result = c->result;
+    e.status = c->status;
+    e.type = c->type;
+    e.type_len = c->type_len;
+    e.location = c->location;
+    e.location_len = c->location_len;
+    e.size = c->size;
+    e.tag = c->tag;
+    e.data = c->data;
+    e.len = c->len;
+    e.offset = c->offset;
+    e.retry_after_ms = c->retry_after_ms;
+    e.error_code = c->error_code;
+    if (c->kind == DEVUI_FETCH_EV_END) {
+        fetch_unlink(rec);
+        free(rec);
+    }
+    if (cb != NULL) {
+        cb(&e, app_ctx);
+    }
+}
+
+/* devui_stop: after devui_conn_stop, which ended every request with its END; what is left is freed. */
+static void fetch_stop(void)
+{
+    while (s.fetch_recs != NULL) {
+        fetch_rec_t *r = s.fetch_recs;
+        fetch_unlink(r);
+        free(r);
+    }
+}
+
+/* An EV_FETCH in the SDK's task: into the core, which copies it into its send queue. */
+static devui_err_t fetch_in_task(const fetch_call_t *d)
+{
+    devui_conn_fetch_header_t h[DEVUI_FETCH_HEADERS_N];
+    devui_conn_fetch_req_t q = {0};
+    fetch_rec_t *rec;
+    uint8_t i;
+    int rc;
+    if (d->q->n_headers > DEVUI_FETCH_HEADERS_N || (d->q->n_headers > 0 && d->q->headers == NULL)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (i = 0; i < d->q->n_headers; i++) {
+        h[i].name = d->q->headers[i].name;
+        h[i].value = d->q->headers[i].value;
+    }
+    q.url = d->q->url;
+    q.method = d->q->method;
+    q.headers = d->q->n_headers > 0 ? h : NULL;
+    q.n_headers = d->q->n_headers;
+    q.body = d->q->body;
+    q.body_len = d->q->body_len;
+    q.tag = d->q->tag;
+    q.max = d->q->max;
+    rec = (fetch_rec_t *)calloc(1, sizeof *rec);
+    if (rec == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    rec->cb = d->cb;
+    rec->ctx = d->ctx;
+    rec->next = s.fetch_recs;
+    if (s.fetch_recs != NULL) {
+        s.fetch_recs->prev = rec;
+    }
+    s.fetch_recs = rec;
+    rc = devui_conn_fetch(s.conn, &q, fetch_core_cb, rec);
+    if (rc != DEVUI_OK) {
+        fetch_unlink(rec);
+        free(rec);
+    }
+    switch (rc) {
+    case DEVUI_OK: return ESP_OK;
+    case DEVUI_ERR_INVALID: return ESP_ERR_INVALID_ARG;
+    case DEVUI_ERR_TOO_LARGE: return ESP_ERR_INVALID_SIZE;
+    case DEVUI_ERR_UNSUPPORTED: return DEVUI_ERR_FETCH_OFF;
+    case DEVUI_ERR_FETCH_SLOTS:
+    case DEVUI_ERR_FETCH_BUCKET: return DEVUI_ERR_FETCH_LIMIT;
+    case DEVUI_ERR_QUEUE_FULL: return ESP_ERR_NO_MEM;
+    default: return ESP_ERR_INVALID_STATE;
+    }
 }
 
 /* An EV_DB in the SDK's task: into the core, with its answer to the app at once. */
@@ -2944,6 +3070,9 @@ static devui_err_t run_call(uint8_t kind)
     }
     if (kind == EV_DB) {
         return db_in_task((const db_call_t *)(const void *)s.call_obj);
+    }
+    if (kind == EV_FETCH) {
+        return fetch_in_task((const fetch_call_t *)(const void *)s.call_obj);
     }
     if (kind == EV_TEST_PREFS) { /* queued only by the test hook */
 #if CONFIG_DEVUI_TEST_HOOKS
@@ -3274,6 +3403,7 @@ static void handle(ev_t *e, uint32_t conn)
     case EV_AUDIT:
     case EV_DB:
     case EV_DB_QUEUE:
+    case EV_FETCH:
     case EV_VAULT_TEXT:
     case EV_VAULT_RESET:
     case EV_VAULT_ENROLL:
@@ -3289,6 +3419,7 @@ static void handle(ev_t *e, uint32_t conn)
             why(DEVUI_OFFLINE_STOPPED, 0);
             devui_conn_stop(s.conn);
             db_stop(); /* after the requests ended with indisponivel; the queue's NVS copy stays */
+            fetch_stop();
             drop_ws(0);
             s.close_pending = false;
             s.reported_gen = s.gen;
@@ -4259,7 +4390,7 @@ static devui_err_t call_task_with(uint8_t kind, const uint8_t *obj, size_t len)
     } else if (xSemaphoreTake(s.call_done, pdMS_TO_TICKS(wait_ms)) == pdTRUE) {
         rc = s.call_rc;
     } else if (kind == EV_TRUST_LOCAL || kind == EV_AUDIT || kind == EV_VAULT_TEXT || kind == EV_DB ||
-               kind == EV_DB_QUEUE || kind == EV_TEST_PREFS) {
+               kind == EV_DB_QUEUE || kind == EV_FETCH || kind == EV_TEST_PREFS) {
         /* queued and not answered yet: the task will read the object (an order, an event's text, a request to the
          * database), which is the caller's buffer, so the caller waits for the answer instead of giving up (an order's
          * check is two P-256 verifications and a write) */
@@ -4322,6 +4453,27 @@ static devui_err_t db_call(uint8_t scope, const char *op, const char *table, con
         return n == DEVUI_ERR_INVALID ? ESP_ERR_INVALID_ARG : ESP_ERR_INVALID_SIZE; /* with no trip to the task */
     }
     return call_task_with(EV_DB, (const uint8_t *)&d, sizeof d);
+}
+
+devui_err_t devui_fetch(const devui_fetch_request_t *req, void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx)
+{
+    fetch_call_t d = {.q = req, .cb = cb, .ctx = ctx};
+    if (req == NULL || req->url == NULL) {
+        return ESP_ERR_INVALID_ARG; /* with no trip to the task */
+    }
+    return call_task_with(EV_FETCH, (const uint8_t *)&d, sizeof d);
+}
+
+devui_err_t devui_fetch_get(const char *url, const uint8_t *tag, uint32_t max,
+                            void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx)
+{
+    devui_fetch_request_t q;
+    memset(&q, 0, sizeof q);
+    q.url = url;
+    q.method = DEVUI_FETCH_GET;
+    q.tag = tag;
+    q.max = max;
+    return devui_fetch(&q, cb, ctx);
 }
 
 devui_err_t devui_db_request(uint8_t scope, const char *op, const char *table, const char *query,

@@ -658,6 +658,89 @@ devui_err_t devui_db_aggregate(uint8_t scope, const char *table, const char *que
  * Added in F3 (the v1 API grows only by additions). */
 devui_err_t devui_db_queue(uint8_t where, uint16_t max_records, size_t max_bytes);
 
+/* The requests through the cloud (spec devui-1 §13o; the hub's proposal 2026-12-19): the device asks the cloud to make
+ * an HTTPS request, and the answer comes over the connection it already has, with no TLS of its own (no second TLS
+ * context, no certificate bundle: the RAM a second TLS takes stays free). Only to the destinations the product declares
+ * (the product's page, "Acesso à internet pela nuvem", or `devui fetch push <file>`): host, path, methods and the
+ * headers the device may send; never from the firmware. The bytes count in the month's allowance, both ways.
+ * The answer's body comes in order, in pieces of up to a frame (about 1 KB), straight to the app's callback: parse it
+ * as it comes; the SDK keeps no copy. With tag (the SHA-256 of the body the app has), the same body comes back as
+ * DEVUI_FETCH_SAME with no bytes, even from an origin with no ETag. */
+#define DEVUI_FETCH_GET 1u
+#define DEVUI_FETCH_POST 2u /* a body of 1 to 4,096 B (the room of the send queue: about 4 KB, 900 B on the ESP8266);
+                             * the cloud never repeats a POST nor follows its redirect (the 3xx comes back) */
+/* devui_fetch_event_t.kind */
+#define DEVUI_FETCH_HEAD 1u /* the answer came: result, status, type, location, size, tag, retry_after_ms */
+#define DEVUI_FETCH_DATA 2u /* body bytes, in order: data, len, offset */
+#define DEVUI_FETCH_END 3u  /* the end, once: result */
+/* devui_fetch_event_t.result: the cloud's answer (spec §13o.3), or the SDK's own. A later version only adds. */
+#define DEVUI_FETCH_OK 0u           /* the origin answered: status has its HTTP status (4xx and 5xx too) */
+#define DEVUI_FETCH_SAME 1u         /* the body is the one of tag: no bytes */
+#define DEVUI_FETCH_INVALID 2u      /* the URL, the method, a header or the Content-Type off the product's list entry */
+#define DEVUI_FETCH_FORBIDDEN 3u    /* no owner, the host off the product's list, a redirect out of it, or turned off */
+#define DEVUI_FETCH_QUOTA 4u        /* the month's allowance is over */
+#define DEVUI_FETCH_LIMIT 5u        /* a ceiling (the device's, the product's, the destination's, the day's): retry_after_ms */
+#define DEVUI_FETCH_UNAVAILABLE 6u  /* the origin out or slow, the cloud's egress out, no answer in 45 s, the body stopped
+                                     * for 120 s, or the connection dropped: retry_after_ms when known */
+#define DEVUI_FETCH_TOO_LARGE 7u    /* the body above max, or above the product's ceiling for this destination */
+/* devui_fetch returns these: */
+#define DEVUI_ERR_FETCH_LIMIT (DEVUI_ERR_BASE + 5) /* 2 requests in flight, or the bucket the cloud announced is empty
+                                                    * (5 at once, 10 a minute): wait for an END, or a few seconds */
+#define DEVUI_ERR_FETCH_OFF (DEVUI_ERR_BASE + 6)   /* the cloud of this connection takes no request through it */
+
+/* A header the device sends (devui_fetch_request_t.headers). */
+typedef struct {
+    const char *name;  /* letters, digits and '-' */
+    const char *value; /* up to 512 B, never CR nor LF */
+} devui_fetch_header_t;
+
+/* A request through the cloud (devui_fetch). */
+typedef struct {
+    const char *url;                      /* https://, up to 1,024 B, a destination of the product's list */
+    uint8_t method;                       /* DEVUI_FETCH_GET (or 0) or DEVUI_FETCH_POST */
+    const devui_fetch_header_t *headers;  /* up to 4, each a name the product's entry declares; NULL: none */
+    uint8_t n_headers;                    /* how many in headers, 0 to 4 */
+    const uint8_t *body;                  /* a POST's; NULL in a GET */
+    size_t body_len;                      /* the bytes of body, 1 to 4,096 in a POST, 0 in a GET */
+    const uint8_t *tag;                   /* 32 B, the SHA-256 of the body the app has; NULL: none */
+    uint32_t max;                         /* the largest body the app takes; 0: 65,536 */
+} devui_fetch_request_t;
+
+/* What a request gave. The pointers are valid during the callback only: copy what is needed. */
+typedef struct {
+    uint8_t kind;            /* DEVUI_FETCH_HEAD, DEVUI_FETCH_DATA or DEVUI_FETCH_END */
+    uint8_t result;          /* HEAD and END: DEVUI_FETCH_* */
+    uint16_t status;         /* HEAD with DEVUI_FETCH_OK: the origin's HTTP status */
+    const char *type;        /* HEAD: the Content-Type, NOT NUL-terminated (type_len), or NULL */
+    size_t type_len;         /* the bytes of type */
+    const char *location;    /* HEAD: a POST's 3xx Location, NOT NUL-terminated (location_len), or NULL */
+    size_t location_len;     /* the bytes of location */
+    uint32_t size;           /* HEAD with DEVUI_FETCH_OK: the body's size (0: none) */
+    const uint8_t *tag;      /* HEAD with DEVUI_FETCH_OK or DEVUI_FETCH_SAME: the body's SHA-256 (32 B); keep it for
+                              * the next request's tag */
+    const uint8_t *data;     /* DATA: the bytes, in the body's order */
+    size_t len;              /* DATA: the bytes of data (up to a frame, about 1 KB) */
+    uint32_t offset;         /* DATA: where data starts in the body */
+    uint32_t retry_after_ms; /* HEAD and END with DEVUI_FETCH_LIMIT or DEVUI_FETCH_UNAVAILABLE, when the cloud says */
+    uint16_t error_code;     /* END: the code of an ERROR of the cloud to the request (a defect of the wire), else 0 */
+} devui_fetch_event_t;
+
+/* A request through the cloud: cb gets HEAD when the answer came, DATA with the body in order, and END, once (END
+ * alone when no answer came). cb runs in the SDK's task (keep it short) and may ask again after END; ctx goes to it as
+ * it is, and must live until END. The request is copied: url, headers and body may go after this returns.
+ *   ESP_OK                 taken: END comes, once
+ *   ESP_ERR_INVALID_ARG    a URL not https:// or out of size, a method, a body in a GET, a tag, a header out of its form
+ *   ESP_ERR_INVALID_SIZE   above what the SDK's send queue holds
+ *   ESP_ERR_INVALID_STATE  stopped, offline, or with no owner
+ *   DEVUI_ERR_FETCH_OFF    the cloud of this connection takes no request through it
+ *   DEVUI_ERR_FETCH_LIMIT  2 in flight, or the bucket empty
+ *   ESP_ERR_NO_MEM         the SDK's send queue is full now (wait for DEVUI_EV_TX_READY)
+ *   ESP_ERR_TIMEOUT        as the other calls that run in the SDK's task */
+devui_err_t devui_fetch(const devui_fetch_request_t *req, void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx);
+/* The thin one, the same rules: a GET of url, with tag (32 B, or NULL) and max (0: 65,536). */
+devui_err_t devui_fetch_get(const char *url, const uint8_t *tag, uint32_t max,
+                            void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx);
+
 /* The vault mode (devui_config_t.vault; F3 T8.2, spec §13i, proposal P79). What each message adds on the wire: the
  * largest message of devui_send and devui_reply is the usual one less this. */
 #define DEVUI_VAULT_OVERHEAD 26u

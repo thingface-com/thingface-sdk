@@ -179,6 +179,12 @@ static void describe(vcase_t *c, const devui_rx_out_t *o)
             append_hex(a, MAX_LINE, o->data + 8, o->len - 8);
             break;
         }
+        if (o->hdr.type == DEVUI_T_FETCH_CHUNK) { /* the form took it (§13o.4): its window is the module's */
+            sprintf(a, "fetchchunk id=%lu offset=%lu data=", (unsigned long)devui_get_u32(o->data),
+                    (unsigned long)devui_get_u32(o->data + 4));
+            append_hex(a, MAX_LINE, o->data + 8, o->len - 8);
+            break;
+        }
         sprintf(a, "control type=%02x session=%u id=%lu", o->hdr.type, s, id);
         devui_tlv_iter_init(&it, o->data, o->len);
         while (devui_tlv_next(&it, &t) == DEVUI_TLV_OK) {

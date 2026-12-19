@@ -317,6 +317,33 @@ The queue of inserts with no cloud (decision 5 of P82; off by default): where (D
 
 Added in F3 (the v1 API grows only by additions).
 
+### `devui_fetch`
+
+```c
+devui_err_t devui_fetch(const devui_fetch_request_t *req, void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx);
+```
+
+A request through the cloud: cb gets HEAD when the answer came, DATA with the body in order, and END, once (END alone when no answer came). cb runs in the SDK's task (keep it short) and may ask again after END; ctx goes to it as it is, and must live until END. The request is copied: url, headers and body may go after this returns.
+
+```text
+  ESP_OK                 taken: END comes, once
+  ESP_ERR_INVALID_ARG    a URL not https:// or out of size, a method, a body in a GET, a tag, a header out of its form
+  ESP_ERR_INVALID_SIZE   above what the SDK's send queue holds
+  ESP_ERR_INVALID_STATE  stopped, offline, or with no owner
+  DEVUI_ERR_FETCH_OFF    the cloud of this connection takes no request through it
+  DEVUI_ERR_FETCH_LIMIT  2 in flight, or the bucket empty
+  ESP_ERR_NO_MEM         the SDK's send queue is full now (wait for DEVUI_EV_TX_READY)
+  ESP_ERR_TIMEOUT        as the other calls that run in the SDK's task
+```
+
+### `devui_fetch_get`
+
+```c
+devui_err_t devui_fetch_get(const char *url, const uint8_t *tag, uint32_t max, void (*cb)(const devui_fetch_event_t *e, void *ctx), void *ctx);
+```
+
+The thin one, the same rules: a GET of url, with tag (32 B, or NULL) and max (0: 65,536).
+
 ### `devui_vault_psk_text`
 
 ```c
@@ -613,6 +640,63 @@ What a request gave. Valid during the callback only: copy what is needed.
 | `retry_after_ms` | `uint32_t` | DEVUI_DB_LIMIT, DEVUI_DB_UNAVAILABLE: the wait the cloud asks for (0: none said) |
 | `error_code` | `uint16_t` | DEVUI_DB_ERROR: the code of the cloud's ERROR, 0 when it was an unknown answer |
 | `queued` | `bool` | an insert that went through the queue |
+
+### `devui_fetch_header_t`
+
+```c
+typedef struct { ... } devui_fetch_header_t;
+```
+
+A header the device sends (devui_fetch_request_t.headers).
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `name` | `const char *` | letters, digits and '-' |
+| `value` | `const char *` | up to 512 B, never CR nor LF |
+
+### `devui_fetch_request_t`
+
+```c
+typedef struct { ... } devui_fetch_request_t;
+```
+
+A request through the cloud (devui_fetch).
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `url` | `const char *` | https://, up to 1,024 B, a destination of the product's list |
+| `method` | `uint8_t` | DEVUI_FETCH_GET (or 0) or DEVUI_FETCH_POST |
+| `headers` | `const devui_fetch_header_t *` | up to 4, each a name the product's entry declares; NULL: none |
+| `n_headers` | `uint8_t` | how many in headers, 0 to 4 |
+| `body` | `const uint8_t *` | a POST's; NULL in a GET |
+| `body_len` | `size_t` | the bytes of body, 1 to 4,096 in a POST, 0 in a GET |
+| `tag` | `const uint8_t *` | 32 B, the SHA-256 of the body the app has; NULL: none |
+| `max` | `uint32_t` | the largest body the app takes; 0: 65,536 |
+
+### `devui_fetch_event_t`
+
+```c
+typedef struct { ... } devui_fetch_event_t;
+```
+
+What a request gave. The pointers are valid during the callback only: copy what is needed.
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `kind` | `uint8_t` | DEVUI_FETCH_HEAD, DEVUI_FETCH_DATA or DEVUI_FETCH_END |
+| `result` | `uint8_t` | HEAD and END: DEVUI_FETCH_\* |
+| `status` | `uint16_t` | HEAD with DEVUI_FETCH_OK: the origin's HTTP status |
+| `type` | `const char *` | HEAD: the Content-Type, NOT NUL-terminated (type_len), or NULL |
+| `type_len` | `size_t` | the bytes of type |
+| `location` | `const char *` | HEAD: a POST's 3xx Location, NOT NUL-terminated (location_len), or NULL |
+| `location_len` | `size_t` | the bytes of location |
+| `size` | `uint32_t` | HEAD with DEVUI_FETCH_OK: the body's size (0: none) |
+| `tag` | `const uint8_t *` | HEAD with DEVUI_FETCH_OK or DEVUI_FETCH_SAME: the body's SHA-256 (32 B); keep it for the next request's tag |
+| `data` | `const uint8_t *` | DATA: the bytes, in the body's order |
+| `len` | `size_t` | DATA: the bytes of data (up to a frame, about 1 KB) |
+| `offset` | `uint32_t` | DATA: where data starts in the body |
+| `retry_after_ms` | `uint32_t` | HEAD and END with DEVUI_FETCH_LIMIT or DEVUI_FETCH_UNAVAILABLE, when the cloud says |
+| `error_code` | `uint16_t` | END: the code of an ERROR of the cloud to the request (a defect of the wire), else 0 |
 
 ## Macros
 
@@ -1071,6 +1155,126 @@ in the RAM and in the NVS, rewritten at each change: they survive a restart (not
 ```
 
 The largest max_bytes of DEVUI_DB_QUEUE_FLASH: the queue shares the SDK's NVS (16 KB, with the key, the owner and the clock floor), which it must never fill.
+
+### `DEVUI_FETCH_GET`
+
+```c
+#define DEVUI_FETCH_GET 1u
+```
+
+The requests through the cloud (spec devui-1 §13o; the hub's proposal 2026-12-19): the device asks the cloud to make an HTTPS request, and the answer comes over the connection it already has, with no TLS of its own (no second TLS context, no certificate bundle: the RAM a second TLS takes stays free). Only to the destinations the product declares (the product's page, "Acesso à internet pela nuvem", or `devui fetch push <file>`): host, path, methods and the headers the device may send; never from the firmware. The bytes count in the month's allowance, both ways. The answer's body comes in order, in pieces of up to a frame (about 1 KB), straight to the app's callback: parse it as it comes; the SDK keeps no copy. With tag (the SHA-256 of the body the app has), the same body comes back as DEVUI_FETCH_SAME with no bytes, even from an origin with no ETag.
+
+### `DEVUI_FETCH_POST`
+
+```c
+#define DEVUI_FETCH_POST 2u
+```
+
+a body of 1 to 4,096 B (the room of the send queue: about 4 KB, 900 B on the ESP8266); the cloud never repeats a POST nor follows its redirect (the 3xx comes back)
+
+### `DEVUI_FETCH_HEAD`
+
+```c
+#define DEVUI_FETCH_HEAD 1u
+```
+
+the answer came: result, status, type, location, size, tag, retry_after_ms
+
+### `DEVUI_FETCH_DATA`
+
+```c
+#define DEVUI_FETCH_DATA 2u
+```
+
+body bytes, in order: data, len, offset
+
+### `DEVUI_FETCH_END`
+
+```c
+#define DEVUI_FETCH_END 3u
+```
+
+the end, once: result
+
+### `DEVUI_FETCH_OK`
+
+```c
+#define DEVUI_FETCH_OK 0u
+```
+
+the origin answered: status has its HTTP status (4xx and 5xx too)
+
+### `DEVUI_FETCH_SAME`
+
+```c
+#define DEVUI_FETCH_SAME 1u
+```
+
+the body is the one of tag: no bytes
+
+### `DEVUI_FETCH_INVALID`
+
+```c
+#define DEVUI_FETCH_INVALID 2u
+```
+
+the URL, the method, a header or the Content-Type off the product's list entry
+
+### `DEVUI_FETCH_FORBIDDEN`
+
+```c
+#define DEVUI_FETCH_FORBIDDEN 3u
+```
+
+no owner, the host off the product's list, a redirect out of it, or turned off
+
+### `DEVUI_FETCH_QUOTA`
+
+```c
+#define DEVUI_FETCH_QUOTA 4u
+```
+
+the month's allowance is over
+
+### `DEVUI_FETCH_LIMIT`
+
+```c
+#define DEVUI_FETCH_LIMIT 5u
+```
+
+a ceiling (the device's, the product's, the destination's, the day's): retry_after_ms
+
+### `DEVUI_FETCH_UNAVAILABLE`
+
+```c
+#define DEVUI_FETCH_UNAVAILABLE 6u
+```
+
+the origin out or slow, the cloud's egress out, no answer in 45 s, the body stopped for 120 s, or the connection dropped: retry_after_ms when known
+
+### `DEVUI_FETCH_TOO_LARGE`
+
+```c
+#define DEVUI_FETCH_TOO_LARGE 7u
+```
+
+the body above max, or above the product's ceiling for this destination
+
+### `DEVUI_ERR_FETCH_LIMIT`
+
+```c
+#define DEVUI_ERR_FETCH_LIMIT (DEVUI_ERR_BASE + 5)
+```
+
+2 requests in flight, or the bucket the cloud announced is empty (5 at once, 10 a minute): wait for an END, or a few seconds
+
+### `DEVUI_ERR_FETCH_OFF`
+
+```c
+#define DEVUI_ERR_FETCH_OFF (DEVUI_ERR_BASE + 6)
+```
+
+the cloud of this connection takes no request through it
 
 ### `DEVUI_VAULT_OVERHEAD`
 

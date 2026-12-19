@@ -167,6 +167,8 @@ static bool direction_ok(devui_role_t role, uint8_t t)
     case DEVUI_T_DB:     /* and the request to the simple database (§13k, P82); DB_REPLY only comes down */
     case DEVUI_T_FW_STATUS: /* and the firmware update's state and request (§13m, P87); FW_OFFER and FW_CHUNK */
     case DEVUI_T_FW_WANT:   /* only come down */
+    case DEVUI_T_FETCH:      /* and the request through the cloud and its credit (§13o); FETCH_REPLY and FETCH_CHUNK */
+    case DEVUI_T_FETCH_WANT: /* only come down */
         return role == DEVUI_ROLE_CLOUD;
     default:
         /* CHALLENGE, HELLO_ACK, SESSION_OPEN, BUNDLE_WANT/DONE, PARAMS, GOAWAY, OWNER_CHANGED, TRUST_ORDER,
@@ -203,6 +205,10 @@ static bool conn_only(uint8_t t)
     case DEVUI_T_FW_STATUS:
     case DEVUI_T_FW_WANT:
     case DEVUI_T_FW_CHUNK:
+    case DEVUI_T_FETCH:         /* the requests through the cloud, §13o */
+    case DEVUI_T_FETCH_REPLY:
+    case DEVUI_T_FETCH_CHUNK:
+    case DEVUI_T_FETCH_WANT:
         return true;
     default:
         return false;
@@ -251,6 +257,9 @@ static const uint8_t *required_tlvs(uint8_t t, size_t *n)
                                        DEVUI_TLV_FW_VERSION};
     static const uint8_t fw_status[] = {DEVUI_TLV_FW_RELEASE, DEVUI_TLV_FW_STATE}; /* and the state's (fw_status_ok) */
     static const uint8_t fw_want[] = {DEVUI_TLV_FW_RELEASE, DEVUI_TLV_OFFSET, DEVUI_TLV_CREDIT_BYTES};
+    static const uint8_t fetch[] = {DEVUI_TLV_FETCH_URL};
+    static const uint8_t fetch_reply[] = {DEVUI_TLV_FETCH_ID, DEVUI_TLV_FETCH_RESULT};
+    static const uint8_t fetch_want[] = {DEVUI_TLV_FETCH_ID, DEVUI_TLV_OFFSET, DEVUI_TLV_CREDIT_BYTES};
 
 #define REQ(arr)                          \
     do {                                  \
@@ -280,6 +289,9 @@ static const uint8_t *required_tlvs(uint8_t t, size_t *n)
     case DEVUI_T_FW_OFFER: REQ(fw_offer);
     case DEVUI_T_FW_STATUS: REQ(fw_status);
     case DEVUI_T_FW_WANT: REQ(fw_want);
+    case DEVUI_T_FETCH: REQ(fetch);
+    case DEVUI_T_FETCH_REPLY: REQ(fetch_reply);
+    case DEVUI_T_FETCH_WANT: REQ(fetch_want);
     default:
         *n = 0;
         return NULL;
@@ -531,7 +543,7 @@ static void handle_data(devui_rx_t *rx, const devui_hdr_t *h, const uint8_t *pay
 static bool in_row(uint8_t t)
 {
     return t == DEVUI_T_TRUST_ORDER || t == DEVUI_T_CALL || t == DEVUI_T_CALL_REPLY || t == DEVUI_T_DB ||
-           t == DEVUI_T_DB_REPLY || t == DEVUI_T_FW_OFFER;
+           t == DEVUI_T_DB_REPLY || t == DEVUI_T_FW_OFFER || t == DEVUI_T_FETCH || t == DEVUI_T_FETCH_REPLY;
 }
 
 /* The ceiling of the reassembled payload of one of them (§13b.2, §13f.1). */
@@ -543,7 +555,10 @@ static size_t in_row_cap(const devui_rx_t *rx, uint8_t t)
     if (t == DEVUI_T_DB) {
         return DEVUI_DB_PAYLOAD_MAX;
     }
-    if (t == DEVUI_T_CALL_REPLY || t == DEVUI_T_DB_REPLY) {
+    if (t == DEVUI_T_FETCH) {
+        return DEVUI_FETCH_PAYLOAD_MAX;
+    }
+    if (t == DEVUI_T_CALL_REPLY || t == DEVUI_T_DB_REPLY || t == DEVUI_T_FETCH_REPLY) {
         return (size_t)rx->cfg.max_rx_msg + DEVUI_CALL_REPLY_EXTRA;
     }
     if (t == DEVUI_T_FW_OFFER) {
@@ -558,6 +573,79 @@ static uint32_t tlv_u32_or0(const uint8_t *payload, size_t len, uint8_t type)
 {
     devui_tlv_t v;
     return find_tlv(payload, len, type, &v) ? devui_get_u32(v.value) : 0u;
+}
+
+/* The FETCH_HEADERS (§13o.2): n (1 to 4), then each header's name (1 to 64 B of letters, digits and '-') and value (0
+ * to 512 B of 0x20 to 0x7E and the tab), taking the whole TLV. A CR or LF in a value is the header injection: refused. */
+bool devui_fetch_headers_ok(const uint8_t *v, size_t len)
+{
+    size_t i = 1, k, j;
+    if (len == 0u || v[0] < 1u || v[0] > DEVUI_FETCH_HEADERS_N) {
+        return false;
+    }
+    for (k = 0; k < v[0]; k++) {
+        size_t nl_, vl;
+        if (i >= len) {
+            return false;
+        }
+        nl_ = v[i];
+        if (nl_ < 1u || nl_ > DEVUI_FETCH_HEADER_NAME_MAX || i + 1u + nl_ > len) {
+            return false;
+        }
+        for (j = 0; j < nl_; j++) {
+            uint8_t ch = v[i + 1u + j];
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-')) {
+                return false;
+            }
+        }
+        i += 1u + nl_;
+        if (i + 2u > len) {
+            return false;
+        }
+        vl = devui_get_u16(v + i);
+        if (vl > DEVUI_FETCH_HEADER_VALUE_MAX || i + 2u + vl > len) {
+            return false;
+        }
+        for (j = 0; j < vl; j++) {
+            uint8_t ch = v[i + 2u + j];
+            if (!(ch == 0x09u || (ch >= 0x20u && ch <= 0x7Eu))) {
+                return false;
+            }
+        }
+        i += 2u + vl;
+    }
+    return i == len;
+}
+
+/* The type's rules of a reassembled FETCH (§13o.2, step 10): the URL starts with https://; the method is 1 or 2
+ * (absent, GET); a body only in a POST; the headers in their form; a FETCH_MAX never 0. The product's list is the
+ * cloud's (proibido), never the wire's. */
+static bool fetch_ok(const uint8_t *payload, size_t len)
+{
+    devui_tlv_t v;
+    uint8_t method = DEVUI_FETCH_METHOD_GET;
+    size_t i;
+    if (!find_tlv(payload, len, DEVUI_TLV_FETCH_URL, &v) || v.len < 8u || memcmp(v.value, "https://", 8) != 0) {
+        return false;
+    }
+    for (i = 0; i < v.len; i++) { /* only visible ASCII, 0x21 to 0x7E */
+        if (v.value[i] < 0x21u || v.value[i] > 0x7Eu) {
+            return false;
+        }
+    }
+    if (find_tlv(payload, len, DEVUI_TLV_FETCH_METHOD, &v)) {
+        method = v.value[0];
+    }
+    if (method != DEVUI_FETCH_METHOD_GET && method != DEVUI_FETCH_METHOD_POST) {
+        return false;
+    }
+    if (find_tlv(payload, len, DEVUI_TLV_FETCH_BODY, &v) && method != DEVUI_FETCH_METHOD_POST) {
+        return false;
+    }
+    if (find_tlv(payload, len, DEVUI_TLV_FETCH_HEADERS, &v) && !devui_fetch_headers_ok(v.value, v.len)) {
+        return false;
+    }
+    return !(find_tlv(payload, len, DEVUI_TLV_FETCH_MAX, &v) && devui_get_u32(v.value) == 0u);
 }
 
 /* The rules of the FW_OFFER (§13m.2, step 10, in this order), after tlvs_valid (its seven are there, each by its size,
@@ -688,6 +776,12 @@ static bool in_row_rules(uint8_t t, const uint8_t *payload, size_t len)
     }
     if (t == DEVUI_T_FW_OFFER) {
         return fw_offer_ok(payload, len);
+    }
+    if (t == DEVUI_T_FETCH) {
+        return fetch_ok(payload, len);
+    }
+    if (t == DEVUI_T_FETCH_REPLY) {
+        return find_tlv(payload, len, DEVUI_TLV_FETCH_ID, &v) && devui_get_u32(v.value) != 0u;
     }
     return true;
 }
@@ -901,7 +995,7 @@ static void feed_frame(devui_rx_t *rx, const uint8_t *buf, size_t len, devui_rx_
         return;
     }
     if (h.type != DEVUI_T_DATA && h.type != DEVUI_T_BUNDLE_CHUNK && h.type != DEVUI_T_FW_CHUNK &&
-        !tlvs_valid(h.type, payload, plen)) {
+        h.type != DEVUI_T_FETCH_CHUNK && !tlvs_valid(h.type, payload, plen)) {
         set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
         return;
     }
@@ -990,6 +1084,23 @@ static void feed_frame(devui_rx_t *rx, const uint8_t *buf, size_t len, devui_rx_
         return;
     case DEVUI_T_FW_CHUNK:
         fw_chunk(rx, payload, plen, out);
+        return;
+    case DEVUI_T_FETCH_WANT:
+        if (tlv_u32_or0(payload, plen, DEVUI_TLV_FETCH_ID) == 0u) {
+            set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
+            return;
+        }
+        set_out(out, DEVUI_RX_CONTROL, 0);
+        return;
+    case DEVUI_T_FETCH_CHUNK:
+        /* the form (§13o.4): the id, the offset and at least 1 B; the body's window is the module's, which ignores what
+         * is not the next byte (no 4400 for it) */
+        if (plen < DEVUI_FETCH_CHUNK_MIN) {
+            set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
+            return;
+        }
+        out->hdr.flags = 0;
+        set_out(out, DEVUI_RX_CONTROL, 0);
         return;
     case DEVUI_T_OWNER_CHANGED: {
         /* a generation is never 0 (§13b.1): 4400, and no event */

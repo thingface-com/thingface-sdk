@@ -56,6 +56,9 @@ extern "C" {
 #define DEVUI_ERR_CALLS -16       /* devui_conn_call: DEVUI_CALL_MAX calls wait for their result; one's callback frees one */
 #define DEVUI_ERR_DB_SLOTS -17    /* devui_conn_db: DEVUI_DB_MAX requests wait for their DB_REPLY (the cloud's limite,
                                    * said here with nothing sent); one's callback frees one */
+#define DEVUI_ERR_FETCH_SLOTS -18 /* devui_conn_fetch: DEVUI_FETCH_MAX requests are in flight (the cloud's limite, said
+                                   * here with nothing sent); one's END frees one */
+#define DEVUI_ERR_FETCH_BUCKET -19 /* devui_conn_fetch: the bucket of FETCH_QUOTA is empty (the cloud's limite) */
 /* Pairing (spec §6.4, F1 T2.6) */
 #define DEVUI_PAIR_TTL_S 600u              /* a code lives 10 min (scope §6.11) */
 #define DEVUI_PAIR_RENEW_BEFORE_MS 10000u  /* a new code goes out 10 s before the current one ends */
@@ -216,6 +219,82 @@ typedef struct {
     bool queued; /* the head of the queue: its record stays there until an answer that is not limite nor indisponivel */
 } devui_db_slot_t;
 
+/* The requests through the cloud (spec §13o; the hub's proposal 2026-12-19): the device asks the cloud to make an
+ * HTTPS request to a destination its product declared, and gets the answer over this connection. */
+#ifndef DEVUI_FETCH_MAX
+#define DEVUI_FETCH_MAX 2u /* in flight at once: the cloud takes 2 per connection (§13o.2); 0 compiles it out */
+#endif
+#define DEVUI_FETCH_WINDOW_FRAMES 4u   /* the body's credit: 4 frames of MAX_RX_FRAME − 16 B, renewed at its half */
+#define DEVUI_FETCH_REPLY_WAIT_MS 45000u /* no FETCH_REPLY this long after the FETCH left: indisponivel (the cloud
+                                          * answers within 40 s, its refusal included: spec §13o.4) */
+#define DEVUI_FETCH_REPEAT_MS 10000u   /* no new body byte this long with credit open: the FETCH_WANT again, with no
+                                        * REWIND (the TCP delivers what is on its way; spec §13o.4) */
+#define DEVUI_FETCH_GIVEUP_MS 120000u  /* no new body byte this long with the connection up: indisponivel */
+#define DEVUI_FETCH_DEFAULT_MAX 65536u /* the FETCH_MAX when the app gives none */
+
+typedef struct {
+    const char *name;  /* letters, digits and '-', 1 to 64 */
+    const char *value; /* 0x20 to 0x7E and the tab, up to 512; never CR or LF */
+} devui_conn_fetch_header_t;
+
+/* A request through the cloud. url: https://, 9 to 1,024 B, a destination of the product's list (the cloud checks it:
+ * proibido). method: DEVUI_FETCH_METHOD_GET or _POST (0: GET). body: a POST's, 1 to 4,096 B (and what the send queue
+ * holds). tag: the SHA-256 of the body the app has (32 B, or NULL): the same body comes back as DEVUI_FETCH_RESULT_SAME
+ * with no bytes. max: the largest body the app takes (0: DEVUI_FETCH_DEFAULT_MAX). */
+typedef struct {
+    const char *url;
+    uint8_t method;
+    const devui_conn_fetch_header_t *headers;
+    uint8_t n_headers; /* up to DEVUI_FETCH_HEADERS_N */
+    const uint8_t *body;
+    size_t body_len;
+    const uint8_t *tag;
+    uint32_t max;
+} devui_conn_fetch_req_t;
+
+typedef enum {
+    DEVUI_FETCH_EV_HEAD = 1, /* the FETCH_REPLY came: result, status, type, location, size, tag, retry_after_ms */
+    DEVUI_FETCH_EV_DATA,     /* body bytes, in order: data, len, offset */
+    DEVUI_FETCH_EV_END,      /* the end, once: result (DEVUI_FETCH_RESULT_*, or the SDK's indisponivel) */
+} devui_fetch_ev_kind_t;
+
+/* What a request through the cloud gives (devui_conn_fetch_cb_t). The pointers are valid during the callback only. */
+typedef struct {
+    devui_fetch_ev_kind_t kind;
+    uint8_t result;            /* HEAD and END: the FETCH_RESULT; DEVUI_FETCH_RESULT_UNAVAILABLE for the SDK's own */
+    uint16_t status;           /* HEAD with ok: the origin's HTTP status */
+    const char *type;          /* HEAD: the Content-Type, not NUL-terminated (type_len), or NULL */
+    size_t type_len;
+    const char *location;      /* HEAD: a POST's 3xx Location, not NUL-terminated (location_len), or NULL */
+    size_t location_len;
+    uint32_t size;             /* HEAD with ok: the body's size (0: none) */
+    const uint8_t *tag;        /* HEAD with ok or igual: the body's SHA-256 (32 B), or NULL */
+    const uint8_t *data;       /* DATA */
+    size_t len;
+    uint32_t offset;
+    uint32_t retry_after_ms;   /* HEAD and END with limite or indisponivel, when the cloud says */
+    uint16_t error_code;       /* END for an ERROR of the cloud to the FETCH (a defect of the wire): its code */
+} devui_conn_fetch_ev_t;
+
+typedef void (*devui_conn_fetch_cb_t)(void *ctx, const devui_conn_fetch_ev_t *e);
+
+typedef struct {
+    devui_conn_fetch_cb_t cb;
+    void *ctx;
+    uint64_t deadline;  /* sent, no FETCH_REPLY yet: when it ends with indisponivel */
+    uint64_t last_byte; /* the body: when the last new byte came (or the FETCH_REPLY) */
+    uint64_t want_at;   /* the body: when the last FETCH_WANT left */
+    uint32_t id;
+    uint32_t size;      /* the body's size (FETCH_SIZE) */
+    uint32_t next;      /* the next body byte expected */
+    uint32_t asked;     /* the OFFSET of the last FETCH_WANT (or 0, the FETCH's credit) */
+    bool used;
+    bool sent;          /* its FETCH left: its id is the FETCH_ID of the answer */
+    bool body;          /* the FETCH_REPLY came with a body to take */
+    bool gap;           /* a piece past the next byte came (it was dropped): the next FETCH_WANT goes with REWIND */
+    bool want_owed;     /* a FETCH_WANT is owed (the backlog had no room): at the next tick */
+} devui_fetch_slot_t;
+
 /* The queue of inserts with no cloud (decision 5 of P82; devui_conn_db_queue). Each record takes, in buf,
  * DEVUI_DB_REC_HDR bytes and its JSON, after a head of DEVUI_DB_QUEUE_HEAD bytes. */
 typedef struct {
@@ -260,6 +339,10 @@ typedef struct {
      * the cloud of this connection takes no AUDIT */
     uint16_t audit_burst;
     uint16_t audit_per_h;
+    /* FETCH_QUOTA of the HELLO_ACK (spec §13o.1): the bucket of requests through the cloud; 0 and 0 when absent, and then
+     * the cloud of this connection takes no FETCH */
+    uint16_t fetch_burst;
+    uint16_t fetch_per_min;
 } devui_params_t;
 
 /* Pairing events (spec §6.4). */
@@ -526,6 +609,16 @@ typedef struct devui_conn_s {
      * (devui_conn_db_queue): its records in the app's room, in order, the head in flight at most (dbq_busy) */
     devui_db_slot_t db[DEVUI_DB_MAX];
     bool db_ending; /* db_end runs: a request made from its callbacks is not sent (the transport closed) */
+#if DEVUI_FETCH_MAX > 0
+    /* the requests through the cloud (spec §13o) and the bucket of FETCH_QUOTA, in 1/60,000 of a request, kept across
+     * connections as the AUDIT's */
+    devui_fetch_slot_t fetch[DEVUI_FETCH_MAX];
+    bool fetch_ending;
+    uint64_t fetch_tokens;
+    uint64_t fetch_last;
+    uint16_t fetch_burst;
+    uint16_t fetch_per_min;
+#endif
     bool dbq_on;
     bool dbq_busy;
     bool dbq_persist;
@@ -778,6 +871,20 @@ int devui_db_compose(char *out, size_t cap, const devui_db_req_t *q);
  * the storage did not keep a queued insert (persist). An object of the app (value, more) must be one JSON object and
  * nothing after it, and more must not name op, table, scope, id, record, set nor op_id. cb may call this again. */
 int devui_conn_db(devui_conn_t *c, const devui_db_req_t *q, devui_conn_db_cb_t cb, void *ctx);
+
+/* A request through the cloud (spec §13o): a FETCH, and cb with what comes, from the core (devui_conn_on_message,
+ * devui_conn_tick, devui_conn_on_closed): HEAD when the FETCH_REPLY came, then DATA with the body in order, then END,
+ * exactly once (END alone when there was no FETCH_REPLY: indisponivel when none came in DEVUI_FETCH_REPLY_WAIT_MS, when
+ * the body stopped for DEVUI_FETCH_GIVEUP_MS or when the connection ended; an ERROR of the cloud to the FETCH with its
+ * code). The body comes by the credit the core gives (DEVUI_FETCH_WINDOW_FRAMES frames), renewed at its half; with no
+ * new byte for DEVUI_FETCH_REPEAT_MS, the FETCH_WANT goes again with no REWIND. The FETCH waits in the send queue,
+ * takes no uplink credit and goes in pieces of MAX_TX_FRAME. Only to a cloud that announced FETCH_QUOTA. DEVUI_OK when
+ * taken; DEVUI_ERR_INVALID for a URL not https:// or out of size, a method other than GET and POST, a body in a GET
+ * or out of size, a tag that is not 32 B, a header out of its form or more than 4; DEVUI_ERR_TOO_LARGE above what the
+ * send queue holds; DEVUI_ERR_STATE not ready, or in the limbo; DEVUI_ERR_UNSUPPORTED with no FETCH_QUOTA;
+ * DEVUI_ERR_FETCH_SLOTS with DEVUI_FETCH_MAX in flight; DEVUI_ERR_FETCH_BUCKET with the bucket empty;
+ * DEVUI_ERR_QUEUE_FULL when the send queue has no room now. cb may call this again (after END). */
+int devui_conn_fetch(devui_conn_t *c, const devui_conn_fetch_req_t *q, devui_conn_fetch_cb_t cb, void *ctx);
 
 /* The queue of inserts with no cloud (decision 5 of P82), on with q (copied; q->buf is the app's, alive while it is on)
  * or off with NULL. With persist (a room of at most DEVUI_DB_PERSIST_MAX), the records an earlier boot kept under
