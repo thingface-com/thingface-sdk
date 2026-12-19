@@ -7,7 +7,7 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
-## 1.20.0 (18/12/2026), protocolo 1.2
+## 1.20.0 (19/12/2026), protocolo 1.2
 
 - **Wi-Fi pelo celular numa placa com pouca memória** (`devui_wifi`): numa placa sem PSRAM com tela, a página dizia
   "sem conexão com o ThingFace" de uma rede que funcionava. A rede da placa (ponto de acesso, página, DNS) ocupa uns 30

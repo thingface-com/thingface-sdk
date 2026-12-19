@@ -9,7 +9,7 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
-## 1.20.0 (18/12/2026), protocol 1.2
+## 1.20.0 (19/12/2026), protocol 1.2
 
 - **Wi-Fi from a phone on a board with little memory** (`devui_wifi`): on a board with a screen and no PSRAM, the page
   said "no connection to ThingFace" of a network that worked. The board's network (access point, page, DNS) holds some
