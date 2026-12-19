@@ -116,8 +116,8 @@ try:
                     "    const char *ca_pem;\n    uint16_t port;", "ordem")
     fails("trocar a ordem de dois campos de devui_config_t", "ordem dos campos de devui_config_t", header=swapped)
     passes("um campo novo no fim de devui_config_t", "adição: field devui_config_t.extra",
-           header=plant(HEADER, "    bool manual_tz;\n} devui_config_t;",
-                        "    bool manual_tz;\n    int extra;\n} devui_config_t;", "campo novo"))
+           header=plant(HEADER, "    bool keep_on_product_change;\n} devui_config_t;",
+                        "    bool keep_on_product_change;\n    int extra;\n} devui_config_t;", "campo novo"))
     bundle_h = os.path.join(tmp, "devui_bundle.h")
     with open(bundle_h, "w", encoding="utf-8", newline="\n") as f:
         f.write(plant(BUNDLE, "extern const unsigned long devui_bundle_size;\n",

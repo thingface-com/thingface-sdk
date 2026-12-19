@@ -1,4 +1,4 @@
-<!-- pt-BR: 3ab26e854af35b8c -->
+<!-- pt-BR: 2f8a809c2c496010 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,31 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.22.0 (19/12/2026), protocol 1.2
+
+- **A board flashed with another product's firmware lets go of the old one** (ESP32, ESP-IDF and Arduino-ESP32): the SDK keeps a mark of `project_key` and, on a boot with another (another product, or none where there was
+  one), does the factory reset as soon as the connection opens. The signed `UNPAIR` takes the board out of the old
+  account and product, and it restarts once with a new identity (the same with the factory identity), ready for a
+  pairing. The stored Wi-Fi stays. Before, it stayed in the old account and product, and the cloud served the UI, the
+  OTA and the destinations of the requests through the cloud of the previous product. The first boot with the new SDK
+  only stores the mark: no board resets by updating. `devui_config_t.keep_on_product_change` turns it off, for a
+  product that changes its own key in an update. The ESP8266 does not have it yet.
+- **Unlinking and erasing the Wi-Fi** (`devui_wifi`): with the module started before `devui_start`, the board
+  announces bit 8 of `OPTIONS` (`FORGET_WIFI`) to the cloud, and on unlinking the portal shows "Also erase the board's
+  Wi-Fi". With the request, the `HELLO_ACK` that takes the board to the limbo carries `UNOWN_WIFI` (0x68), signed by
+  the cloud as `UNOWN_SIG`; `DEVUI_EV_UNPAIRED` comes with `forget_wifi` true, and the SDK forgets the network and
+  opens the board's own (the Wi-Fi QR) right after the callback. It counts once, on the way to the limbo. On a board
+  that announces the bit, the 4410 becomes a notice without the owner key too: the limbo comes with the `HELLO_ACK` of
+  the reconnection, which carries the request
+  ([Wi-Fi from the phone](wifi-pelo-celular.md#unlinking-and-erasing-the-wi-fi)). New field `devui_event_t.forget_wifi`.
+
+### Documentation
+
+- **Requests through the cloud**: the tag of an origin that stamps the time on every answer, with the list entry's
+  `tag_ignore` (the Outlook ICS changes its `DTSTAMP` on every request); and the list that counts is the one of the
+  product the board is registered in, in the cloud, not the firmware's `project_key` one
+  ([Requests through the cloud](requisicoes-pela-nuvem.md)).
 
 ## 1.21.0 (19/12/2026), protocol 1.2
 
@@ -23,7 +48,7 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
 - **`devui fetch`** in the CLI: writes (`devui fetch push list.json --project-key pk_…`) and shows (`devui fetch get`) the
   product's destination list, with the publishing key.
 - **The protocol**: the `FETCH`, `FETCH_REPLY`, `FETCH_CHUNK` and `FETCH_WANT` frames and the `FETCH_QUOTA` in the
-  `HELLO_ACK` (spec `devui-1` §13o), with no new version: an older cloud does not announce it, and an older board
+  `HELLO_ACK` (the `devui-1` protocol specification), with no new version: an older cloud does not announce it, and an older board
   ignores it.
 
 ## 1.20.0 (19/12/2026), protocol 1.2

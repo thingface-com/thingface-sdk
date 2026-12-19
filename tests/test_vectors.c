@@ -4,7 +4,8 @@
  * The `browser` cases are the JS lib's receiver (P19): skipped here. The `order` cases are the handler of the trust
  * orders (devui_order_check, F2 T10.3), with the P-256 of OpenSSL (tests/p256.c); a build without OpenSSL skips them,
  * and says so. The `owner` cases are the rule of the signed ownership generation (devui_owner_check, F3 T4.6), and
- * since the P72 (F3 T4.9, T4.10, spec §13c.8) the steps unown (devui_owner_unown_check) and key
+ * since the P72 (F3 T4.9, T4.10, spec §13c.8) the steps unown (devui_owner_unown_check), wifi (P88,
+ * devui_owner_unown_wifi_check) and key
  * (devui_owner_key_check), with the same P-256; without OpenSSL they are skipped too. The `unpair` cases (F3 T4.13,
  * spec §13c.9, P75) are the signed UNPAIR: sign and send by devui_unpair_payload with the vectors' identity key and the
  * deterministic ECDSA of RFC 6979 (as the ports' sign), so the signature comes out byte for byte; and unpair, the api's
@@ -475,6 +476,39 @@ static void do_unown(vcase_t *c, const char *rest)
 #endif
 }
 
+/* wifi (P88, §13c.8 B2): `<UNOWN_WIFI hex (76 B) or ->`, the request of the HELLO_ACK that takes the device to the
+ * limbo, against the state of the directives: `forget`, `keep` (none came) or `keep <reason>` */
+static void do_wifi(vcase_t *c, const char *rest)
+{
+#if DEVUI_VEC_OPENSSL
+    char sighex[200];
+    uint8_t sig[DEVUI_UNOWN_SIG_LEN];
+    int ok = 1;
+    devui_crypto_t crypto = owner_crypto();
+    devui_owner_verdict_t v;
+    finish_recv(c);
+    c->n_recv++;
+    if (sscanf(rest, "%199s", sighex) != 1 ||
+        (strcmp(sighex, "-") != 0 && (unhex(sighex, sig, sizeof sig, &ok) != sizeof sig || !ok))) {
+        fail(c, "(wifi válido)", rest);
+        return;
+    }
+    v = devui_owner_unown_wifi_check(&crypto, (const uint8_t(*)[65])c->wkeys, c->wn_keys, c->odevice, c->wstored,
+                                     strcmp(sighex, "-") == 0 ? NULL : sig);
+    if (v == DEVUI_OWNER_OK) {
+        strcpy(c->actual, "forget");
+    } else if (v == DEVUI_OWNER_UNSIGNED) {
+        strcpy(c->actual, "keep");
+    } else {
+        sprintf(c->actual, "keep %s", devui_owner_reason_name(v));
+    }
+    c->actual_pending = 1;
+#else
+    (void)c;
+    (void)rest;
+#endif
+}
+
 /* key (P72, §13c.8 A1): `<seq> <point hex> <OWNER_SIG hex>`, an OWNER_KEY the receiver took: `keys seq=<n>
  * keys=<fingerprint>,<fingerprint>` (the new key, then the one that signed it) or `ignore <reason>` */
 static void do_key(vcase_t *c, const char *rest)
@@ -917,6 +951,8 @@ int main(int argc, char **argv)
             do_owner(&c, l + 6);
         } else if (strcmp(c.role, "owner") == 0 && strncmp(l, "unown ", 6) == 0) {
             do_unown(&c, l + 6);
+        } else if (strcmp(c.role, "owner") == 0 && strncmp(l, "wifi ", 5) == 0) {
+            do_wifi(&c, l + 5);
         } else if (strcmp(c.role, "owner") == 0 && strncmp(l, "key ", 4) == 0) {
             do_key(&c, l + 4);
         } else if (strcmp(c.role, "owner") == 0 && owner_directive(&c, l) != 0) {

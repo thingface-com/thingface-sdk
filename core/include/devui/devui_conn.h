@@ -370,6 +370,10 @@ typedef struct {
     const char *url;  /* CODE, ACCEPTED: the stored PAIR_BASE_URL + "?c=" + code ("&c=" when the base has a "?"
                        * already); NULL when no base was ever received */
     uint16_t ttl_s;   /* CODE, ACCEPTED: seconds the code has left; BUTTON: the window */
+    /* UNPAIRED: the end of the ownership asked to forget the stored network (UNOWN_WIFI, P88, spec §13c.8, B2), and the
+     * request was taken (it verified, or the device has no owner keys); only on a device that set FORGET_WIFI in its
+     * options, and only on the HELLO_ACK that took it to the limbo. false on a 4410 or a reset */
+    bool forget_wifi;
 } devui_pair_event_t;
 
 typedef struct {
@@ -658,6 +662,10 @@ typedef struct devui_conn_s {
     uint8_t okeys[2][65];
     bool unown_kept;        /* P72 B: the last HELLO_ACK said OWNED = 0 with no UNOWN_SIG that verifies, and the device
                              * kept its owner: owned for what it does (no code), no session from the cloud meanwhile */
+    bool owner_stored;      /* the last change of owner (owner_set) reached the storage (P88: a limbo not stored
+                             * never forgets the network) */
+    bool forget_wifi;       /* P88: the HELLO_ACK being read asked to forget the network and the request was taken;
+                             * given with the UNPAIRED of that HELLO_ACK only (pair_after_hello_ack) */
     bool pair_active;       /* devui_conn_pair_begin: a code is kept alive while in the limbo */
     char pair_code[9];      /* the current code, NUL-terminated; "" = none */
     uint64_t pair_expires;  /* when it ends: DEVUI_PAIR_TTL_S after it was born */

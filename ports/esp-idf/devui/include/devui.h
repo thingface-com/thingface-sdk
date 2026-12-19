@@ -232,6 +232,14 @@ typedef struct {
     /* PREFS: the owner account's preferences, as now kept (devui_prefs_t), or NULL when the limbo erased them; NULL in
      * the other events. Added with the P83. */
     const struct devui_prefs *prefs;
+    /* UNPAIRED: the owner who unlinked the device in the portal asked to erase its Wi-Fi too (P88). With devui_wifi
+     * running (started before devui_start), the SDK forgets the stored network and opens the board's own by itself,
+     * right after this callback: the app erases here what it keeps of its own, nothing more. Without devui_wifi the
+     * cloud never asks (the portal offers it only to a board that announced it). false in the other events and on
+     * devui_factory_reset. With devui_wifi the cloud's 4410 is only a notice, as with owner keys: the UNPAIRED comes
+     * with the HELLO_ACK of the reconnection, which carries the request; a board paired again before that HELLO_ACK
+     * (a resale redeemed in those seconds) gets OWNER_CHANGED instead, never this request. Added with the P88. */
+    bool forget_wifi;
 } devui_event_t;
 
 /* The owner account's preferences (T20.1 of the time zone, spec devui.1 §13l, P83), each a NUL-terminated ASCII text
@@ -322,6 +330,14 @@ typedef struct {
      * touches TZ, and the app does with devui_prefs_t.posix_tz what it wants (a zone of its own, a menu of the
      * product). Added with the P83. */
     bool manual_tz;
+    /* The board flashed with another product's firmware (P89): the SDK keeps a mark of project_key in its NVS, and a
+     * boot whose project_key differs (another product, or none where there was one, or one where there was none) does
+     * a factory reset as soon as the connection opens: the signed UNPAIR takes the board out of the old account and
+     * product, the SDK's data go (the stored Wi-Fi, the app's, stays), and the board restarts once, with a new device_id
+     * (the same with CONFIG_DEVUI_FACTORY_ID) waiting for a pairing. The first boot with an SDK of before only stores
+     * the mark: no board resets by updating the SDK. false, the default: on. true: the board keeps its identity, owner
+     * and product (a product that changes its own key in an update). Added with the P89. */
+    bool keep_on_product_change;
 } devui_config_t;
 
 /* The service's endpoint, the one of every release build (Q16): gw-v1.thingface.com since the 0.6.1 (TM.8, 19/11),

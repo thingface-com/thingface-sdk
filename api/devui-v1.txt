@@ -81,6 +81,7 @@ field devui_event_t.order_reason | uint8_t order_reason
 field devui_event_t.order_seq | uint32_t order_seq
 field devui_event_t.session_kind | uint8_t session_kind
 field devui_event_t.prefs | const struct devui_prefs *prefs
+field devui_event_t.forget_wifi | bool forget_wifi
 struct devui_prefs_t | typedef struct devui_prefs devui_prefs_t
 field devui_prefs_t.time_zone | char time_zone[65]
 field devui_prefs_t.posix_tz | char posix_tz[65]
@@ -112,6 +113,7 @@ field devui_config_t.port | uint16_t port
 field devui_config_t.ca_pem | const char *ca_pem
 field devui_config_t.vault | bool vault
 field devui_config_t.manual_tz | bool manual_tz
+field devui_config_t.keep_on_product_change | bool keep_on_product_change
 macro DEVUI_RELEASE_HOST | #define DEVUI_RELEASE_HOST "gw-v1.thingface.com"
 macro DEVUI_RELEASE_PORT | #define DEVUI_RELEASE_PORT 443
 macro DEVUI_CONFIG_DEFAULT [CONFIG_DEVUI_ENDPOINT_TEST] | #define DEVUI_CONFIG_DEFAULT() {.host = CONFIG_DEVUI_ENDPOINT_HOST, .port = CONFIG_DEVUI_ENDPOINT_PORT}

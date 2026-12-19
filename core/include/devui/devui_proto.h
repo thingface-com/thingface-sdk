@@ -179,6 +179,11 @@ extern "C" {
  * vault mode included: the preferences are no clear text of a tab), but not in the 1.0 mode. The cloud sends PREFS only
  * on a connection whose HELLO had it. */
 #define DEVUI_OPT_PREFS 0x80u
+/* Bit 8, FORGET_WIFI (P88, spec §13c.8, B2): the device forgets its stored network when the end of the ownership asks
+ * (UNOWN_WIFI). Set by the port when the module of the network from a phone runs (devui_wifi), never by the app; with
+ * it the 4410 is only a notice on a device with no owner keys too: the limbo comes with the next HELLO_ACK, which
+ * carries the request. */
+#define DEVUI_OPT_FORGET_WIFI 0x100u
 #define DEVUI_TLV_ORDER_SEQ 0x26u /* u32 in the HELLO: the highest SEQ of a trust order accepted (F2, 1.2, §13b.6, P59) */
 /* u32 (F3 T4.10, §13c.8, P72): in the HELLO of a device with the build's owner keys, the highest OWNER_KEY sequence it
  * accepted (0: none); in OWNER_KEY, the sequence of the key it brings */
@@ -252,6 +257,10 @@ extern "C" {
  * || the owner key's fingerprint || r || s over that generation's end (devui_owner.h) */
 #define DEVUI_TLV_UNOWN_SIG 0x66u
 #define DEVUI_UNOWN_SIG_LEN 76u
+/* 76 B as UNOWN_SIG, over "devui.1/unown-wifi\0" || device_id || OWNER_GEN (§13c.8, B2, P88): in the HELLO_ACK with
+ * OWNED = 0 of a device that set bit 8 of OPTIONS (FORGET_WIFI), the end of the ownership asks it to forget its stored
+ * network; read only on the HELLO_ACK that takes it to the limbo */
+#define DEVUI_TLV_UNOWN_WIFI 0x68u
 #define DEVUI_TLV_OWNER_KEY_POINT 0x67u /* 65 B, in OWNER_KEY: the new owner key, an uncompressed P-256 point */
 #define DEVUI_TLV_CREDIT_BYTES 0x70u
 #define DEVUI_TLV_ACK_LEVEL 0x71u

@@ -216,6 +216,7 @@ static const tlv_rule_t tlv_rules[] DEVUI_RODATA = {
     {DEVUI_TLV_ORDER_OBJECT, 0, DEVUI_TRUST_ORDER_MAX - 3u},
     {DEVUI_TLV_UNOWN_SIG, DEVUI_UNOWN_SIG_LEN, 0},
     {DEVUI_TLV_OWNER_KEY_POINT, 65, 0},
+    {DEVUI_TLV_UNOWN_WIFI, DEVUI_UNOWN_SIG_LEN, 0},
     {DEVUI_TLV_CREDIT_BYTES, 4, 0},
     {DEVUI_TLV_ACK_LEVEL, 1, 0},
     {DEVUI_TLV_ERROR_CODE, 2, 0},
@@ -348,7 +349,8 @@ bool devui_tlv_allowed(uint8_t frame_type, uint8_t t)
         return t == DEVUI_TLV_BUNDLE_STATUS || t == DEVUI_TLV_OFFSET ||
                in_range(t, DEVUI_TLV_OWNED, DEVUI_TLV_UPDATE_ADVISED) || t == DEVUI_TLV_PAIR_BASE_URL ||
                t == DEVUI_TLV_REFUSAL || t == DEVUI_TLV_OWNER_GEN || t == DEVUI_TLV_OWNER_SIG ||
-               t == DEVUI_TLV_AUDIT_QUOTA || t == DEVUI_TLV_UNOWN_SIG || t == DEVUI_TLV_FETCH_QUOTA;
+               t == DEVUI_TLV_AUDIT_QUOTA || t == DEVUI_TLV_UNOWN_SIG || t == DEVUI_TLV_UNOWN_WIFI ||
+               t == DEVUI_TLV_FETCH_QUOTA;
     case DEVUI_T_PAIR:
         return in_range(t, DEVUI_TLV_PAIR_OP, DEVUI_TLV_PAIR_RESULT);
     case DEVUI_T_SESSION_OPEN:

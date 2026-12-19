@@ -9,8 +9,10 @@ pediria fica livre, e no ESP8266, onde um segundo TLS nem cabe, o recurso funcio
 
 A lista de destinos é do **produto**, nunca do firmware: uma placa, mesmo adulterada, não alcança nada fora dela. Cada
 entrada diz o host exato, o começo do caminho, os métodos, os cabeçalhos que a placa pode mandar, o teto da resposta e
-o intervalo mínimo entre dois pedidos da mesma placa ao mesmo endereço. Há dois caminhos, que gravam a mesma lista, com
-uma versão própria:
+o intervalo mínimo entre dois pedidos da mesma placa ao mesmo endereço. Vale a lista do produto em que a placa está
+**registrada na nuvem** (o que a página do dispositivo no console mostra), nunca o do `project_key` do firmware: uma
+placa que veio de outro produto pede com a lista dele até ser trocada de produto nessa página. Há dois caminhos, que
+gravam a mesma lista, com uma versão própria:
 
 - no console: **Desenvolvedor** > o produto > a aba **Acesso à internet pela nuvem**;
 - na CLI do SDK, com a chave de publicação do produto:
@@ -30,7 +32,8 @@ O arquivo:
     "methods": ["GET"],
     "headers": ["Accept"],
     "max_bytes": 131072,
-    "min_interval_s": 60
+    "min_interval_s": 60,
+    "tag_ignore": ["DTSTAMP:"]
   },
   {
     "host": "api.exemplo.com.br",
@@ -83,8 +86,11 @@ corpo). O callback roda na task do SDK (no ESP8266, no `loop()`): curto, sem `Se
 - **Os eventos:** `DEVUI_FETCH_HEAD` quando a resposta chega, `DEVUI_FETCH_DATA` com o corpo em ordem, em pedaços de
   até um quadro (cerca de 1 KB), e `DEVUI_FETCH_END` **uma vez**. Sem resposta (a conexão caiu, nada veio em 45 s),
   só o `END`, com `DEVUI_FETCH_UNAVAILABLE`. O SDK não guarda o corpo: leia-o enquanto chega.
-- **"Só se mudou":** passe em `tag` o SHA-256 do último corpo que a placa leu inteiro (o `e->tag` do `HEAD`). Se nada
-  mudou, a resposta é `DEVUI_FETCH_SAME`, sem corpo, mesmo de um servidor que não manda `ETag`.
+- **"Só se mudou":** passe em `tag` a marca do último corpo que a placa leu inteiro (o `e->tag` do `HEAD`). Se nada
+  mudou, a resposta é `DEVUI_FETCH_SAME`, sem corpo, mesmo de um servidor que não manda `ETag`. A marca é o SHA-256 do
+  corpo; com `tag_ignore` na entrada da lista, é o SHA-256 do corpo sem as linhas que começam com aqueles textos (e sem
+  as de continuação delas). É para a origem que carimba a hora em cada resposta, como o `DTSTAMP` de um ICS do Outlook:
+  sem isso, o "igual" nunca viria. O corpo que chega à placa é sempre o inteiro.
 - **Os resultados:** `DEVUI_FETCH_OK` (a origem respondeu; o status HTTP em `e->status`, inclusive 4xx e 5xx),
   `DEVUI_FETCH_SAME`, `DEVUI_FETCH_INVALID` (fora da entrada da lista), `DEVUI_FETCH_FORBIDDEN` (fora da lista, sem
   dono ou desligado), `DEVUI_FETCH_QUOTA` (a franquia do mês), `DEVUI_FETCH_LIMIT` (um teto: espere
@@ -121,4 +127,4 @@ URL: ela viaja até a nuvem.
 A placa manda o quadro `FETCH` pela conexão; a nuvem confere o dono, a lista do produto, os tetos e a franquia, faz a
 requisição e devolve o `FETCH_REPLY` e o corpo em `FETCH_CHUNK`, pelo crédito que a placa dá (`FETCH_WANT`). Num Wi-Fi
 com perda, o TCP retransmite o que estava a caminho; a placa só repete o pedido de crédito depois de 10 s sem byte novo
-e só desiste depois de 120 s com a conexão de pé. O fio está na especificação `devui-1`, §13o.
+e só desiste depois de 120 s com a conexão de pé. O fio está na especificação do protocolo `devui-1`.

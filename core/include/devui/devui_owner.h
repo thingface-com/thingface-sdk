@@ -59,6 +59,15 @@ devui_owner_verdict_t devui_owner_check(const devui_crypto_t *crypto, const uint
 devui_owner_verdict_t devui_owner_unown_check(const devui_crypto_t *crypto, const uint8_t (*keys)[65], size_t n_keys,
                                               const uint8_t device_id[16], uint32_t gen, const uint8_t *sig);
 
+/* The request to forget the stored network that comes with the end of the ownership (spec §13c.8, B2, P88): `sig` the
+ * 76 bytes of UNOWN_WIFI (NULL: absent), read only on the HELLO_ACK that takes the device from its owner to the limbo.
+ * DEVUI_OWNER_OK when the network goes: with no owner keys or no generation kept (gen 0), as it came (the trust of the
+ * unlink itself); with them, the rules of UNOWN_SIG over the label "devui.1/unown-wifi" (STALE, KEY, SIGNATURE).
+ * UNSIGNED when it is absent: the network stays. */
+devui_owner_verdict_t devui_owner_unown_wifi_check(const devui_crypto_t *crypto, const uint8_t (*keys)[65],
+                                                   size_t n_keys, const uint8_t device_id[16], uint32_t gen,
+                                                   const uint8_t *sig);
+
 /* An OWNER_KEY with the sequence seq and the new point (65 B), against the sequence the device keeps (stored, 0:
  * none), in the order of the spec (§13c.8, A1): STALE when seq is not above it (no P-256 for a replay); KEY, SIGNATURE;
  * POINT when the point is not an uncompressed point of P-256 (crypto->verify with no signature); else DEVUI_OWNER_OK

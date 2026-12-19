@@ -146,8 +146,8 @@ class Controls(unittest.TestCase):
         self.fails_with("DEVUI_EV_FOO sem documentação")
 
     def test_a_new_struct_member_without_a_comment_fails(self):
-        self.edit(devui_docs.HEADER, "    const struct devui_prefs *prefs;\n} devui_event_t;",
-                  "    const struct devui_prefs *prefs;\n\n    uint32_t foo;\n} devui_event_t;")
+        self.edit(devui_docs.HEADER, "    bool forget_wifi;\n} devui_event_t;",
+                  "    bool forget_wifi;\n\n    uint32_t foo;\n} devui_event_t;")
         self.fails_with("devui_event_t.foo sem documentação")
 
     def test_a_renamed_symbol_leaves_no_stale_exemption(self):

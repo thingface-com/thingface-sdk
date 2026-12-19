@@ -132,6 +132,24 @@ e o ESP-IDF compila com `-Werror=switch`. O callback roda na task do módulo ou 
 e volte. A senha da rede da placa vem
 só no `DEVUI_WIFI_SETUP_OPEN`, e o SDK nunca a põe no log.
 
+## Desvincular e apagar o Wi-Fi
+
+Com o módulo ligado antes do `devui_start` (como nos exemplos), a placa diz à nuvem que sabe esquecer a rede, e o
+portal mostra, ao desvincular, a opção **Apagar também o Wi-Fi da placa**, que vem marcada:
+
+- **marcada:** a placa sai da conta, esquece a rede guardada e abre a rede dela, com o QR do Wi-Fi, como saiu da
+  fábrica. Quem a pegar configura a rede pelo celular e vincula a placa à conta dele;
+- **desmarcada:** a placa sai da conta, continua na rede e mostra o QR para vincular a uma conta, como antes.
+
+O app não escreve nada para isso: o próprio SDK esquece a rede e abre a da placa logo depois do callback do
+`DEVUI_EV_UNPAIRED`, que traz `forget_wifi` verdadeiro. Use o campo para apagar ali o que o app guarda dele mesmo.
+A placa desligada no desvínculo recebe o pedido quando volta a conectar.
+
+O pedido vem assinado pela nuvem, como o próprio desvínculo, e só vale uma vez, na passagem da placa para "sem dono":
+depois disso, a rede nova que a pessoa der fica. A placa sem o módulo, ou com um SDK anterior à 1.21.0, não anuncia,
+e o portal nem mostra a opção. O reset de fábrica pela própria placa (`devui_factory_reset`) segue como está: a rede
+fica com o app.
+
 ## A rede da placa
 
 - **O nome:** o prefixo do app, um hífen e 4 caracteres. Com `DEVUI_WIFI_PASS_EACH_OPEN`, os 4 são sorteados a cada

@@ -1,4 +1,4 @@
-<!-- pt-BR: 44b36e33fc24b9c2 -->
+<!-- pt-BR: a301e93415a32e62 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Requests through the cloud
 
@@ -12,8 +12,10 @@ feature works the same. The complete example is
 
 The list of destinations belongs to the **product**, never to the firmware: a board, even a tampered one, reaches
 nothing off it. Each entry gives the exact host, the start of the path, the methods, the headers the board may send,
-the answer's ceiling and the minimum interval between two requests of the same board to the same address. Two ways
-write the same list, with a version of its own:
+the answer's ceiling and the minimum interval between two requests of the same board to the same address. The list
+that counts is the one of the product the board is **registered in, in the cloud** (what the device's page in the
+console shows), never the one of the firmware's `project_key`: a board that came from another product asks with that
+product's list until it is moved on that page. Two ways write the same list, with a version of its own:
 
 - in the console: **Developer** > the product > the tab **Internet access through the cloud**;
 - in the SDK's CLI, with the product's publication key:
@@ -33,7 +35,8 @@ The file:
     "methods": ["GET"],
     "headers": ["Accept"],
     "max_bytes": 131072,
-    "min_interval_s": 60
+    "min_interval_s": 60,
+    "tag_ignore": ["DTSTAMP:"]
   },
   {
     "host": "api.exemplo.com.br",
@@ -86,8 +89,12 @@ and a body). The callback runs in the SDK's task (on the ESP8266, in `loop()`): 
 - **The events:** `DEVUI_FETCH_HEAD` when the answer comes, `DEVUI_FETCH_DATA` with the body in order, in pieces of up
   to a frame (about 1 KB), and `DEVUI_FETCH_END` **once**. With no answer (the connection dropped, nothing came in
   45 s), only the `END`, with `DEVUI_FETCH_UNAVAILABLE`. The SDK keeps no copy of the body: read it as it comes.
-- **"Only if it changed":** pass in `tag` the SHA-256 of the last body the board read whole (the `e->tag` of the
-  `HEAD`). If nothing changed, the answer is `DEVUI_FETCH_SAME`, with no body, even from a server that sends no `ETag`.
+- **"Only if it changed":** pass in `tag` the tag of the last body the board read whole (the `e->tag` of the `HEAD`).
+  If nothing changed, the answer is `DEVUI_FETCH_SAME`, with no body, even from a server that sends no `ETag`. The tag
+  is the body's SHA-256; with `tag_ignore` in the list's entry, it is the SHA-256 of the body without the lines that
+  start with those texts (and without their continuation lines). It is for an origin that stamps the time on every
+  answer, like the `DTSTAMP` of an Outlook ICS: without it, "same" would never come. The body the board gets is always
+  the whole one.
 - **The results:** `DEVUI_FETCH_OK` (the origin answered; the HTTP status in `e->status`, 4xx and 5xx too),
   `DEVUI_FETCH_SAME`, `DEVUI_FETCH_INVALID` (off the list's entry), `DEVUI_FETCH_FORBIDDEN` (off the list, no owner,
   or turned off), `DEVUI_FETCH_QUOTA` (the month's allowance), `DEVUI_FETCH_LIMIT` (a ceiling: wait
@@ -126,4 +133,4 @@ The board sends the `FETCH` frame over the connection; the cloud checks the owne
 and the allowance, makes the request and returns the `FETCH_REPLY` and the body in `FETCH_CHUNK`, by the credit the
 board gives (`FETCH_WANT`). On a Wi-Fi with loss, TCP retransmits what was on its way; the board repeats its credit
 request only after 10 s with no new byte and gives up only after 120 s with the connection up. The wire is in the
-`devui-1` specification, §13o.
+`devui-1` protocol specification.

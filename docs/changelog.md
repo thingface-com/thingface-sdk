@@ -7,6 +7,30 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.22.0 (19/12/2026), protocolo 1.2
+
+- **A placa gravada com o firmware de outro produto se solta do antigo** (ESP32, ESP-IDF e Arduino-ESP32):
+  o SDK guarda uma marca da `project_key` e, num boot com outra (outro produto, ou nenhuma onde havia uma), faz o
+  reset de fábrica assim que a conexão abre. O `UNPAIR` assinado tira a placa da conta e do produto antigos, e ela
+  reinicia uma vez com identidade nova (a mesma com a identidade de fábrica), pronta para o pareamento. O Wi-Fi
+  guardado fica. Antes, ela seguia na conta e no produto antigos, e a nuvem servia a interface, o OTA e os destinos
+  das requisições pela nuvem do produto anterior. O primeiro boot com o SDK novo só grava a marca: nenhuma placa se
+  reseta ao atualizar. `devui_config_t.keep_on_product_change` desliga isso, para o produto que troca a própria chave
+  numa atualização. O ESP8266 ainda não tem.
+- **Desvincular e apagar o Wi-Fi** (`devui_wifi`): com o módulo ligado antes do `devui_start`, a placa anuncia
+  à nuvem o bit 8 do `OPTIONS` (`FORGET_WIFI`), e o portal mostra, ao desvincular, "Apagar também o Wi-Fi da placa".
+  Com o pedido, o `HELLO_ACK` que leva a placa ao limbo traz o `UNOWN_WIFI` (0x68), assinado pela nuvem como o
+  `UNOWN_SIG`; o `DEVUI_EV_UNPAIRED` vem com `forget_wifi` verdadeiro, e o SDK esquece a rede e abre a da placa (o QR do
+  Wi-Fi) logo depois do callback. Vale uma vez só, na passagem para o limbo. Na placa que anuncia o bit, o 4410 passa
+  a ser aviso também sem a chave de posse: o limbo vem com o `HELLO_ACK` da reconexão, que traz o pedido
+  ([Wi-Fi pelo celular](wifi-pelo-celular.md#desvincular-e-apagar-o-wi-fi)). Campo novo `devui_event_t.forget_wifi`.
+
+### Documentação
+
+- **Requisições pela nuvem**: a marca de uma origem que carimba a hora em cada resposta, com o `tag_ignore` da entrada
+  da lista (o ICS do Outlook muda o `DTSTAMP` a cada pedido); e a lista que vale é a do produto em que a placa está
+  registrada na nuvem, não a do `project_key` do firmware ([Requisições pela nuvem](requisicoes-pela-nuvem.md)).
+
 ## 1.21.0 (19/12/2026), protocolo 1.2
 
 - **Requisições pela nuvem** (`devui_fetch`, `devui_fetch_get`; `DevUI.fetch` e `DevUI.fetchGet` no Arduino): a placa
@@ -20,7 +44,7 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 - **`devui fetch`** na CLI: grava (`devui fetch push lista.json --project-key pk_…`) e mostra (`devui fetch get`) a lista
   de destinos do produto, pela chave de publicação.
 - **O protocolo**: os quadros `FETCH`, `FETCH_REPLY`, `FETCH_CHUNK` e `FETCH_WANT` e o `FETCH_QUOTA` no `HELLO_ACK`
-  (spec `devui-1` §13o), sem versão nova: uma nuvem anterior não anuncia o recurso, e a placa anterior o ignora.
+  (especificação do protocolo `devui-1`), sem versão nova: uma nuvem anterior não anuncia o recurso, e a placa anterior o ignora.
 
 ## 1.20.0 (19/12/2026), protocolo 1.2
 

@@ -1402,6 +1402,24 @@ void devui_wifi_setup_on_event(const devui_event_t *ev)
     unlock();
 }
 
+/* For the SDK (devui_esp.c, P88; weak there, so an app without this module links none of it): whether the module runs,
+ * which devui_start reads to announce FORGET_WIFI, and the forgetting an unlink with the request does by itself. */
+bool devui_wifi_port_running(void);
+void devui_wifi_port_forget(void);
+
+bool devui_wifi_port_running(void)
+{
+    return g != NULL;
+}
+
+void devui_wifi_port_forget(void)
+{
+    esp_err_t err = devui_wifi_setup_forget();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "o desvínculo pediu para apagar o Wi-Fi, e a rede da placa não abriu (%s)", esp_err_to_name(err));
+    }
+}
+
 esp_err_t devui_wifi_setup_open(void)
 {
     if (g == NULL) {

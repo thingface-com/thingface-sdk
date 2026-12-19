@@ -1,4 +1,4 @@
-<!-- pt-BR: c920a9108b3519b2 -->
+<!-- pt-BR: 744d0a9b2b23dbaa -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Wi-Fi from the phone
 
@@ -134,6 +134,25 @@ Keep a `default` in a `switch` over the events: a newer version may add one (`CO
 builds with `-Werror=switch`. The callback runs in the module's task or in the `esp_timer` task: copy what you need and
 return. The board's network
 password comes only in `DEVUI_WIFI_SETUP_OPEN`, and the SDK never logs it.
+
+## Unlinking and erasing the Wi-Fi
+
+With the module started before `devui_start` (as in the examples), the board tells the cloud it can forget its
+network, and on unlinking the portal shows the option **Also erase the board's Wi-Fi**, checked:
+
+- **checked:** the board leaves the account, forgets its stored network and opens its own, with the Wi-Fi QR, as it
+  left the factory. Whoever takes it sets the network up from a phone and links the board to their account;
+- **unchecked:** the board leaves the account, stays on its network and shows the QR to link it to an account, as
+  before.
+
+The app writes nothing for it: the SDK itself forgets the network and opens the board's own right after the callback of
+`DEVUI_EV_UNPAIRED`, which brings `forget_wifi` true. Use the field to erase there what the app keeps of its own. A
+board that was off at the unlink gets the request when it connects again.
+
+The request comes signed by the cloud, as the unlink itself, and counts once, when the board goes to "no owner": after
+that, the new network a person gives stays. A board without the module, or with an SDK before 1.21.0, does not announce
+it, and the portal does not even show the option. The board's own factory reset (`devui_factory_reset`) stays as it is:
+the network stays with the app.
 
 ## The board's network
 

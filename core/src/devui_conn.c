@@ -39,6 +39,12 @@ static bool owned_now(const devui_conn_t *c)
     return c->owner == OWNER_OWNED || c->owner_unsigned || c->unown_kept;
 }
 
+/* FORGET_WIFI announced (P88, §13c.8, B2): never in the 1.0 mode, which sends only the app's bits of before. */
+static bool forget_wifi_on(const devui_conn_t *c)
+{
+    return (c->cfg.options & DEVUI_OPT_FORGET_WIFI) != 0u && !c->cfg.proto_1_0;
+}
+
 /* The build's owner keys, in a mode that reads them (F3 T4.6): the signed ownership, and with it the P72 (§13c.8). */
 static bool owner_keys_on(const devui_conn_t *c)
 {
@@ -383,7 +389,7 @@ static bool hello_tlvs(devui_conn_t *c, uint8_t *p, size_t cap, size_t *used, bo
             sdk = DEVUI_OPT_UNPAIR_SIGNED | DEVUI_OPT_VAULT | DEVUI_OPT_PREFS;
         }
 #endif
-        options = k->options | (k->proto_1_0 ? 0u : sdk);
+        options = (k->proto_1_0 ? k->options & ~(uint32_t)DEVUI_OPT_FORGET_WIFI : k->options | sdk); /* P88: not in 1.0 */
         ok = options == 0 || put_u32(p, cap, used, DEVUI_TLV_OPTIONS, options);
     }
 #if DEVUI_TRUST_ORDERS
@@ -2660,6 +2666,7 @@ static void pair_emit(devui_conn_t *c, devui_pair_ev_kind_t kind, uint16_t ttl_s
     memset(&e, 0, sizeof e);
     e.kind = kind;
     e.ttl_s = ttl_s;
+    e.forget_wifi = kind == DEVUI_PAIR_EV_UNPAIRED && c->forget_wifi;
     if (kind == DEVUI_PAIR_EV_CODE || kind == DEVUI_PAIR_EV_ACCEPTED) {
         size_t n = strlen(c->pair_base);
         e.code = c->pair_code;
@@ -3007,8 +3014,9 @@ static void owner_set(devui_conn_t *c, uint8_t owner)
         return;
     }
     c->owner = owner;
-    if (c->hal.storage.store == NULL ||
-        c->hal.storage.store(c->hal.storage.ctx, DEVUI_STORE_OWNER_KEY, &owner, 1) != DEVUI_OK) {
+    c->owner_stored = c->hal.storage.store != NULL &&
+                      c->hal.storage.store(c->hal.storage.ctx, DEVUI_STORE_OWNER_KEY, &owner, 1) == DEVUI_OK;
+    if (!c->owner_stored) {
         log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("owner not stored"));
     }
 #if DEVUI_VAULT
@@ -3201,6 +3209,40 @@ static bool unown_kept(devui_conn_t *c, const uint8_t *payload, size_t len)
     return true;
 }
 
+/* The request to forget the stored network (P88, spec §13c.8, B2), read on the HELLO_ACK before its generation is
+ * erased: only on a device that announced FORGET_WIFI, only when this HELLO_ACK takes it from its owner to the limbo
+ * (OWNED = 0, the owner it had, and not kept by unown_kept), so the HELLO_ACKs that follow in the limbo, which carry it
+ * again, never forget the network a person has just given. With owner keys and a generation kept, only one that
+ * verifies (the rules of UNOWN_SIG, devui_owner_unown_wifi_check); without them, as it came. A refused one is logged,
+ * never an ERROR, and the limbo goes on with the network kept. */
+static bool forget_wifi_taken(devui_conn_t *c, uint8_t was, const uint8_t *payload, size_t len)
+{
+    devui_tlv_t t, s;
+    devui_owner_verdict_t v;
+    const uint8_t (*keys)[65] = NULL;
+    size_t n = 0;
+    if (!forget_wifi_on(c) || was != OWNER_OWNED || c->unown_kept ||
+        !tlv_get_in(DEVUI_T_HELLO_ACK, payload, len, DEVUI_TLV_OWNED, &t) || t.value[0] != 0u ||
+        !tlv_get_in(DEVUI_T_HELLO_ACK, payload, len, DEVUI_TLV_UNOWN_WIFI, &s)) {
+        return false;
+    }
+    if (owner_keys_on(c)) {
+        keys = owner_keys(c, &n);
+    }
+    v = devui_owner_unown_wifi_check(&c->hal.crypto, keys, n, c->device_id, c->owner_gen, s.value);
+    if (v == DEVUI_OWNER_OK) {
+        log_msg(c, DEVUI_LOG_INFO, DEVUI_STR("unlink asks to forget the stored network (UNOWN_WIFI)"));
+        return true;
+    }
+    log_owner_ignored(c,
+                      v == DEVUI_OWNER_STALE   ? DEVUI_STR("forget_wifi ignored (stale): the network stays; generation ")
+                      : v == DEVUI_OWNER_KEY   ? DEVUI_STR("forget_wifi ignored (key): the network stays; generation ")
+                                               : DEVUI_STR("forget_wifi ignored (signature): the network stays; "
+                                                           "generation "),
+                      c->owner_gen);
+    return false;
+}
+
 /* OWNER_KEY (F3 T4.10, spec §13c.8, P72 A1): the cloud's next owner key, signed by one the device has. Its sequence
  * only rises (one not above the kept one is "stale", checked before the P-256). Accepted, the new key is the current
  * one and the one that signed it the second, until the next change; both, with the sequence, go to the storage before
@@ -3286,8 +3328,15 @@ static void pair_after_hello_ack(devui_conn_t *c, uint8_t was)
     if (was == OWNER_LIMBO && c->owner == OWNER_OWNED) {
         pair_emit(c, DEVUI_PAIR_EV_PAIRED, 0);
     } else if (was == OWNER_OWNED && c->owner == OWNER_LIMBO) {
-        pair_emit(c, DEVUI_PAIR_EV_UNPAIRED, 0);
+        if (c->forget_wifi && !c->owner_stored) {
+            /* P88: the limbo not stored would come back as an owner at the next boot, and the HELLO_ACKs of the limbo
+             * (which bring the request again) would forget the network a person gives meanwhile: the network stays */
+            log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("forget_wifi ignored: the limbo was not stored; the network stays"));
+            c->forget_wifi = false;
+        }
+        pair_emit(c, DEVUI_PAIR_EV_UNPAIRED, 0); /* with the request to forget the network, if it came (P88) */
     }
+    c->forget_wifi = false; /* only the UNPAIRED of this HELLO_ACK carries it */
     if (owned_now(c) && (c->store_has_code || c->kept_code[0] != '\0')) {
         pair_forget(c); /* paired (here, or while it was off): no code comes back at the next boot */
     }
@@ -3618,6 +3667,7 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
             return;
         }
         c->unown_kept = unown_kept(c, o->data, o->len); /* before anything of it is taken (P72 B) */
+        c->forget_wifi = forget_wifi_taken(c, was, o->data, o->len); /* before its generation is erased (P88) */
         params_default(c);
         apply_params(c, h->type, o->data, o->len);
         devui_backoff_connected(&c->backoff, now_ms(c));
@@ -4602,12 +4652,18 @@ void devui_conn_on_closed(devui_conn_t *c, uint16_t code)
         return;
     }
     c->button_open = false; /* a CONFIRM only goes on the connection its BUTTON came on */
+    c->forget_wifi = false; /* P88: the request is of a HELLO_ACK of this connection, never of a 4410's UNPAIRED */
     if (code == DEVUI_CODE_UNLINKED && c->owner == OWNER_OWNED && owner_keys_on(c) && c->owner_gen != 0u) {
         /* P72 B (answer 2 of 27/10): with owner keys and a generation kept, the 4410 is only a notice; the limbo comes
          * by the next HELLO_ACK, with OWNED = 0 and an UNOWN_SIG that verifies (unown_kept). The normal backoff. */
         log_msg(c, DEVUI_LOG_INFO,
                 DEVUI_STR("closed with 4410 (unlinked): a notice; the owner stays until a HELLO_ACK with a signed "
                           "unown (UNOWN_SIG)"));
+    } else if (code == DEVUI_CODE_UNLINKED && c->owner == OWNER_OWNED && forget_wifi_on(c)) {
+        /* P88 (§13c.8, B2): the 4410 says nothing of the network; the HELLO_ACK of the reconnection takes the device to
+         * the limbo, with the request to forget it if the owner asked. The normal backoff. */
+        log_msg(c, DEVUI_LOG_INFO,
+                DEVUI_STR("closed with 4410 (unlinked): a notice; the limbo comes with the next HELLO_ACK"));
     } else if (code == DEVUI_CODE_UNLINKED && c->owner == OWNER_OWNED) {
         owner_set(c, OWNER_LIMBO); /* unlinked by the cloud: back to the limbo with the same key (spec §6.4) */
         owner_gen_store(c, 0u);    /* the next pairing is PAIRED, not a change of owner (§13b.1) */

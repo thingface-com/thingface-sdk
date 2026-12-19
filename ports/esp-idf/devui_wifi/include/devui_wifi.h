@@ -99,7 +99,9 @@ typedef struct {
 
 /* Starts the module: reads the stored network, starts the Wi-Fi (station) and joins it, or opens the board's network
  * when there is none. From here on the driver's storage is RAM: the module writes the network that worked to the
- * flash itself. Once; ESP_ERR_INVALID_STATE on a second call, ESP_ERR_INVALID_ARG without product, with a product over
+ * flash itself. Start it before devui_start: the SDK then tells the cloud that this board forgets its network when its
+ * owner unlinks it and asks to (the portal's "Apagar também o Wi-Fi da placa", P88), and does it by itself: the
+ * stored network goes and the board's own opens (the event DEVUI_EV_UNPAIRED has forget_wifi). Once; ESP_ERR_INVALID_STATE on a second call, ESP_ERR_INVALID_ARG without product, with a product over
  * 64 bytes or a prefix over 27, ESP_ERR_NO_MEM. */
 esp_err_t devui_wifi_setup_start(const devui_wifi_setup_config_t *cfg);
 

@@ -9,6 +9,9 @@
 static const uint8_t context[14] = {'d', 'e', 'v', 'u', 'i', '.', '1', '/', 'o', 'w', 'n', 'e', 'r', 0};
 /* "devui.1/unown" and "devui.1/owner-key", with their NUL (spec §13c.8, P72) */
 static const uint8_t context_unown[14] = {'d', 'e', 'v', 'u', 'i', '.', '1', '/', 'u', 'n', 'o', 'w', 'n', 0};
+/* "devui.1/unown-wifi", with its NUL (spec §13c.8, B2, P88) */
+static const uint8_t context_unown_wifi[19] = {'d', 'e', 'v', 'u', 'i', '.', '1', '/', 'u', 'n',
+                                               'o', 'w', 'n', '-', 'w', 'i', 'f', 'i', 0};
 static const uint8_t context_key[18] = {'d', 'e', 'v', 'u', 'i', '.', '1', '/', 'o',
                                         'w', 'n', 'e', 'r', '-', 'k', 'e', 'y', 0};
 
@@ -101,6 +104,26 @@ devui_owner_verdict_t devui_owner_unown_check(const devui_crypto_t *crypto, cons
     memcpy(msg, context_unown, sizeof context_unown);
     memcpy(msg + sizeof context_unown, device_id, 16);
     memcpy(msg + sizeof context_unown + 16u, sig, 4); /* the generation in the TLV, as it came (u32 LE) */
+    return verify(crypto, keys, n_keys, msg, sizeof msg, sig + 4, NULL);
+}
+
+devui_owner_verdict_t devui_owner_unown_wifi_check(const devui_crypto_t *crypto, const uint8_t (*keys)[65],
+                                                   size_t n_keys, const uint8_t device_id[16], uint32_t gen,
+                                                   const uint8_t *sig)
+{
+    uint8_t msg[sizeof context_unown_wifi + 16u + 4u];
+    if (sig == NULL) {
+        return DEVUI_OWNER_UNSIGNED; /* no request: the network stays */
+    }
+    if (n_keys == 0u || keys == NULL || gen == 0u) {
+        return DEVUI_OWNER_OK; /* as the unlink itself: no signed ownership, the request as it came */
+    }
+    if (devui_get_u32(sig) < gen) {
+        return DEVUI_OWNER_STALE;
+    }
+    memcpy(msg, context_unown_wifi, sizeof context_unown_wifi);
+    memcpy(msg + sizeof context_unown_wifi, device_id, 16);
+    memcpy(msg + sizeof context_unown_wifi + 16u, sig, 4);
     return verify(crypto, keys, n_keys, msg, sizeof msg, sig + 4, NULL);
 }
 

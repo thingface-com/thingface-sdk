@@ -219,6 +219,7 @@ typedef enum {
     EV_PAIR_BEGIN, /* the calls of the app that run in the SDK's task and answer in call_rc */
     EV_PAIR_CONFIRM,
     EV_RESET,
+    EV_PRODUCT_RESET, /* P89: the firmware of another product, the connection open: the factory reset, then a restart */
     EV_TRUST_LOCAL, /* devui_trust_order_local: the object in call_obj/call_len */
     EV_AUDIT,       /* devui_audit: the text in call_obj/call_len (F3 T2.1) */
     EV_SESSION_CLOSE, /* devui_session_close: code the session, gen the reason, conn its connection (F3 B18, B9) */
@@ -381,6 +382,7 @@ static struct {
     volatile uint32_t hold_until; /* devui_esp_net_hold: no new attempt before it (ms, 0: none) */
     volatile bool hold_release;  /* devui_esp_net_hold(false): the next attempt at once */
     bool ever_ready;
+    bool product_reset; /* P89: this boot's project_key differs from the one kept: reset when the connection opens */
     devui_start_reason_t first_reason;
     char headers[48];
     /* trust (T4.2): the roots, and the clock floor, which starts at the build date and only rises with a verified
@@ -2218,6 +2220,10 @@ static void e_state(void *ctx, devui_conn_state_t st)
                  (long long)(s.at_ws ? (end - s.at_ws) / 1000 : -1));
         (void)t0, (void)end;
     }
+    if (st == DEVUI_CONN_READY && s.product_reset) {
+        ev_t pe = {.kind = EV_PRODUCT_RESET};
+        post(&pe); /* out of the core's callback: the reset closes this connection */
+    }
     if (st == DEVUI_CONN_READY) {
         s.ready_at = esp_timer_get_time();
         s.ever_ready = true;
@@ -2425,6 +2431,12 @@ static void e_replaced(void *ctx)
     emit(DEVUI_EV_DUPLICATE, 0, 0, false, 0);
 }
 
+/* The module of the network from a phone (devui_wifi, P88): weak, so an app without it links none of it. Running, the
+ * SDK announces FORGET_WIFI in the HELLO (bit 8 of OPTIONS), and an UNPAIRED whose end of ownership asked for it
+ * forgets the stored network and opens the board's own (the Wi-Fi QR) by itself, after the app's callback. */
+bool devui_wifi_port_running(void) __attribute__((weak));
+void devui_wifi_port_forget(void) __attribute__((weak));
+
 static void e_pair(void *ctx, const devui_pair_event_t *p)
 {
     devui_event_t ev = {.pair_code = p->code, .pair_url = p->url, .pair_ttl_s = p->ttl_s};
@@ -2441,6 +2453,7 @@ static void e_pair(void *ctx, const devui_pair_event_t *p)
         break;
     case DEVUI_PAIR_EV_UNPAIRED:
         ev.type = DEVUI_EV_UNPAIRED;
+        ev.forget_wifi = p->forget_wifi; /* P88: the unlink asked to forget the network */
         break;
     case DEVUI_PAIR_EV_ACCEPTED: /* F2: the cloud's CODE_ACK of the current code (spec §6.4, P63) */
         ev.type = DEVUI_EV_PAIR_CODE_ACCEPTED;
@@ -2449,6 +2462,14 @@ static void e_pair(void *ctx, const devui_pair_event_t *p)
         return;
     }
     emit_ev(&ev);
+    if (ev.forget_wifi) {
+        if (devui_wifi_port_forget != NULL) {
+            ESP_LOGW(TAG, "desvinculada com o pedido de apagar o Wi-Fi: esquecendo a rede guardada");
+            devui_wifi_port_forget(); /* the board's network opens: the Wi-Fi QR */
+        } else {
+            ESP_LOGW(TAG, "desvinculada com o pedido de apagar o Wi-Fi, sem o devui_wifi: a rede fica com o app");
+        }
+    }
 }
 
 /* F2 T6.2 (spec §13b.1): the core stores the new generation only after this returns, so after the app's callback */
@@ -2737,6 +2758,57 @@ static devui_err_t erase_identity(void)
         emit(DEVUI_EV_UNPAIRED, 0, 0, false, 0);
     }
     return r;
+}
+
+/* The mark of the firmware's product (P89): the first 8 bytes of the SHA-256 of project_key ("" with none). */
+#define DEVUI_ESP_PRODUCT_KEY "devui.pkey"
+static void product_mark(uint8_t out[8])
+{
+    uint8_t h[32];
+    const char *pk = s.cfg.project_key != NULL ? s.cfg.project_key : "";
+    (void)mbedtls_sha256((const unsigned char *)pk, strlen(pk), h, 0);
+    memcpy(out, h, 8);
+}
+
+static void product_mark_store(void)
+{
+    uint8_t now[8];
+    product_mark(now);
+    if (!s.nvs_open || nvs_set_blob(s.nvs, DEVUI_ESP_PRODUCT_KEY, now, sizeof now) != ESP_OK ||
+        nvs_commit(s.nvs) != ESP_OK) {
+        ESP_LOGW(TAG, "a marca do produto do firmware não foi gravada");
+    }
+}
+
+/* At devui_start (P89): no mark kept (a board new, or of an SDK of before) stores this firmware's, and nothing else;
+ * the same, nothing; another, the reset when the connection opens (EV_PRODUCT_RESET), unless keep_on_product_change,
+ * which takes the new mark as it is. */
+static void product_check(void)
+{
+    uint8_t now[8], kept[8];
+    size_t n = sizeof kept;
+    esp_err_t r;
+    s.product_reset = false;
+    if (!s.nvs_open) {
+        return;
+    }
+    product_mark(now);
+    r = nvs_get_blob(s.nvs, DEVUI_ESP_PRODUCT_KEY, kept, &n);
+    if (r != ESP_OK || n != sizeof kept) {
+        product_mark_store();
+        return;
+    }
+    if (memcmp(now, kept, sizeof now) == 0) {
+        return;
+    }
+    if (s.cfg.keep_on_product_change) {
+        ESP_LOGW(TAG, "firmware de outro produto (keep_on_product_change): identidade, dono e produto ficam");
+        product_mark_store();
+        return;
+    }
+    ESP_LOGW(TAG, "firmware de outro produto: reset de fábrica assim que a conexão abrir (a placa sai da conta e do "
+                  "produto antigos e reinicia uma vez)");
+    s.product_reset = true;
 }
 
 /* The factory reset in the SDK's task (spec §6.4): UNPAIR if online, the close with 1000, and the erase only once that
@@ -3392,6 +3464,18 @@ static void handle(ev_t *e, uint32_t conn)
     case EV_START:
         (void)start_conn(); /* refused: the core logged why, and the SDK stays stopped */
         break;
+    case EV_PRODUCT_RESET:
+        if (s.product_reset && s.running) {
+            s.product_reset = false;
+            ESP_LOGW(TAG, "firmware de outro produto: reset de fábrica (UNPAIR assinado)");
+            if (reset_in_task() == ESP_OK) {
+                product_mark_store(); /* after the erase: the mark of the firmware that runs */
+                ESP_LOGW(TAG, "firmware de outro produto: reiniciando com identidade nova");
+                esp_restart();
+            }
+            ESP_LOGE(TAG, "firmware de outro produto: o reset falhou; tenta de novo no próximo boot");
+        }
+        break;
     case EV_PAIR_BEGIN:
     case EV_PAIR_CONFIRM:
     case EV_RESET:
@@ -3949,6 +4033,7 @@ devui_err_t devui_start(const devui_config_t *cfg)
     if (r != ESP_OK) {
         return r;
     }
+    product_check(); /* P89: the firmware of another product */
 #if CONFIG_DEVUI_TEST_HOOKS
     test_hooks_load();
     cb_hooks();
@@ -4057,6 +4142,9 @@ devui_err_t devui_start(const devui_config_t *cfg)
     s.cc.last_drop = h_last_drop;
     s.cc.wifi_rssi = h_wifi_rssi;
     s.cc.options = s.cfg.options;
+    if (devui_wifi_port_running != NULL && devui_wifi_port_running()) {
+        s.cc.options |= DEVUI_OPT_FORGET_WIFI; /* P88: devui_wifi forgets the network when the unlink asks */
+    }
     s.cc.vault = s.cfg.vault; /* refused above without CONFIG_DEVUI_VAULT */
     s.cc.fw = s_fw; /* the firmware update of devui_ota (P87), when the app turned it on */
     /* the signed change of owner (F3 T4.6, spec §13c.7): with the build's owner keys, only a signed generation counts */
