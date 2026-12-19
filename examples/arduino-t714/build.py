@@ -56,7 +56,7 @@ def stage(lib, ws_client, args):
     shutil.rmtree(lib, ignore_errors=True)
     os.makedirs(os.path.join(src, "devui"))
     with open(os.path.join(lib, "library.properties"), "w", encoding="utf-8") as f:
-        f.write("name=devui_t714\nversion=1.18.2\nauthor=thingface\nmaintainer=thingface\n"
+        f.write("name=devui_t714\nversion=1.19.0\nauthor=thingface\nmaintainer=thingface\n"
                 "sentence=T7.14 measurement only\nparagraph=\ncategory=Communication\nurl=\n"
                 "architectures=esp32\n")
     for name in os.listdir(os.path.join(SDK, "core", "src")):

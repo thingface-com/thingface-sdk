@@ -10,6 +10,7 @@
 #define KEY_DOING DEVUI_OTA_KEY_DOING
 #define KEY_PEND DEVUI_OTA_KEY_PEND
 #define KEY_NORB DEVUI_OTA_KEY_NORB
+#define KEY_FLRING DEVUI_OTA_KEY_FLRING
 #define KEY_AXPEND DEVUI_OTA_KEY_AXPEND
 #define KEY_AXRUN DEVUI_OTA_KEY_AXRUN
 #define KEY_AXPREV DEVUI_OTA_KEY_AXPREV
@@ -63,6 +64,41 @@ static void save_floor(devui_ota_t *e)
     uint8_t b[4];
     devui_put_u32(b, e->floor);
     save(e, KEY_FLOOR, b, sizeof b);
+}
+
+/* the floor's ring (1.19.0): the floor with the ring of the image running, at aplicada */
+static void save_floor_ring(devui_ota_t *e)
+{
+    uint8_t b[DEVUI_OTA_LEN_FLRING];
+    memset(b, 0, sizeof b);
+    devui_put_u32(b, e->floor);
+    b[4] = e->cfg.n_keys;
+    memcpy(b + 5, e->key_ids, (size_t)e->cfg.n_keys * 8u);
+    save(e, KEY_FLRING, b, sizeof b);
+}
+
+/* At the boot (1.19.0): the floor came with a ring of which this firmware carries no key, so it is another product's
+ * (a board flashed by cable with another product's firmware): its floor says nothing of this product's releases and
+ * goes back to 0. No record, or one of another floor (raised before the 1.19.0, or by a firmware before it): the floor
+ * stays. */
+static void floor_of_another_ring(devui_ota_t *e)
+{
+    uint8_t b[DEVUI_OTA_LEN_FLRING];
+    uint8_t i, j;
+    if (e->floor == 0u || !load(e, KEY_FLRING, b, sizeof b) || devui_get_u32(b) != e->floor || b[4] == 0u ||
+        b[4] > DEVUI_FW_KEYS_MAX) {
+        return;
+    }
+    for (i = 0; i < b[4]; i++) {
+        for (j = 0; j < e->cfg.n_keys; j++) {
+            if (memcmp(b + 5 + (size_t)i * 8u, e->key_ids[j], 8) == 0) {
+                return;
+            }
+        }
+    }
+    e->floor = 0;
+    save_floor(e);
+    logm(e, DEVUI_LOG_WARN, DEVUI_STR("ota: the floor came from another product's keys: back to 0"));
 }
 
 static void save_run(devui_ota_t *e)
@@ -1103,6 +1139,11 @@ static void applied(devui_ota_t *e, uint32_t release, bool owed)
         e->floor = e->pend_secver;
         save_floor(e);
     }
+    if (e->floor != 0u) {
+        /* the floor with the ring of the image that confirmed (1.19.0); the floor of a board from before it gets its
+         * ring here, at its first OTA */
+        save_floor_ring(e);
+    }
     {
         bool prev_moved = false;
         /* under the lock (1.8.0, the review): the app reads the records (devui_ota_attachment_info) from its tasks */
@@ -1631,6 +1672,7 @@ int devui_ota_init(devui_ota_t *e, const devui_hal_t *hal, const devui_ota_confi
     if (load(e, KEY_FLOOR, b, 4)) {
         e->floor = devui_get_u32(b);
     }
+    floor_of_another_ring(e);
     if (load(e, KEY_RUN, b, 36)) {
         e->run_release = devui_get_u32(b);
         memcpy(e->run_id, b + 4, 32);

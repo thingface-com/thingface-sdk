@@ -1,4 +1,4 @@
-<!-- pt-BR: 5c933b344fb2cbd5 -->
+<!-- pt-BR: 1f240a2b7b082451 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,15 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.19.0 (18/12/2026), protocol 1.2
+
+- **The security floor is tied to the product's keys** (the OTA, `devui_ota`, on the ESP32 and the ESP8266): the board
+  keeps, beside the floor, the keys of the firmware that raised it. Flashed by cable with another product's firmware
+  (none of those keys), it puts the floor back to 0 at the boot, and the new product's release of floor 0 arrives.
+  Before, a board reused kept the former product's floor, even after a factory reset, and the gateway offered nothing.
+  Within the same product nothing changes: the floor never goes back, and the factory reset keeps it. A board that
+  raised its floor with an earlier SDK keeps it as it is and gets the keys at its next OTA. Nothing changes in the API.
 
 ## 1.18.2 (18/12/2026), protocol 1.2
 

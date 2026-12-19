@@ -31,6 +31,12 @@ extern "C" {
 #define DEVUI_OTA_KEY_DOING "devui.fw_doing" /* u32 release: the mark ota_em_curso (lesson 6) */
 #define DEVUI_OTA_KEY_PEND "devui.fw_pend"   /* u32 release || u32 security_version || 32 B identity: promoted */
 #define DEVUI_OTA_KEY_NORB "devui.fw_norb"   /* u8: an OTA's image booted NEW, so this bootloader has no rollback */
+/* the floor's ring (1.19.0): u32 floor || u8 n || 4 x 8 B key id. Written at aplicada, with the ring of the image that
+ * confirmed; it holds only while its floor is fw_floor. At the boot, a firmware that carries none of its keys is
+ * another product's (flashed by cable): the floor goes back to 0. A board with no record (the floor raised before the
+ * 1.19.0, or by a firmware before it) keeps its floor as ever. A record apart from fw_floor, so the firmware before
+ * reads fw_floor as it always did */
+#define DEVUI_OTA_KEY_FLRING "devui.fw_flring"
 /* the attachments (1.7.0; firmware-1.md §10.6), only with the attachments on: u32 release || u8 n || 4 x (u8 name_len ||
  * 12 B name || u8 version_len || 32 B version || u32 size || 32 B sha256 || u32 release), of the release promoted, of
  * the one confirmed and (1.8.0) of the one confirmed before it. The 1.7.x's shorter record (no version, size or
@@ -46,6 +52,7 @@ extern "C" {
 #define DEVUI_OTA_LEN_DOING 4u
 #define DEVUI_OTA_LEN_PEND 40u
 #define DEVUI_OTA_LEN_NORB 1u
+#define DEVUI_OTA_LEN_FLRING (5u + DEVUI_FW_KEYS_MAX * 8u)
 #define DEVUI_OTA_LEN_AX_ENTRY (1u + DEVUI_FW_ATTACH_NAME_MAX + 1u + DEVUI_FW_VERSION_MAX + 4u + 32u + 4u)
 #define DEVUI_OTA_LEN_AX (5u + DEVUI_FW_ATTACH_MAX * DEVUI_OTA_LEN_AX_ENTRY)
 

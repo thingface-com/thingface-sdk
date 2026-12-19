@@ -26,7 +26,8 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "devui/devui_conn.h" /* DEVUI_PAIR_BASE_MAX */
+#include "devui/devui_conn.h"       /* DEVUI_PAIR_BASE_MAX */
+#include "devui/devui_ota_engine.h" /* DEVUI_OTA_LEN_FLRING */
 
 namespace devui8266 {
 
@@ -40,7 +41,7 @@ struct StoreFlash {
 constexpr uint32_t ST_MAGIC = 0x31535742u; /* "BWS1" */
 constexpr uint32_t ST_SIZE = 4096u;
 constexpr uint32_t ST_CHUNK = 32u; /* the reads of a value, a piece at a time (aligned, on the stack) */
-constexpr uint8_t ST_TAGS = 15u;
+constexpr uint8_t ST_TAGS = 16u;
 /* the tags: what the port keeps under each key of the core (devui_conn.h) */
 constexpr uint8_t TAG_KEY = 1u;      /* the P-256 key, 32 B */
 constexpr uint8_t TAG_WINDOW = 2u;   /* DEVUI_STORE_WINDOW_KEY, u32 little-endian */
@@ -67,6 +68,9 @@ constexpr uint8_t TAG_FW_BRAKE = 12u; /* DEVUI_OTA_KEY_BRAKE, 6 B */
 constexpr uint8_t TAG_FW_DOING = 13u; /* DEVUI_OTA_KEY_DOING, 4 B */
 constexpr uint8_t TAG_FW_PEND = 14u;  /* DEVUI_OTA_KEY_PEND, 40 B */
 constexpr uint8_t TAG_FW_NORB = 15u;  /* DEVUI_OTA_KEY_NORB, 1 B */
+/* The floor's ring (1.19.0, DEVUI_OTA_KEY_FLRING): added after, as the others. A firmware before it reads it as cut by a
+ * reset and drops it at its next store, with what came after it; the floor (tag 9) written before it stays */
+constexpr uint8_t TAG_FW_FLRING = 16u; /* DEVUI_OTA_KEY_FLRING, 37 B */
 constexpr uint8_t OWNER_OWNED = 2u;  /* DEVUI_STORE_OWNER_KEY's value with an owner (devui_conn.h) */
 static_assert(DEVUI_PAIR_BASE_MAX <= 252u && DEVUI_PAIR_BASE_MAX % 4u == 0u, "a record's length is one byte, padded");
 static_assert(DEVUI_OWNER_KEYS_STORE_MAX <= 252u, "a record's length is one byte");
@@ -79,7 +83,8 @@ constexpr uint32_t ST_VALUE_MAX = DEVUI_PAIR_BASE_MAX > ((DEVUI_OWNER_KEYS_STORE
 inline uint8_t tag_max(uint8_t tag)
 {
     static const uint8_t MAX[ST_TAGS] = {32u, 4u, 1u, 4u, 16u, 8u, (uint8_t)DEVUI_PAIR_BASE_MAX,
-                                         (uint8_t)DEVUI_OWNER_KEYS_STORE_MAX, 4u, 36u, 7u, 6u, 4u, 40u, 1u};
+                                         (uint8_t)DEVUI_OWNER_KEYS_STORE_MAX, 4u, 36u, 7u, 6u, 4u, 40u, 1u,
+                                         (uint8_t)DEVUI_OTA_LEN_FLRING};
     return tag >= 1u && tag <= ST_TAGS ? MAX[tag - 1u] : 0u;
 }
 
@@ -91,7 +96,8 @@ inline uint32_t padded(uint32_t len)
 /* the largest log of one value per tag: the header, and 4 B + the value padded to 4 for each */
 constexpr uint32_t ST_IMAGE = 4u + (4u + 32u) + (4u + 4u) + (4u + 4u) + (4u + 4u) + (4u + 16u) + (4u + 8u) +
                                (4u + DEVUI_PAIR_BASE_MAX) + (4u + ((DEVUI_OWNER_KEYS_STORE_MAX + 3u) & ~3u)) +
-                               (4u + 4u) + (4u + 36u) + (4u + 8u) + (4u + 8u) + (4u + 4u) + (4u + 40u) + (4u + 4u);
+                               (4u + 4u) + (4u + 36u) + (4u + 8u) + (4u + 8u) + (4u + 4u) + (4u + 40u) + (4u + 4u) +
+                               (4u + ((DEVUI_OTA_LEN_FLRING + 3u) & ~3u));
 
 struct Store {
     const StoreFlash *fl;
@@ -278,7 +284,7 @@ inline bool store_compact(Store &st, uint8_t tag, const uint8_t *val, uint8_t le
  * firmware update's state (the floor of security_version must never go back) */
 inline bool reset_keeps(uint8_t tag)
 {
-    return tag == TAG_FLOOR || tag == TAG_OKEYS || (tag >= TAG_FW_FLOOR && tag <= TAG_FW_NORB);
+    return tag == TAG_FLOOR || tag == TAG_OKEYS || (tag >= TAG_FW_FLOOR && tag <= TAG_FW_FLRING);
 }
 
 /* Whether the last HELLO_ACK said the board has an owner (TAG_OWNER) */

@@ -2013,6 +2013,67 @@ static void test_valid_meanwhile(void)
     devui_conn_deinit(&conn);
 }
 
+/* The floor of a board, tied to the keys (1.19.0): confirmed, the floor goes with the ring of the image that confirmed;
+ * at a boot with a firmware that carries none of those keys (another product's, flashed by cable) it goes back to 0, in
+ * the HELLO too. The same product's firmware keeps it; so does a floor with no ring (raised before the 1.19.0, decision
+ * of 18/12: the boards that raised it keep it) and one whose ring is of another floor (raised by a firmware before the
+ * 1.19.0 after the ring), until an OTA of the new product gives it the new ring. */
+static void floor_two_confirmed(void)
+{
+    promoted_and_restarted();
+    p.valid_slot[1] = true; /* the app's confirmation */
+    p.pending_verify = false;
+    f.now += 600000;
+    devui_conn_tick(&conn);
+    CHECK(eng.floor == 2u && devui_ota_phase(&eng) == DEVUI_OTA_IDLE);
+}
+
+static void test_floor_ring(void)
+{
+    devui_tlv_t t;
+    kv_t *k;
+    floor_two_confirmed();
+    k = kv_find(DEVUI_OTA_KEY_FLRING);
+    CHECK(k != NULL && k->len == DEVUI_OTA_LEN_FLRING && devui_get_u32(k->buf) == 2u && k->buf[4] == 1u &&
+          memcmp(k->buf + 5, eng.key_ids[0], 8) == 0);
+    /* the same product's firmware: the floor stays */
+    restart_board();
+    CHECK(eng.floor == 2u);
+    /* another product's firmware, flashed by cable: none of the ring's keys, the floor back to 0 */
+    keys_ring = pk_other;
+    restart_board();
+    CHECK(eng.floor == 0u);
+    k = kv_find(DEVUI_OTA_KEY_FLOOR);
+    CHECK(k != NULL && k->len == 4u && devui_get_u32(k->buf) == 0u);
+    to_ready(0);
+    CHECK(hello_tlv(DEVUI_TLV_FW_SECURITY_VERSION, &t) && devui_get_u32(t.value) == 0u);
+    /* and the first product's firmware back: the floor does not come back with it */
+    keys_ring = pk;
+    restart_board();
+    CHECK(eng.floor == 0u);
+    devui_conn_deinit(&conn);
+
+    /* a floor with no ring (the board raised it before the 1.19.0): it stays, whatever the firmware */
+    floor_two_confirmed();
+    k = kv_find(DEVUI_OTA_KEY_FLRING);
+    CHECK(k != NULL);
+    k->key[0] = 'x'; /* gone: as the 1.18.x left it */
+    keys_ring = pk_other;
+    restart_board();
+    CHECK(eng.floor == 2u);
+    devui_conn_deinit(&conn);
+
+    /* a ring of another floor (a firmware before the 1.19.0 raised the floor after it): the floor stays */
+    floor_two_confirmed();
+    k = kv_find(DEVUI_OTA_KEY_FLOOR);
+    CHECK(k != NULL);
+    devui_put_u32(k->buf, 3u);
+    keys_ring = pk_other;
+    restart_board();
+    CHECK(eng.floor == 3u);
+    devui_conn_deinit(&conn);
+}
+
 /* esp_ota_mark_app_valid_cancel_rollback that fails: tried once more; failing twice, no floor and no aplicada, but
  * falhou flash (13, the esp_err_t in the FW_DETAIL), no revert by the SDK, and the bootloader decides at the next
  * boot */
@@ -3110,6 +3171,7 @@ int main(void)
     test_offer_while_closing();
     test_valid_at_boot();
     test_valid_meanwhile();
+    test_floor_ring();
     test_promote_yields();
     test_revision_guard();
     test_ax_good();

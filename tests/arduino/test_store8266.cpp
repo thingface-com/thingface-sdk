@@ -447,7 +447,7 @@ void test_owner_keys()
     CHECK(store_get(st, TAG_FLOOR, f8, sizeof f8) == 8 && std::memcmp(f8, floor, 8) == 0);
 }
 
-/* The firmware update's state (T43.2, the tags 9 to 15): each at its longest fits a compaction with every other tag at
+/* The firmware update's state (T43.2, the tags 9 to 15; 1.19.0, the floor's ring, 16): each at its longest fits a compaction with every other tag at
  * its longest; the factory reset keeps them with the floor (the anti-downgrade never goes back); and the writes of a
  * board with an owner that takes an OTA a week for a year: how many compactions (the one moment a power cut costs the
  * identity), printed. */
@@ -456,7 +456,8 @@ void test_fw_tags()
     struct {
         uint8_t tag, len;
     } const fw[] = {{TAG_FW_FLOOR, 4}, {TAG_FW_RUN, 36}, {TAG_FW_LAST, 7}, {TAG_FW_BRAKE, 6},
-                    {TAG_FW_DOING, 4}, {TAG_FW_PEND, 40}, {TAG_FW_NORB, 1}};
+                    {TAG_FW_DOING, 4}, {TAG_FW_PEND, 40}, {TAG_FW_NORB, 1},
+                    {TAG_FW_FLRING, 37}};
     Store st;
     uint8_t v[64], b[64];
     fresh(st, OWNER_OWNED);
@@ -509,6 +510,7 @@ void test_fw_tags()
         CHECK(store_set(st, TAG_FW_LAST, rec, 7));    /* pronta */
         CHECK(store_set(st, TAG_FW_FLOOR, rel, 4));   /* confirm */
         CHECK(store_set(st, TAG_FW_RUN, rec, 36));
+        CHECK(store_set(st, TAG_FW_FLRING, rec, 37)); /* the floor's ring (1.19.0) */
         rec[4] = 5;
         CHECK(store_set(st, TAG_FW_LAST, rec, 7));    /* aplicada */
         CHECK(store_set(st, TAG_FW_PEND, zero, 40));

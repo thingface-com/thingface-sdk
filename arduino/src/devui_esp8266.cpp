@@ -839,6 +839,7 @@ const char K_FW_BRAKE[] PROGMEM = DEVUI_OTA_KEY_BRAKE;
 const char K_FW_DOING[] PROGMEM = DEVUI_OTA_KEY_DOING;
 const char K_FW_PEND[] PROGMEM = DEVUI_OTA_KEY_PEND;
 const char K_FW_NORB[] PROGMEM = DEVUI_OTA_KEY_NORB;
+const char K_FW_FLRING[] PROGMEM = DEVUI_OTA_KEY_FLRING;
 
 /* the core's keys and their tags (devui_8266_store.h) */
 const StoreKey KEYS[devui8266::ST_TAGS] PROGMEM = {
@@ -848,12 +849,12 @@ const StoreKey KEYS[devui8266::ST_TAGS] PROGMEM = {
     {K_OKEYS, devui8266::TAG_OKEYS},
     {K_FW_FLOOR, devui8266::TAG_FW_FLOOR}, {K_FW_RUN, devui8266::TAG_FW_RUN}, {K_FW_LAST, devui8266::TAG_FW_LAST},
     {K_FW_BRAKE, devui8266::TAG_FW_BRAKE}, {K_FW_DOING, devui8266::TAG_FW_DOING}, {K_FW_PEND, devui8266::TAG_FW_PEND},
-    {K_FW_NORB, devui8266::TAG_FW_NORB},
+    {K_FW_NORB, devui8266::TAG_FW_NORB},   {K_FW_FLRING, devui8266::TAG_FW_FLRING},
 };
-static_assert(devui8266::ST_TAGS == 15u, "a key of the core or of the OTA for each tag of devui_8266_store.h");
+static_assert(devui8266::ST_TAGS == 16u, "a key of the core or of the OTA for each tag of devui_8266_store.h");
 static_assert(DEVUI_OTA_LEN_RUN == 36u && DEVUI_OTA_LEN_PEND == 40u && DEVUI_OTA_LEN_LAST == 7u &&
                   DEVUI_OTA_LEN_BRAKE == 6u && DEVUI_OTA_LEN_FLOOR == 4u && DEVUI_OTA_LEN_DOING == 4u &&
-                  DEVUI_OTA_LEN_NORB == 1u,
+                  DEVUI_OTA_LEN_NORB == 1u && DEVUI_OTA_LEN_FLRING == 37u,
               "the OTA's records fit their tags (devui_8266_store.h, tag_max)");
 
 uint32_t st_base; /* the sector's offset in the flash; 0 = none (a layout without the gap) */

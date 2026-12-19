@@ -7,6 +7,15 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.19.0 (18/12/2026), protocolo 1.2
+
+- **O piso de segurança fica ligado às chaves do produto** (o OTA, `devui_ota`, no ESP32 e no ESP8266): a placa grava,
+  junto do piso, as chaves do firmware que o subiu. Gravada por cabo com o firmware de outro produto (nenhuma daquelas
+  chaves), ela volta o piso a 0 no boot, e a release de piso 0 do produto novo chega. Antes, a placa reaproveitada
+  guardava o piso do produto anterior, mesmo depois do reset de fábrica, e a Borda não oferecia nada. Dentro do mesmo
+  produto nada muda: o piso nunca volta, e o reset de fábrica o mantém. A placa que subiu o piso com um SDK anterior o
+  mantém como está e ganha as chaves na próxima OTA. Nada muda na API.
+
 ## 1.18.2 (18/12/2026), protocolo 1.2
 
 - **A conexão parada sobrevive a um roteador que esquece o TCP ocioso** (ESP32 pelo ESP-IDF e pelo Arduino, e
