@@ -524,15 +524,38 @@ bool ws_parse_join(const char *body, size_t len, uint8_t ssid[33], size_t *ssid_
     return true;
 }
 
+bool ws_join_ok(const uint8_t *ssid, size_t ssid_len, const char *pass)
+{
+    if (ssid == NULL || pass == NULL || ssid_len < 1 || ssid_len > 32 || memchr(ssid, 0, ssid_len) != NULL) {
+        return false;
+    }
+    size_t n = 0;
+    while (n < 65 && pass[n] != 0) { /* strnlen is POSIX, not C99 */
+        n++;
+    }
+    if (n > 64 || (n != 0 && n < 8)) {
+        return false;
+    }
+    bool all_hex = n == 64;
+    for (size_t i = 0; i < n; i++) {
+        if ((unsigned char)pass[i] < 0x20 || (unsigned char)pass[i] > 0x7E) {
+            return false;
+        }
+        all_hex = all_hex && hexval(pass[i]) >= 0;
+    }
+    return n != 64 || all_hex;
+}
+
 /* ---- the page's state ---- */
 
 size_t ws_state_json(char *out, size_t n, const char *product, const char *ap, ws_state_t st, const uint8_t *ssid,
                      size_t ssid_len, int passo, const char *pair_url)
 {
-    static const char *const words[] = {"ocioso", "tentando", "senha", "sem_resposta", "sem_internet", "pronto"};
+    static const char *const words[] = {"ocioso",       "tentando", "senha",  "sem_resposta",
+                                        "sem_internet", "pronto",   "na_rede"};
     size_t at = 0;
     char num[16];
-    if (out == NULL || n == 0 || (unsigned)st > WS_STATE_DONE) {
+    if (out == NULL || n == 0 || (unsigned)st > WS_STATE_HANDOFF) {
         return 0;
     }
     out[0] = 0;
@@ -582,6 +605,23 @@ ws_state_t ws_join_failure(int reason)
     default:
         return WS_STATE_TRYING;
     }
+}
+
+ws_state_t ws_join_verdict(int reason, int *key_refusals)
+{
+    ws_state_t st = ws_join_failure(reason);
+    if (st != WS_STATE_WRONG_PASSWORD) {
+        return st;
+    }
+    *key_refusals += 1;
+    return *key_refusals >= WS_JOIN_KEY_TRIES ? WS_STATE_WRONG_PASSWORD : WS_STATE_TRYING;
+}
+
+/* ---- the memory for the cloud ---- */
+
+bool ws_cloud_fits(size_t free8, size_t largest8, size_t need, size_t block)
+{
+    return free8 >= need && largest8 >= block;
 }
 
 /* ---- the times ---- */

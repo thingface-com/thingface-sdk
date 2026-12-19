@@ -15,6 +15,11 @@
 #if !defined(ARDUINO_ARCH_ESP8266) && SOC_WIFI_SUPPORTED
 
 #include "devui_arduino.h"
+/* the module's lines (the board's network opened, the network tested, the heap once it gave an IP) only with
+ * -DDEVUI_ARDUINO_LOG_LEVEL=3 and esp_log_level_set("devui_wifi", ESP_LOG_INFO): the core's level is ERROR */
+#ifdef DEVUI_ARDUINO_LOG_LEVEL
+#define LOG_LOCAL_LEVEL DEVUI_ARDUINO_LOG_LEVEL
+#endif
 #include "sdkconfig.h"
 
 #ifndef CONFIG_DEVUI_WIFI_TASK_STACK

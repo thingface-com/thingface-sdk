@@ -686,6 +686,7 @@ struct State {
     uint16_t last_drop_code;
     bool close_pending; /* t_close ran: the core hears it after the call returns */
     bool net_wait;      /* the current wait comes from the network, not from the server */
+    uint32_t net_base;  /* the core's count of failures when it began (devui_conn_network_back) */
     bool ever_ready;
     bool link_up;       /* the Wi-Fi had an IP at the last poll */
     /* the memory's review of 26/11/2026 */
@@ -1608,6 +1609,15 @@ bool roots_load()
 }
 
 void report_closed(uint16_t code);
+
+/* A wait that comes from the network begins: the core's count of failures is noted, to go back to once it comes. */
+void net_wait_on()
+{
+    if (!s.net_wait) {
+        s.net_wait = true;
+        s.net_base = s.conn != nullptr ? devui_conn_failures(s.conn) : 0;
+    }
+}
 bool ws_process();
 bool tcp_begin();
 bool tls_begin();
@@ -1924,7 +1934,7 @@ int t_connect(void *ctx, const char *host, const char *device_id)
     (void)ctx, (void)device_id; /* the opening reads both from the core: conn_host and device_id_b32 */
     drop_socket();
     s.gen++;
-    s.net_wait = true; /* until the server is reached, a failure here is the network's */
+    net_wait_on(); /* until the server is reached, a failure here is the network's */
     s.floor_candidate = 0;
     s.silence_ms = P_SILENCE_MS;
     s.dns_state = 0;
@@ -2039,7 +2049,7 @@ void report_closed(uint16_t code)
     }
     s.reported_gen = s.gen;
     if (s.opened_gen != s.gen) {
-        s.net_wait = true; /* it never reached the server: a network failure, which an IP coming back cuts short */
+        net_wait_on(); /* it never reached the server: a network failure, which an IP coming back cuts short */
     }
     devui_conn_on_closed(s.conn, code);
 }
@@ -2541,10 +2551,11 @@ void link_watch()
             s.opened_gen = 0;
             report_closed(0);
         }
-        s.net_wait = true;
-    } else if (s.net_wait && s.conn->state == DEVUI_CONN_WAIT_RETRY) {
+        net_wait_on();
+    } else if (s.net_wait) {
+        /* the attempts that failed without a network leave the count of failures as it was (as on ESP-IDF) */
         s.net_wait = false;
-        devui_conn_start(s.conn, s.ever_ready ? DEVUI_START_WIFI_BACK : s.first_reason);
+        devui_conn_network_back(s.conn, s.ever_ready ? DEVUI_START_WIFI_BACK : s.first_reason, s.net_base);
     }
 }
 

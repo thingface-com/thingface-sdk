@@ -7,6 +7,42 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.20.0 (18/12/2026), protocolo 1.2
+
+- **Wi-Fi pelo celular numa placa com pouca memória** (`devui_wifi`): numa placa sem PSRAM com tela, a página dizia
+  "sem conexão com o ThingFace" de uma rede que funcionava. A rede da placa (ponto de acesso, página, DNS) ocupa uns 30
+  KB da RAM de 8 bits, e o TLS da nuvem, no core Arduino como vem, gasta de 51 a 66 KB no handshake: sem os dois, o
+  mbedTLS falhava (`-0x2700`, `-0x7F00`). Agora, no IP da rede escolhida, o módulo mede a memória: com folga, nada muda;
+  sem ela, a página diz "A placa está na rede, siga a tela da placa", a rede da placa fecha assim que a página lê isso,
+  e a placa conecta. Se a nuvem não responder em 90 s, a rede da placa abre de novo. A folga é o novo
+  `devui_wifi_setup_config_t.cloud_room` (0: a medida, 72 KB com os buffers fixos do TLS, 36 KB com os dinâmicos)
+  ([Wi-Fi pelo celular](wifi-pelo-celular.md#pouca-memória-a-rede-da-placa-fecha-antes-da-nuvem)).
+- **A tela acompanha a entrada na rede escolhida** (`devui_wifi`): o evento novo `DEVUI_WIFI_SETUP_CONNECTED` vem quando
+  a rede dá IP. Sem ele a tela do produto ficava em "Testando <rede>..." enquanto a página já dizia "Conectando ao
+  ThingFace". Desde o IP, a rede escolhida é a guardada (o IP prova a senha). Um `switch` sem `default` sobre os eventos
+  deixa de compilar no ESP-IDF (`-Werror=switch`): acrescente o caso, ou um `default`.
+- **"Senha errada" só quando a rede recusa duas vezes** (`devui_wifi`): uma recusa só do handshake também vem do rádio
+  dividido entre a rede da placa e a escolhida, em canais diferentes, e a placa dizia "senha errada" com a senha certa.
+  Uma recusa e o fim do prazo de 30 s também é senha errada (a rede respondeu), e não "não respondeu". O motivo da
+  desconexão vai para o log.
+- **`devui_wifi_setup_join` (`DevUIWifi.join`)**: a rede escolhida por outro caminho que não a página (um console
+  serial, um app, um teste), com o mesmo teste da página.
+- **A espera da conexão não cresce sem rede** (ESP32 e ESP8266): as tentativas que falham antes de haver rede (minutos,
+  numa placa que espera o celular) aumentavam a espera, e a primeira falha na rede nova esperava dezenas de segundos.
+  Quando a rede chega, a contagem volta à de antes dela.
+- **Menos memória com a rede da placa no ar** (`devui_wifi`): a lista de redes sai da memória quando a placa ganha IP
+  (a página que volta à lista pede outra busca), e o DNS responde no mesmo buffer da pergunta.
+- **O log do SDK no Arduino em INFO por uma flag** (`-DDEVUI_ARDUINO_LOG_LEVEL=3`), e um aviso quando um TLS roda sem
+  as raízes do SDK (uma tentativa que já não é a atual): sozinho, o `-0x2700` dele parecia um certificado ruim.
+- **`tools/placa-com-tela`**: o teste do SDK num produto com tela, uma CYD com LVGL e uma segunda placa no papel do
+  celular, com um roteiro que repete a configuração do primeiro uso ao pareamento e confere a placa, a tela e a página.
+
+### Documentação
+
+- **O piso de segurança no guia do OTA** ([Atualização remota de firmware](ota.md#o-piso-de-segurança)): o que é, quando
+  sobe, por que o reset de fábrica o mantém e como ele fica ligado às chaves do produto desde o 1.19.0; e o que fazer
+  com uma placa que subiu o piso com um SDK anterior e vai para outro produto.
+
 ## 1.19.0 (18/12/2026), protocolo 1.2
 
 - **O piso de segurança fica ligado às chaves do produto** (o OTA, `devui_ota`, no ESP32 e no ESP8266): a placa grava,

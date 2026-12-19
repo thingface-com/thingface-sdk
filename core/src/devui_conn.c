@@ -4007,6 +4007,28 @@ void devui_conn_start(devui_conn_t *c, devui_start_reason_t why)
     schedule_retry(c, devui_backoff_first(&c->backoff, why, rnd32(c)));
 }
 
+void devui_conn_network_back(devui_conn_t *c, devui_start_reason_t why, uint32_t failures_before)
+{
+    if (c->backoff.failures > failures_before) {
+        c->backoff.failures = failures_before;
+    }
+    if (c->state == DEVUI_CONN_WAIT_RETRY) {
+        devui_conn_start(c, why);
+    }
+}
+
+uint32_t devui_conn_failures(const devui_conn_t *c)
+{
+    return c->backoff.failures;
+}
+
+void devui_conn_postpone(devui_conn_t *c, uint64_t until_ms)
+{
+    if (c->state == DEVUI_CONN_WAIT_RETRY && c->deadline < until_ms) {
+        c->deadline = until_ms;
+    }
+}
+
 void devui_conn_stop(devui_conn_t *c)
 {
     bool connected = c->state >= DEVUI_CONN_CONNECTING;

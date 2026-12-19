@@ -1,4 +1,4 @@
-<!-- pt-BR: a80ea61194a238dd -->
+<!-- pt-BR: 49d7f810eaa0894a -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Remote firmware update (OTA)
 
@@ -154,6 +154,19 @@ An image the app itself has already confirmed (the `VALID` state, by the app's o
 not enter the wait for the confirmation. During the wait, neither the deadline with no connection nor an `is_healthy`
 false takes it back, and the SDK's revert never undoes a `VALID` image. Whoever confirms on their own keeps the
 decision: the SDK only records it (the floor rises and `FW_STATUS aplicada` goes).
+
+## The security floor
+
+The floor is the highest `security_version` the board has confirmed. A release below it is refused with `rebaixamento`
+(8), and the cloud does not even offer it. It rises only at the confirmation, never goes back within the same product,
+and the factory reset keeps it: the reset changes the owner, not the firmware.
+
+Since 1.19.0 the floor is tied to the product's keys. At the confirmation the board keeps, beside the floor, the keys
+of the firmware that confirmed. Flashed by cable with **another product's** firmware (none of those keys in
+`CONFIG_DEVUI_OTA_KEY_*`), it puts the floor back to 0 at the boot, and the new product's release of floor 0 arrives. A
+board that raised its floor with an earlier SDK has no such record: it keeps its floor as it is and gets the record at
+its first OTA confirmed with 1.19.0. To reuse such a board in another product, publish the release with a
+`--security-version` equal to or above the floor it announces (the portal shows the floor in the device's health).
 
 ## The chip's revision
 
@@ -669,7 +682,7 @@ SHA-256 is checked as it streams and again **reading back the copy written** (wi
 `Updater` rewrites, given back to the image's), with the signature once more, **before `Update.end()`**. Without the
 `end` the `eboot` copies nothing: a wrong signature, a copy that does not check or a drop before the end leave the
 board as it was. The anti-downgrade floor (`security_version`) lives in the SDK's sector of the flash (0x3FA000), the
-board key's, out of the reach of the `Updater`, the file system and the app's EEPROM; the factory reset keeps it. The
+board key's, out of the reach of the `Updater`, the file system and the app's EEPROM; the factory reset keeps it, and it is tied to the product's keys as on the ESP32 ([The security floor](#the-security-floor)). The
 brake is the same (three failures in a row, whatever failed, suspend the release on the board).
 
 **What is lost:**

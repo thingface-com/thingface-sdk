@@ -101,10 +101,11 @@ O exemplo completo é o [`arduino/examples/WifiCelular`](../arduino/examples/Wif
 | `devui_wifi_setup_close()` | Fecha a rede da placa. |
 | `devui_wifi_setup_forget()` | Esquece a rede guardada (e a senha fixa) e abre a rede da placa. |
 | `devui_wifi_setup_is_open()` | Se a rede da placa está no ar. |
+| `devui_wifi_setup_join(ssid, pass)` | A rede escolhida por outro caminho que não a página (um console serial, um app, um teste), com a rede da placa no ar: o mesmo teste que a página dispara, e a página o mostra como se um celular tivesse mandado. |
 | `devui_wifi_setup_credentials(ssid, pass)` | Com a senha fixa: o nome e a senha da rede da placa, para a etiqueta de fábrica. |
 | `devui_wifi_qr_text(out, n, ssid, pass)` | O texto de um QR de Wi-Fi, com os escapes do formato. |
 
-No Arduino, os mesmos nomes no objeto `DevUIWifi`: `begin`, `onEvent`, `open`, `close`, `forget`, `isOpen` e
+No Arduino, os mesmos nomes no objeto `DevUIWifi`: `begin`, `onEvent`, `open`, `close`, `forget`, `isOpen`, `join` e
 `credentials`.
 
 Os eventos (`devui_wifi_setup_event_t.kind`), para a tela do produto:
@@ -114,13 +115,21 @@ Os eventos (`devui_wifi_setup_event_t.kind`), para a tela do produto:
 | `DEVUI_WIFI_SETUP_OPEN` | a rede da placa subiu | `ap_ssid`, `ap_pass` e `qr_text` |
 | `DEVUI_WIFI_SETUP_PHONE` | um celular entrou ou saiu da rede da placa | `phones` |
 | `DEVUI_WIFI_SETUP_TRYING` | a placa testa a rede escolhida | `ssid` |
-| `DEVUI_WIFI_SETUP_WRONG_PASSWORD` | a rede recusou a senha | `ssid` |
+| `DEVUI_WIFI_SETUP_WRONG_PASSWORD` | a rede recusou a senha duas vezes seguidas, ou uma vez e o prazo de 30 s acabou (uma recusa só também vem do rádio dividido entre a rede da placa e a escolhida) | `ssid` |
 | `DEVUI_WIFI_SETUP_NO_ANSWER` | a rede não respondeu em 30 s | `ssid` |
+| `DEVUI_WIFI_SETUP_CONNECTED` | a rede escolhida deu IP: daqui em diante ela é a rede guardada, e a placa busca a nuvem (a página mostra "Conectando ao ThingFace") | `ssid` |
 | `DEVUI_WIFI_SETUP_NO_INTERNET` | entrou, mas a nuvem não respondeu em 90 s (a rede fica guardada; o `JOINED` vem quando responder) | `ssid` |
-| `DEVUI_WIFI_SETUP_JOINED` | entrou e a nuvem respondeu; a rede da placa fecha em 10 s | `ssid` |
+| `DEVUI_WIFI_SETUP_JOINED` | entrou e a nuvem respondeu; a rede da placa fecha em 10 s (ou já fechou: ver "Pouca memória") | `ssid` |
 | `DEVUI_WIFI_SETUP_CLOSED` | a rede da placa fechou | — |
 
-O callback roda na task do módulo ou na do `esp_timer`: só copie o que precisa e volte. A senha da rede da placa vem
+A tela do produto acompanha os três passos da rede escolhida: "Testando <rede>..." no `TRYING`, "Wi-Fi ok: conectando
+ao ThingFace..." no `CONNECTED` e o passo seguinte (o pareamento) no `JOINED`, sem esperar a rede da placa fechar.
+Guarde "a rede da placa está no ar" (entre o `OPEN` e o `CLOSED`) separado do passo da rede escolhida: com pouca
+memória, o `CLOSED` vem antes do `JOINED`.
+
+Mantenha um `default` no `switch` sobre os eventos: uma versão nova pode acrescentar um (o `CONNECTED` veio na 1.20.0),
+e o ESP-IDF compila com `-Werror=switch`. O callback roda na task do módulo ou na do `esp_timer`: só copie o que precisa
+e volte. A senha da rede da placa vem
 só no `DEVUI_WIFI_SETUP_OPEN`, e o SDK nunca a põe no log.
 
 ## A rede da placa
@@ -214,13 +223,30 @@ mantém. Os dois exemplos imprimem o heap livre e o mínimo a cada 5 s, para med
 Com a rede da placa fechada, sobram só o estado de controle (algumas centenas de bytes no heap) e um `esp_timer`. A rede da
 placa, a página, o DNS e os buffers nascem quando ela abre e são liberados quando ela fecha.
 
-**Num ESP32 sem PSRAM, a folga é curta.** O momento mais apertado é a entrada na rede escolhida: a placa abre a conexão
-segura com a nuvem enquanto a rede dela ainda está de pé. Medido num ESP32 sem PSRAM (core Arduino 3.3.12, um produto
-com tela e LVGL 9.5, o SDK 1.18.1), o heap livre caiu a **~37,5 KB** nesse momento, nas três rodadas; com a rede da
-placa fechada e a placa online, ficava em ~83 KB. Ali a conexão passou, mas um produto que guarda mais coisa no heap
-pode não passar. Com a 1.18.0 numa placa assim, a primeira tentativa falhou e a seguinte conectou; a página espera até
-90 s pela nuvem. Meça a sua placa com os exemplos antes de lançar, e deixe para depois do `DEVUI_WIFI_SETUP_JOINED` o que
-o produto pode alocar mais tarde.
+### Pouca memória: a rede da placa fecha antes da nuvem
+
+O momento mais apertado é a entrada na rede escolhida: a placa abre a conexão segura com a nuvem enquanto a rede dela
+ainda está de pé. Num ESP32 sem PSRAM, com o core Arduino como vem (os buffers do TLS fixos, dois de ~16,7 KB), o
+handshake gasta de **51 a 66 KB** da RAM de 8 bits livre no momento do IP, e a rede da placa ocupa uns **30 KB** dela
+(medido numa CYD com LVGL 9.5: o driver no modo AP e STA, ~14 KB; o servidor da página, ~8 KB; a task do módulo, ~5 KB;
+o DNS e a lista de redes, o resto). Sem folga, o mbedTLS falha (`-0x2700` na cadeia, `-0x7F00` no `ssl_setup`) e a
+página dizia "sem conexão" de uma rede que funcionava.
+
+Por isso, no IP, o módulo mede a RAM de 8 bits livre (e o maior bloco) contra a folga que o TLS pede
+(`devui_wifi_setup_config_t.cloud_room`; 0 é a medida: 72 KB com os buffers fixos, 36 KB com
+`CONFIG_MBEDTLS_DYNAMIC_BUFFER`):
+
+- **com folga**, nada muda: a página espera a nuvem e diz "Pronto", com o link de pareamento;
+- **sem folga**, a página diz "A placa está na rede" e "siga a tela da placa", a rede da placa fecha logo que a
+  página lê isso (10 s no máximo; na hora, sem celular nela) (`CLOSED`), e a placa conecta com a memória dela; o `JOINED` vem quando a nuvem responde. Se ela não responder em 90
+  s, vem o `NO_INTERNET`, e a rede da placa abre de novo (com outra senha: `OPEN`), com a página em "sem conexão" para
+  escolher outra rede.
+
+Meça a RAM de 8 bits (`heap_caps_get_free_size(MALLOC_CAP_8BIT)`): o `ESP.getFreeHeap()` do Arduino soma uns 40 KB de
+IRAM que só aceitam acessos de 32 bits e que o TLS não usa. Num produto com tela e pouca RAM, a
+[receita dos buffers dinâmicos](esp32-sem-psram.md) devolve uns 37 KB e mantém o "Pronto" na página. O
+`tools/placa-com-tela` do repositório do SDK repete o fluxo inteiro numa CYD, com uma segunda placa no papel do celular,
+e é onde estes números foram medidos.
 
 ## Segurança
 

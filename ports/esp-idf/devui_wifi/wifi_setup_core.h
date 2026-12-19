@@ -102,6 +102,11 @@ size_t ws_networks_json(char *out, size_t n, ws_net_t *nets, size_t count, size_
  * form was refused). */
 bool ws_parse_join(const char *body, size_t len, uint8_t ssid[33], size_t *ssid_len, char pass[65]);
 
+/* The same rules for a network given by other means than the page (devui_wifi_setup_join: a serial console, a test
+ * rig): `ssid` 1 to 32 bytes with no NUL inside, `pass` (NUL-terminated) empty, 8 to 63 printable ASCII characters
+ * or 64 hex digits. */
+bool ws_join_ok(const uint8_t *ssid, size_t ssid_len, const char *pass);
+
 /* ---- the page's state ---- */
 
 typedef enum {
@@ -111,11 +116,12 @@ typedef enum {
     WS_STATE_NO_ANSWER,      /* the network did not answer in time */
     WS_STATE_NO_INTERNET,    /* joined, but the cloud did not answer in time */
     WS_STATE_DONE,           /* joined and the cloud answered */
+    WS_STATE_HANDOFF,        /* joined, and the board's network closes before the cloud: no memory for both */
 } ws_state_t;
 
 /* {"produto":"...","ap":"Horas-3F2A","estado":"tentando","rede":"name","passo":2,"par":"https://..."} into `out`: the
  * product's name and the board's network (for the page's header and footer; NULL leaves them out), the state's word
- * (ocioso, tentando, senha, sem_resposta, sem_internet, pronto), the network's name (JSON, or "rx" in hex as in
+ * (ocioso, tentando, senha, sem_resposta, sem_internet, pronto, na_rede), the network's name (JSON, or "rx" in hex as in
  * ws_networks_json), the step of "Conectando" (1 password received, 2 joining, 3 connecting to the cloud) and the
  * pairing link when there is one (NULL or empty: none). Returns the length, or 0 when `n` is too small. */
 size_t ws_state_json(char *out, size_t n, const char *product, const char *ap, ws_state_t st, const uint8_t *ssid,
@@ -140,6 +146,37 @@ size_t ws_state_json(char *out, size_t n, const char *product, const char *ap, w
 /* A disconnection while joining: WS_STATE_WRONG_PASSWORD for the reasons of a refused key, WS_STATE_NO_ANSWER for a
  * network not found, WS_STATE_TRYING for the rest (the radio tries again until the join's time is up). */
 ws_state_t ws_join_failure(int reason);
+
+/* The refusals of the key in a row that make "senha errada": a 4-way handshake that timed out is also what the board's
+ * own network does to a right password (the radio serves the board's network on its channel while the home network
+ * waits on another: seen on a CYD, 18/12/2026, with the right password called wrong after 14 s), so one alone proves
+ * nothing. The radio tries again in a second; a wrong password refuses every time. */
+#define WS_JOIN_KEY_TRIES 2
+
+/* What a disconnection while joining says, given `key_refusals` refusals of the key before it in this test: the state
+ * the page shows (WS_STATE_TRYING: try again), and the count to keep in *key_refusals. */
+ws_state_t ws_join_verdict(int reason, int *key_refusals);
+
+/* ---- the memory for the cloud (decision of 18/12/2026) ---- */
+
+/* With the board's network up (the access point, the page's server, the DNS: ~30 KB of 8-bit RAM on an ESP32), the
+ * cloud's first TLS may not fit: measured on a CYD with LVGL (tools/placa-com-tela, 18/12/2026), the handshake took
+ * 51 to 66 KB of what was free at the IP, and with less the mbedTLS failed (-0x2700, -0x7F00) and the page said
+ * "sem conexão" of a network that worked. When the 8-bit RAM free at the IP is below `need`, or its largest block below
+ * `block`, the board's network closes first (WS_STATE_HANDOFF). */
+#define WS_CLOUD_ROOM_STATIC (72u * 1024u) /* the core's TLS with fixed buffers (two of ~16.7 KB, the Arduino core 3.3) */
+#define WS_CLOUD_BLOCK_STATIC (17u * 1024u)
+#define WS_CLOUD_ROOM_DYNAMIC (36u * 1024u) /* CONFIG_MBEDTLS_DYNAMIC_BUFFER (docs/esp32-sem-psram.md) */
+#define WS_CLOUD_BLOCK_DYNAMIC (8u * 1024u)
+/* the board's network closes WS_HANDOFF_READ_MS after the page read "na_rede", or WS_HANDOFF_MAX_MS after it began if
+ * the page never did (the phone loses the board's network for a few seconds while the board joins the network chosen:
+ * the board's network moves to that channel; seen on 18/12/2026 with a fixed 3 s, the page missed it), or at once with
+ * no phone on it */
+#define WS_HANDOFF_READ_MS 1000u
+#define WS_HANDOFF_MAX_MS 10000u
+
+/* Whether the cloud's TLS fits beside the board's network. */
+bool ws_cloud_fits(size_t free8, size_t largest8, size_t need, size_t block);
 
 /* ---- the times of the setup (decisions D5, D9 and §3.4 of the proposal) ---- */
 

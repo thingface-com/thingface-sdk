@@ -27,11 +27,13 @@
  * takes on any interface, is refused). A POST must carry the page's own header (X-Devui-Wifi), so no other site's page
  * can post a form to it. The passwords never reach the log. */
 #include "devui_wifi.h"
+#include "devui_esp_net.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -116,6 +118,11 @@ typedef struct {
     bool reopen, reopen_manual; /* asked while the board's network was closing: open again once it is down */
     bool online;          /* DEVUI_EV_ONLINE, and not a late one of a connection before the test */
     char pair_url[161];
+    /* the network chosen, for the events that come once the board's network closed before the cloud (HANDOFF) */
+    char chosen[33];
+    bool cloud_wait;      /* the board's network closed for the cloud's TLS: JOINED or NO_INTERNET still to come */
+    bool cloud_failed;    /* the cloud did not answer: the board's network opens again in "sem_internet" */
+    uint32_t cloud_since; /* the IP of the network chosen */
     open_t *open;         /* non-NULL while the board's network is up (or closing) */
     /* the access point's netif: the core's on Arduino; on ESP-IDF made at the first opening and kept, since making and
      * destroying it at each opening left ~90 B of the heap behind every time (measured on the S3, 18/12) */
@@ -130,7 +137,7 @@ struct open_s {
     esp_netif_t *ap;
     httpd_handle_t http;
     int dns;
-    uint8_t *dnsbuf;      /* a query and its answer */
+    uint8_t *dnsbuf;      /* a query, and then its answer in place */
     char ap_ssid[WS_SSID_MAX + 1];
     char ap_pass[WS_PASS_MAX + 1];
     char ap_ip[16];
@@ -155,6 +162,11 @@ struct open_s {
     uint32_t disc_at, join_at, ip_at, done_at, retry_at;
     bool disc_seen, got_ip, failed;
     int reason;
+    int key_refusals;     /* refusals of the key in this test (WS_JOIN_KEY_TRIES) */
+    bool kept;            /* the network chosen gave an IP: it is the stored one (keep), never restored away */
+    uint32_t handoff_at;  /* WS_STATE_HANDOFF since */
+    bool handoff_read;    /* the page read "na_rede" (at handoff_read_at) */
+    uint32_t handoff_read_at;
     uint32_t last_retry;  /* the home network tried again every 60 s while the board's network is up (D5) */
     bool manual;          /* opened by the app: the home network's return does not close it */
 };
@@ -187,6 +199,23 @@ static uint32_t open_after(void)
     return g->cfg.open_after_ms != 0 ? g->cfg.open_after_ms : WS_OPEN_AFTER_MS;
 }
 
+/* whether the cloud's TLS fits beside the board's network (WS_CLOUD_ROOM_*; the app's cloud_room) */
+static bool cloud_fits(size_t free8, size_t largest8)
+{
+#if CONFIG_MBEDTLS_DYNAMIC_BUFFER
+    size_t need = WS_CLOUD_ROOM_DYNAMIC, block = WS_CLOUD_BLOCK_DYNAMIC;
+#else
+    size_t need = WS_CLOUD_ROOM_STATIC, block = WS_CLOUD_BLOCK_STATIC;
+#endif
+    if (g->cfg.cloud_room == UINT32_MAX) {
+        return false;
+    }
+    if (g->cfg.cloud_room != 0) {
+        need = g->cfg.cloud_room;
+    }
+    return ws_cloud_fits(free8, largest8, need, block);
+}
+
 static bool due(uint32_t at, uint32_t now)
 {
     return (int32_t)(now - at) >= 0;
@@ -201,17 +230,25 @@ static void emit(devui_wifi_setup_kind_t kind, open_t *o, const char *qr)
     }
     devui_wifi_setup_event_t ev = {.kind = kind, .phones = o != NULL ? o->phones : 0};
     char chosen[33];
+    bool names = (kind >= DEVUI_WIFI_SETUP_TRYING && kind <= DEVUI_WIFI_SETUP_JOINED) ||
+                 kind == DEVUI_WIFI_SETUP_CONNECTED;
     if (o != NULL) {
         ev.ap_ssid = o->ap_ssid;
         if (kind == DEVUI_WIFI_SETUP_OPEN) {
             ev.ap_pass = o->ap_pass;
             ev.qr_text = qr;
         }
-        if (kind >= DEVUI_WIFI_SETUP_TRYING && kind <= DEVUI_WIFI_SETUP_JOINED) {
+        if (names) {
             memcpy(chosen, o->ssid, sizeof chosen);
             chosen[32] = 0;
             ev.ssid = chosen;
         }
+    } else if (names) { /* after the board's network closed for the cloud (HANDOFF): the name kept for it */
+        lock();
+        memcpy(chosen, g->chosen, sizeof chosen);
+        unlock();
+        chosen[32] = 0;
+        ev.ssid = chosen;
     }
     g->cfg.on_event(&ev, g->cfg.ctx);
 }
@@ -385,6 +422,9 @@ static esp_err_t networks(httpd_req_t *req, open_t *o)
         strlcpy(copy, o->nets_json, NETS_JSON_MAX);
     } else {
         strlcpy(copy, "{\"redes\":[],\"buscando\":1}", NETS_JSON_MAX);
+        if (o->nets_json == NULL && !o->scanning) { /* freed for the cloud's TLS: the page asks again, a new scan */
+            o->scan_wanted = true;
+        }
     }
     unlock();
     esp_err_t err = send_json(req, "200 OK", copy, strlen(copy));
@@ -401,6 +441,10 @@ static esp_err_t state(httpd_req_t *req, open_t *o)
     lock();
     size_t n = ws_state_json(json, STATE_JSON_MAX, g->cfg.product, o->ap_ssid, o->state, o->ssid, o->ssid_len,
                              o->passo, o->state == WS_STATE_DONE ? g->pair_url : NULL);
+    if (o->state == WS_STATE_HANDOFF && !o->handoff_read && n > 0) {
+        o->handoff_read = true; /* the page has it: the board's network may close */
+        o->handoff_read_at = now_ms();
+    }
     unlock();
     esp_err_t err = n > 0 ? send_json(req, "200 OK", json, n) : httpd_resp_send_500(req);
     free(json);
@@ -413,6 +457,21 @@ static bool page_post(httpd_req_t *req)
     char v[4];
     return httpd_req_get_hdr_value_len(req, POST_HEADER) == 1 &&
            httpd_req_get_hdr_value_str(req, POST_HEADER, v, sizeof v) == ESP_OK && v[0] == '1';
+}
+
+/* a test asked (the page's form, or devui_wifi_setup_join), with the lock held: the open task starts it */
+static void join_wanted_locked(open_t *o, const uint8_t ssid[33], size_t sl, const char pass[65])
+{
+    memset(o->want_ssid, 0, sizeof o->want_ssid);
+    memcpy(o->want_ssid, ssid, sl);
+    o->want_len = sl;
+    memset(o->want_pass, 0, sizeof o->want_pass);
+    memcpy(o->want_pass, pass, strnlen(pass, 64));
+    o->join_wanted = true;
+    memcpy(o->ssid, o->want_ssid, sizeof o->ssid); /* the page shows the name from now on */
+    o->ssid_len = sl;
+    o->state = WS_STATE_TRYING;
+    o->passo = 1;
 }
 
 static esp_err_t join(httpd_req_t *req, open_t *o)
@@ -440,14 +499,7 @@ static esp_err_t join(httpd_req_t *req, open_t *o)
         return send_json(req, "400 Bad Request", refused, sizeof refused - 1);
     }
     lock();
-    memcpy(o->want_ssid, ssid, sizeof o->want_ssid);
-    o->want_len = sl;
-    memcpy(o->want_pass, pass, sizeof o->want_pass);
-    o->join_wanted = true;
-    memcpy(o->ssid, ssid, sizeof o->ssid); /* the page shows the name from now on */
-    o->ssid_len = sl;
-    o->state = WS_STATE_TRYING;
-    o->passo = 1;
+    join_wanted_locked(o, ssid, sl, pass);
     unlock();
     memset(pass, 0, sizeof pass);
     return send_json(req, "202 Accepted", "{\"ok\":1}", 8);
@@ -523,7 +575,7 @@ static esp_err_t http_start(open_t *o)
 
 static esp_err_t dns_start(open_t *o)
 {
-    o->dnsbuf = malloc(2 * WS_DNS_MAX);
+    o->dnsbuf = malloc(WS_DNS_MAX); /* the query, then its answer in place (ws_dns_answer reads before it writes) */
     o->dns = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (o->dnsbuf == NULL || o->dns < 0) {
         return ESP_ERR_NO_MEM;
@@ -556,9 +608,9 @@ static void dns_poll(open_t *o)
     if (n <= 0) {
         return;
     }
-    size_t an = ws_dns_answer(o->dnsbuf, (size_t)n, o->dnsbuf + WS_DNS_MAX, WS_DNS_MAX, (const uint8_t *)&o->ip);
+    size_t an = ws_dns_answer(o->dnsbuf, (size_t)n, o->dnsbuf, WS_DNS_MAX, (const uint8_t *)&o->ip);
     if (an > 0) {
-        sendto(o->dns, o->dnsbuf + WS_DNS_MAX, an, 0, (struct sockaddr *)&from, fl);
+        sendto(o->dns, o->dnsbuf, an, 0, (struct sockaddr *)&from, fl);
     }
 }
 
@@ -648,6 +700,16 @@ static esp_err_t ap_up(open_t *o)
     o->scan_wanted = true;
     o->scan_retry_at = now_ms();
     o->state = WS_STATE_IDLE;
+    if (g->cloud_failed) {
+        /* opened again because the cloud did not answer on the network chosen (HANDOFF): the page says so, and goes
+         * to "Pronto" if the cloud comes after all, as when the board's network never closed */
+        g->cloud_failed = false;
+        o->state = WS_STATE_NO_INTERNET;
+        o->passo = 3;
+        o->kept = true;
+        memcpy(o->ssid, g->chosen, sizeof o->ssid);
+        o->ssid_len = strnlen(g->chosen, 32);
+    }
     o->last_retry = now_ms();
     unlock();
     return ESP_OK;
@@ -668,7 +730,7 @@ static void ap_down(open_t *o)
     }
     esp_wifi_set_mode(WIFI_MODE_STA);
     /* a test that did not keep its network (closed in the middle, or failed): the home network back */
-    if (o->tested && o->state != WS_STATE_DONE && o->state != WS_STATE_NO_INTERNET) {
+    if (o->tested && !o->kept && o->state != WS_STATE_DONE && o->state != WS_STATE_NO_INTERNET) {
         home_restore();
     }
     free(o->dnsbuf);
@@ -708,14 +770,26 @@ static void scan_collect(open_t *o)
         }
         len = ws_networks_json(json, NETS_JSON_MAX, nets, n, MAX_NETS);
     }
+    char *list = NULL;
     lock();
-    if (len > 0) {
+    bool want = o->nets_json == NULL;
+    unlock();
+    if (want) {
+        list = malloc(NETS_JSON_MAX); /* outside the lock; NULL leaves the page on "buscando" until a scan fits */
+    }
+    lock();
+    if (o->nets_json == NULL) {
+        o->nets_json = list;
+        list = NULL;
+    }
+    if (o->nets_json != NULL && len > 0) {
         memcpy(o->nets_json, json, len + 1);
-    } else {
+    } else if (o->nets_json != NULL) {
         strlcpy(o->nets_json, "{\"redes\":[]}", NETS_JSON_MAX);
     }
     o->scanning = false;
     unlock();
+    free(list);
     free(r);
     free(nets);
     free(json);
@@ -747,7 +821,8 @@ static esp_err_t join_start(const uint8_t *ssid, size_t sl, const char *pass)
 typedef struct {
     int fire; /* a devui_wifi_setup_kind_t to give the app, or -1 */
     bool phones_changed, collect, scan, disconnect, start_join, keep, restore, connect, retry_home;
-    bool got_ip; /* the network chosen gave an IP: the heap goes to the log (the cloud's TLS comes next) */
+    bool got_ip; /* the network chosen gave an IP: CONNECTED to the app, the heap to the log (the cloud's TLS next) */
+    int reason;  /* a disconnection of the test, for the log (0: none) */
     uint8_t ssid[33];
     size_t sl;
     char pass[65];
@@ -775,6 +850,7 @@ static void decide_join(open_t *o, uint32_t now, acts_t *a)
             o->join_at = now;
             o->got_ip = false;
             o->failed = false;
+            o->key_refusals = 0;
             o->retry_at = 0;
             g->online = false;
             a->start_join = true;
@@ -792,21 +868,25 @@ static void decide_join(open_t *o, uint32_t now, acts_t *a)
         o->passo = 3;
         o->ip_at = now;
         a->got_ip = true;
+        /* the IP proves the password: the network chosen is the stored one from now on, whatever the cloud says */
+        a->keep = !o->kept;
+        o->kept = true;
+        memcpy(g->chosen, o->ssid, sizeof g->chosen);
+        g->chosen[32] = 0;
     }
     if (o->got_ip && g->online) {
         o->phase = JOIN_NONE;
         o->state = WS_STATE_DONE;
         o->done_at = now;
-        a->keep = true;
         a->fire = DEVUI_WIFI_SETUP_JOINED;
     } else if (o->got_ip && due(o->ip_at + WS_CLOUD_TIMEOUT_MS, now)) {
         o->phase = JOIN_NONE;
         o->state = WS_STATE_NO_INTERNET; /* the network is kept: the board goes on trying the cloud */
-        a->keep = true;
         a->fire = DEVUI_WIFI_SETUP_NO_INTERNET;
     } else if (!o->got_ip && o->failed) {
         o->failed = false;
-        if (ws_join_failure(o->reason) == WS_STATE_WRONG_PASSWORD) {
+        a->reason = o->reason;
+        if (ws_join_verdict(o->reason, &o->key_refusals) == WS_STATE_WRONG_PASSWORD) {
             o->phase = JOIN_NONE;
             o->state = WS_STATE_WRONG_PASSWORD;
             a->restore = true;
@@ -815,10 +895,13 @@ static void decide_join(open_t *o, uint32_t now, acts_t *a)
             o->retry_at = now + 1000; /* the radio tries again in a second */
         }
     } else if (!o->got_ip && due(o->join_at + WS_JOIN_TIMEOUT_MS, now)) {
+        /* the time is up: a network that refused the key once did answer (the second refusal may come late: the first
+         * took 16 s on a CYD with the board's network on another channel, 18/12/2026) */
+        bool refused = o->key_refusals > 0;
         o->phase = JOIN_NONE;
-        o->state = WS_STATE_NO_ANSWER;
+        o->state = refused ? WS_STATE_WRONG_PASSWORD : WS_STATE_NO_ANSWER;
         a->restore = true;
-        a->fire = DEVUI_WIFI_SETUP_NO_ANSWER;
+        a->fire = refused ? DEVUI_WIFI_SETUP_WRONG_PASSWORD : DEVUI_WIFI_SETUP_NO_ANSWER;
     } else if (o->retry_at != 0 && due(o->retry_at, now)) {
         o->retry_at = 0;
         a->connect = true;
@@ -828,6 +911,19 @@ static void decide_join(open_t *o, uint32_t now, acts_t *a)
 static void decide_rest(open_t *o, uint32_t now, acts_t *a)
 {
     if (o->phase != JOIN_NONE) {
+        return;
+    }
+    if (o->state == WS_STATE_HANDOFF) {
+        if (g->online) { /* the cloud came before the board's network went: "Pronto" after all */
+            o->state = WS_STATE_DONE;
+            o->done_at = now;
+            a->fire = DEVUI_WIFI_SETUP_JOINED;
+        } else if ((o->handoff_read && due(o->handoff_read_at + WS_HANDOFF_READ_MS, now)) || o->phones <= 0 ||
+                   due(o->handoff_at + WS_HANDOFF_MAX_MS, now)) {
+            o->stop = true; /* the page read "na_rede": the cloud's TLS gets the memory of the board's network */
+            g->cloud_wait = true;
+            g->cloud_since = o->ip_at;
+        }
         return;
     }
     if (o->state == WS_STATE_NO_INTERNET && g->online) {
@@ -868,6 +964,9 @@ static void step(open_t *o)
     a.scan = o->scan_wanted && !o->scanning && o->phase == JOIN_NONE && due(o->scan_retry_at, now);
     unlock();
 
+    if (a.reason != 0) {
+        ESP_LOGI(TAG, "a rede escolhida desconectou (motivo %d)", a.reason);
+    }
     if (a.disconnect) {
         esp_wifi_disconnect();
     }
@@ -884,10 +983,41 @@ static void step(open_t *o)
         }
     }
     if (a.got_ip) {
+        /* the list of networks goes: the page is on "Conectando", and the cloud's TLS wants the memory (a page that
+         * goes back to the list gets a new scan) */
+        char *list;
+        lock();
+        list = o->scanning ? NULL : o->nets_json;
+        if (list != NULL) {
+            o->nets_json = NULL;
+        }
+        unlock();
+        free(list);
+        size_t free8 = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+        size_t largest8 = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+        bool fits = cloud_fits(free8, largest8);
+        lock();
+        if (!fits && o->phase == JOIN_RUNNING && o->got_ip && !g->online) {
+            o->phase = JOIN_NONE;
+            o->state = WS_STATE_HANDOFF;
+            o->handoff_at = now;
+        } else {
+            fits = true;
+        }
+        unlock();
+        if (!fits) {
+            /* no attempt to the cloud while the board's network is still up: it would take the memory the page needs to
+             * tell the phone (seen on 18/12/2026: 300 B left, the page never read "na_rede") */
+            devui_esp_net_hold(true);
+            ESP_LOGI(TAG, "na rede escolhida, sem memória para a nuvem ao lado da rede da placa (%u B livres, maior "
+                          "bloco %u B): a rede da placa fecha assim que a página souber (%u s no máximo)",
+                     (unsigned)free8, (unsigned)largest8, (unsigned)(WS_HANDOFF_MAX_MS / 1000));
+        }
         /* the TLS of the cloud starts now, with the board's network still up: on a board with little heap the first
          * handshake may fail for lack of it (a CYD with LVGL, 18/12/2026: 37 KB at the lowest), and this line says so */
-        ESP_LOGI(TAG, "na rede escolhida; heap livre %u B, o mínimo desde o boot %u B",
-                 (unsigned)esp_get_free_heap_size(), (unsigned)esp_get_minimum_free_heap_size());
+        ESP_LOGI(TAG, "na rede escolhida; heap livre %u B (maior bloco %u B), o mínimo desde o boot %u B",
+                 (unsigned)esp_get_free_heap_size(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+                 (unsigned)esp_get_minimum_free_heap_size());
     }
     if (a.keep) {
         keep();
@@ -920,6 +1050,9 @@ static void step(open_t *o)
     if (a.phones_changed) {
         emit(DEVUI_WIFI_SETUP_PHONE, o, NULL);
     }
+    if (a.got_ip) {
+        emit(DEVUI_WIFI_SETUP_CONNECTED, o, NULL); /* before a JOINED of the same step */
+    }
     if (a.fire >= 0) {
         emit((devui_wifi_setup_kind_t)a.fire, o, NULL);
     }
@@ -945,6 +1078,9 @@ static void open_task(void *arg)
         ESP_LOGE(TAG, "a rede da placa não abriu (%s)", esp_err_to_name(err));
     }
     ap_down(o);
+    devui_esp_net_hold(false); /* the board's network is down: the cloud's TLS has its memory (HANDOFF) */
+    ESP_LOGI(TAG, "pilha da task da rede da placa: %u B nunca usados de %u", (unsigned)uxTaskGetStackHighWaterMark(NULL),
+             (unsigned)CONFIG_DEVUI_WIFI_TASK_STACK);
     uint32_t now = now_ms();
     lock();
     g->open = NULL;
@@ -1100,6 +1236,32 @@ static void on_tick(void *arg)
     adopt();
     uint32_t now = now_ms();
     bool connect = false;
+    /* the board's network closed for the cloud's TLS (HANDOFF): the cloud answers, or it opens again */
+    devui_wifi_setup_kind_t verdict = DEVUI_WIFI_SETUP_OPEN; /* OPEN: none yet */
+    lock();
+    if (g->cloud_wait && g->open == NULL) {
+        if (g->online) {
+            g->cloud_wait = false;
+            verdict = DEVUI_WIFI_SETUP_JOINED;
+        } else if (due(g->cloud_since + WS_CLOUD_TIMEOUT_MS, now)) {
+            g->cloud_wait = false;
+            g->cloud_failed = true;
+            verdict = DEVUI_WIFI_SETUP_NO_INTERNET;
+        }
+    }
+    unlock();
+    if (verdict != DEVUI_WIFI_SETUP_OPEN) {
+        ESP_LOGI(TAG, "%s", verdict == DEVUI_WIFI_SETUP_JOINED ? "na rede escolhida e na nuvem"
+                                                                : "a nuvem não respondeu: a rede da placa abre de novo");
+        emit(verdict, NULL, NULL);
+        if (verdict == DEVUI_WIFI_SETUP_NO_INTERNET) {
+            lock();
+            g->hold = false;
+            open_locked(false);
+            unlock();
+        }
+        return;
+    }
     lock();
     bool has_home = g->home.sta.ssid[0] != 0;
     if (g->open == NULL) {
@@ -1288,10 +1450,41 @@ esp_err_t devui_wifi_setup_forget(void)
     xSemaphoreGive(g->pass_lock);
     lock();
     memset(&g->home, 0, sizeof g->home);
+    g->cloud_wait = g->cloud_failed = false; /* a network kept for the cloud is forgotten too */
     g->sta_up = false;
     g->hold = false;
     err = open_locked(true);
     unlock();
+    return err;
+}
+
+esp_err_t devui_wifi_setup_join(const char *ssid, const char *pass)
+{
+    if (ssid == NULL || pass == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    size_t sl = strnlen(ssid, 33);
+    if (!ws_join_ok((const uint8_t *)ssid, sl, pass)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (g == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    uint8_t s[33] = {0};
+    char p[65] = {0};
+    memcpy(s, ssid, sl);
+    memcpy(p, pass, strnlen(pass, 64));
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    lock();
+    if (g->open != NULL && !g->open->stop) {
+        join_wanted_locked(g->open, s, sl, p);
+        err = ESP_OK;
+    }
+    unlock();
+    memset(p, 0, sizeof p);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "rede escolhida fora da página: %.*s", (int)sl, ssid);
+    }
     return err;
 }
 

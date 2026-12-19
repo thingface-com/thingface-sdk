@@ -174,8 +174,8 @@ QR_FILES = {"include/devui_qr.h": "devui_qr.h", "devui_qr.c": "devui_qr.c",
             "qrcodegen/qrcodegen.c": "qrcodegen/qrcodegen.c.inc", "qrcodegen/qrcodegen.h": "qrcodegen/qrcodegen.h",
             "qrcodegen/LICENSE": "qrcodegen/LICENSE"}
 # the port's headers under include/ that devui_esp.c.inc includes besides devui.h (devui_esp_fw.h: the seam of
-# devui_ota, P87; without it the ESP32's build stops at devui_esp.c.inc)
-PORT_INCLUDES = ["devui_esp_fw.h"]
+# devui_ota, P87; devui_esp_net.h: the seam of devui_wifi; without them the ESP32's build stops at devui_esp.c.inc)
+PORT_INCLUDES = ["devui_esp_fw.h", "devui_esp_net.h"]
 # the vendored client's source, under a name the Arduino builder does not compile (esp_websocket_client_arduino.c does)
 WS_SOURCE = "esp_websocket_client/esp_websocket_client.c.inc"
 LOCAL = "devui_endpoint_local.h"

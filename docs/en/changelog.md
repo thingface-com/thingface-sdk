@@ -1,4 +1,4 @@
-<!-- pt-BR: 1f240a2b7b082451 -->
+<!-- pt-BR: 3ab26e854af35b8c -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,44 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.20.0 (18/12/2026), protocol 1.2
+
+- **Wi-Fi from a phone on a board with little memory** (`devui_wifi`): on a board with a screen and no PSRAM, the page
+  said "no connection to ThingFace" of a network that worked. The board's network (access point, page, DNS) holds some
+  30 KB of the 8-bit RAM, and the cloud's TLS, on the Arduino core as it comes, takes 51 to 66 KB in the handshake:
+  short of both, mbedTLS failed (`-0x2700`, `-0x7F00`). Now, at the IP of the network chosen, the module measures the
+  memory: with room, nothing changes; without it, the page says "The board is on the network, follow the board's
+  screen", the board's network closes as soon as the page has read it, and the board connects. If the cloud does not
+  answer in 90 s, the board's network opens again. The room is the new `devui_wifi_setup_config_t.cloud_room` (0: the
+  measure, 72 KB with the TLS's fixed buffers, 36 KB with dynamic ones)
+  ([Wi-Fi from a phone](wifi-pelo-celular.md#little-memory-the-boards-network-closes-before-the-cloud)).
+- **The screen follows the join of the network chosen** (`devui_wifi`): the new event `DEVUI_WIFI_SETUP_CONNECTED`
+  comes when the network gives an IP. Without it the product's screen stayed on "Testing <network>..." while the page
+  already said "Connecting to ThingFace". From the IP on, the network chosen is the stored one (the IP proves the
+  password). A `switch` with no `default` over the events no longer builds on ESP-IDF (`-Werror=switch`): add the case,
+  or a `default`.
+- **"Wrong password" only when the network refuses twice** (`devui_wifi`): a single refusal of the handshake also comes
+  from the radio shared between the board's network and the one chosen, on different channels, and the board said
+  "wrong password" with the right one. One refusal and the end of the 30 s is also a wrong password (the network
+  answered), not "did not answer". The reason of the disconnection goes to the log.
+- **`devui_wifi_setup_join` (`DevUIWifi.join`)**: the network chosen by another way than the page (a serial console, an
+  app, a test), with the page's own test.
+- **The connection's wait does not grow without a network** (ESP32 and ESP8266): the attempts that fail before there
+  is a network (minutes, on a board waiting for the phone) made the wait grow, and the first failure on the new network
+  waited tens of seconds. Once the network comes, the count goes back to what it was before it.
+- **Less memory with the board's network up** (`devui_wifi`): the list of networks leaves the memory once the board
+  gets an IP (a page that goes back to the list asks for another scan), and the DNS answers in the query's own buffer.
+- **The SDK's log on Arduino at INFO by a flag** (`-DDEVUI_ARDUINO_LOG_LEVEL=3`), and a warning when a TLS runs without
+  the SDK's roots (an attempt that is no longer the current one): alone, its `-0x2700` read as a bad certificate.
+- **`tools/placa-com-tela`**: the SDK's test on a product with a screen, a CYD with LVGL and a second board as the
+  phone, with a script that repeats the setup from first use to pairing and checks the board, the screen and the page.
+
+### Documentation
+
+- **The security floor in the OTA guide** ([Remote firmware update](ota.md#the-security-floor)): what it is, when it
+  rises, why the factory reset keeps it and how it is tied to the product's keys since 1.19.0; and what to do with a
+  board that raised its floor with an earlier SDK and moves to another product.
 
 ## 1.19.0 (18/12/2026), protocol 1.2
 

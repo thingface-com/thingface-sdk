@@ -21,6 +21,7 @@
 #include "devui/devui_version.h"
 #include "devui_waits.h"
 #include "devui_esp_fw.h"
+#include "devui_esp_net.h"
 #include "devui_esp_local.h"
 #include "devui_why.h"
 #include "esp_chip_info.h"
@@ -359,6 +360,9 @@ static struct {
     volatile uint32_t lost_gen;  /* an event of this attempt did not fit in the queue */
     bool close_pending;          /* t_close ran: the core hears of it after the tick */
     bool net_wait;               /* the current wait comes from the network, not from the server */
+    uint32_t net_base;           /* the core's count of failures when it began (devui_conn_network_back) */
+    volatile uint32_t hold_until; /* devui_esp_net_hold: no new attempt before it (ms, 0: none) */
+    volatile bool hold_release;  /* devui_esp_net_hold(false): the next attempt at once */
     bool ever_ready;
     devui_start_reason_t first_reason;
     char headers[48];
@@ -896,6 +900,9 @@ static esp_err_t trust_attach(void *conf)
     mbedtls_ssl_config *c = (mbedtls_ssl_config *)conf;
     client_t *cur = s.cur;
     if (cur == NULL || cur->task != xTaskGetCurrentTaskHandle()) {
+        /* its handshake fails for want of roots (-0x2700): said, since that error alone reads as a bad certificate */
+        ESP_LOGW(TAG, "TLS de uma tentativa que não é a atual (%s): sem raízes, o handshake falha",
+                 cur == NULL ? "nenhuma atual" : cur->task == NULL ? "task da atual ainda sem nome" : "outra task");
         return ESP_FAIL;
     }
     s.at_tcp = esp_timer_get_time(); /* esp-tls builds the TLS config once the TCP connection is up */
@@ -1091,6 +1098,9 @@ static int64_t h_clock_floor(void *ctx)
     return s.clock_floor;
 }
 
+static void net_wait_on(void);
+static void net_hold_turn(void);
+
 static int t_connect(void *ctx, const char *host, const char *device_id)
 {
     esp_websocket_client_config_t cfg;
@@ -1101,7 +1111,7 @@ static int t_connect(void *ctx, const char *host, const char *device_id)
         ESP_LOGE(TAG, "sem raízes de confiança: a verificação nunca é desligada (§6.4)");
         return DEVUI_ERR;
     }
-    s.net_wait = true; /* until the server is reached, a failure here is the network's */
+    net_wait_on(); /* until the server is reached, a failure here is the network's */
     c = (client_t *)sdk_calloc(sizeof *c);
     if (c == NULL) {
         return DEVUI_ERR;
@@ -1650,6 +1660,15 @@ static void drop_ws(uint16_t close_code)
     }
 }
 
+/* A wait that comes from the network begins: the core's count of failures is noted, to go back to once it comes. */
+static void net_wait_on(void)
+{
+    if (!s.net_wait) {
+        s.net_wait = true;
+        s.net_base = s.conn != NULL ? devui_conn_failures(s.conn) : 0;
+    }
+}
+
 /* The end of the current attempt, told to the core once. */
 static void report_closed(uint16_t code)
 {
@@ -1658,7 +1677,7 @@ static void report_closed(uint16_t code)
     }
     s.reported_gen = s.gen;
     if (s.opened_gen != s.gen) {
-        s.net_wait = true; /* it never reached the server: a network failure, which an IP coming back cuts short */
+        net_wait_on(); /* it never reached the server: a network failure, which an IP coming back cuts short */
     }
     devui_conn_on_closed(s.conn, code);
 }
@@ -3224,10 +3243,12 @@ static void handle(ev_t *e, uint32_t conn)
         s.ip_at_ms = esp_timer_get_time() / 1000;
         /* an IP came back: only a wait that came from the network is cut short, never the fleet's window or a wait
          * the server asked for (clone, revocation, RETRY_AFTER_MS; scope §6.9). Before the first connection, the
-         * draw is the boot's again, inside the whole window. */
-        if (s.running && s.net_wait && s.conn->state == DEVUI_CONN_WAIT_RETRY) {
+         * draw is the boot's again, inside the whole window. The attempts that failed without a network leave the
+         * count of failures as it was: a board that waited minutes for its first network (set up from a phone) met
+         * it with a backoff grown to tens of seconds (tools/placa-com-tela, 18/12/2026). */
+        if (s.running && s.net_wait) {
             s.net_wait = false;
-            devui_conn_start(s.conn, s.ever_ready ? DEVUI_START_WIFI_BACK : s.first_reason);
+            devui_conn_network_back(s.conn, s.ever_ready ? DEVUI_START_WIFI_BACK : s.first_reason, s.net_base);
         }
         break;
     case EV_LINK_DOWN: /* the Wi-Fi fell: the socket is dead, do not wait for the pong timeout */
@@ -3237,7 +3258,7 @@ static void handle(ev_t *e, uint32_t conn)
             s.opened_gen = 0;
             report_closed(0);
         }
-        s.net_wait = true;
+        net_wait_on();
         break;
     case EV_START:
         (void)start_conn(); /* refused: the core logged why, and the SDK stays stopped */
@@ -3365,6 +3386,7 @@ static void task(void *arg)
 #if CONFIG_DEVUI_LOCAL
             devui_esp_local_turn(); /* the tabs' events: their callbacks in this task, as the cloud's */
 #endif
+            net_hold_turn();
             devui_conn_tick(s.conn);
             close_owed_retry(); /* after the tick, which gives the transport what it held */
             if (s.close_pending) {
@@ -3408,6 +3430,41 @@ static void on_net(void *arg, esp_event_base_t base, int32_t id, void *data)
         return;
     }
     post(&e);
+}
+
+/* devui_wifi's hold (devui_esp_net.h): written by its task, read here, in the SDK's task, before each tick */
+void devui_esp_net_hold(bool hold)
+{
+    if (hold) {
+        uint32_t until = (uint32_t)(esp_timer_get_time() / 1000) + DEVUI_ESP_NET_HOLD_MAX_MS;
+        s.hold_until = until != 0 ? until : 1;
+        s.hold_release = false;
+    } else if (s.hold_until != 0) {
+        s.hold_until = 0;
+        s.hold_release = true;
+    }
+}
+
+static void net_hold_turn(void)
+{
+    uint32_t until = s.hold_until;
+    uint64_t now = (uint64_t)(esp_timer_get_time() / 1000);
+    if (until != 0) {
+        if ((int32_t)((uint32_t)now - until) < 0) {
+            devui_conn_postpone(s.conn, now + 250); /* checked again in a quarter second */
+        } else {
+            s.hold_until = 0; /* never released: let go anyway (DEVUI_ESP_NET_HOLD_MAX_MS) */
+        }
+    }
+    if (s.hold_release) {
+        s.hold_release = false;
+        if (s.conn->state == DEVUI_CONN_WAIT_RETRY) {
+            /* the memory is there now: U[0, 2 s], but not before 1.5 s, since the radio leaving the access point's mode
+             * holds the link for a moment (a TCP opened 1 s after it timed out, 18/12/2026) */
+            devui_conn_start(s.conn, DEVUI_START_WIFI_BACK);
+            devui_conn_postpone(s.conn, now + DEVUI_ESP_NET_SETTLE_MS);
+        }
+    }
 }
 
 /* --- public API ------------------------------------------------------------------------------------------------------ */

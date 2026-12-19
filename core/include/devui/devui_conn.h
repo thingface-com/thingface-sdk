@@ -662,6 +662,19 @@ void devui_conn_deinit(devui_conn_t *c);
 
 /* Schedules the first attempt (scope §6.9). */
 void devui_conn_start(devui_conn_t *c, devui_start_reason_t why);
+
+/* The network came (an IP) after attempts that never reached the server: they failed for want of a network, not
+ * because of the server, so they leave the count of failures (§6.9) as it was before them, and a wait for the retry
+ * starts again as `why` says (U[0, 2 s] for DEVUI_START_WIFI_BACK). `failures_before` is the count the port noted when
+ * the network went (devui_conn_failures). Without it a board that waited minutes for its first network (a phone
+ * setting up its Wi-Fi) met the network with a backoff of up to 2 minutes, and its first attempt that failed on the new
+ * network waited that much. */
+void devui_conn_network_back(devui_conn_t *c, devui_start_reason_t why, uint32_t failures_before);
+/* The count of consecutive failures now (devui_conn_network_back). */
+uint32_t devui_conn_failures(const devui_conn_t *c);
+/* Waiting to retry: the next attempt not before `until_ms` (the connection's clock). A port that holds the network for
+ * a moment (devui_wifi handing its memory over to the cloud's TLS); any other state, nothing. */
+void devui_conn_postpone(devui_conn_t *c, uint64_t until_ms);
 /* Closes with 1000 if connected and stops trying. The calls waiting end (devui_conn_call). */
 void devui_conn_stop(devui_conn_t *c);
 void devui_conn_tick(devui_conn_t *c);

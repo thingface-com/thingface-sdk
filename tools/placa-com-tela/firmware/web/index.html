@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Placa com tela</title>
+<h1>Placa com tela</h1>
+<p>A placa de teste do SDK (tools/placa-com-tela): o Wi-Fi pelo celular e o pareamento.</p>
+<p>Estado: <strong id="estado">?</strong></p>
+<p>A placa diz: <span id="msg">-</span></p>
+<script type="module">
+  import { connect } from '/_devui/v1.js';
+  const $ = (id) => document.getElementById(id), dev = await connect();
+  dev.on('state', (st) => { $('estado').textContent = st; });
+  $('estado').textContent = dev.state;
+  dev.on('message', (m) => { $('msg').textContent = typeof m === 'string' ? m : JSON.stringify(m); });
+</script>

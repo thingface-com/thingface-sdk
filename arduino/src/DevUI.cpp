@@ -410,7 +410,11 @@ devui_err_t DevUIClass::start(const devui_config_t &cfg)
     }
 #endif
 #if !defined(ARDUINO_ARCH_ESP8266)
-    esp_log_level_set("devui", ESP_LOG_WARN); /* the SDK's warnings: the core's default level is ERROR */
+#ifndef DEVUI_ARDUINO_LOG_LEVEL
+#define DEVUI_ARDUINO_LOG_LEVEL 2
+#endif
+    /* the SDK's warnings (the core's default level is ERROR), or what -DDEVUI_ARDUINO_LOG_LEVEL asks */
+    esp_log_level_set("devui", (esp_log_level_t)DEVUI_ARDUINO_LOG_LEVEL);
 #endif
     /* a new start is a new limbo for the shell; a start refused (the SDK already runs) leaves the code asked */
     bool asked = s_pairingAsked.exchange(false);

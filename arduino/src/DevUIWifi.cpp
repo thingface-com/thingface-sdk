@@ -54,6 +54,11 @@ esp_err_t DevUIWifiClass::forget()
     return devui_wifi_setup_forget();
 }
 
+esp_err_t DevUIWifiClass::join(const char *ssid, const char *pass)
+{
+    return devui_wifi_setup_join(ssid, pass);
+}
+
 bool DevUIWifiClass::isOpen()
 {
     return devui_wifi_setup_is_open();
@@ -87,6 +92,11 @@ esp_err_t DevUIWifiClass::close()
 }
 
 esp_err_t DevUIWifiClass::forget()
+{
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t DevUIWifiClass::join(const char *, const char *)
 {
     return ESP_ERR_NOT_SUPPORTED;
 }

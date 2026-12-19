@@ -1,0 +1,6 @@
+.pio/
+# gerados pelo pioarduino ao recompilar o core com o custom_sdkconfig (o ambiente cyd-tls)
+.dummy/
+managed_components/
+sdkconfig.*
+dependencies.lock

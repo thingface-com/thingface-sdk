@@ -6937,11 +6937,73 @@ static void test_prefs_rules(void)
           !loc_ok("abcd") && !loc_ok("pt-ABCDEFGHI"));
 }
 
+/* The network comes after attempts that failed without it (a board set up from a phone: minutes with no network): the
+ * count of failures goes back to what it was, so the first failure on the new network waits 2 to 4 s, not up to a
+ * backoff grown by the attempts with no network (tools/placa-com-tela, 18/12/2026). */
+static void test_network_back(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    int i;
+
+    setup();
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    devui_conn_start(c, DEVUI_START_DELIBERATE);
+    for (i = 0; i < 6; i++) { /* six attempts with no network: DNS fails, never reaching the server */
+        f.now = c->deadline + 1;
+        devui_conn_tick(c);
+        CHECK(c->state == DEVUI_CONN_CONNECTING);
+        devui_conn_on_closed(c, 0);
+        CHECK(c->state == DEVUI_CONN_WAIT_RETRY);
+    }
+    CHECK(devui_conn_failures(c) == 6);
+    /* the IP: the count goes back to 0 (noted by the port when the network went), the wait to U[0, 2 s] */
+    devui_conn_network_back(c, DEVUI_START_WIFI_BACK, 0);
+    CHECK(devui_conn_failures(c) == 0);
+    CHECK(c->state == DEVUI_CONN_WAIT_RETRY && c->deadline <= f.now + DEVUI_BACKOFF_QUICK_MS);
+    /* the first attempt on the new network fails (a handshake timeout): 2 s + U[0, 2 s], not up to 2 + 64 s */
+    f.now = c->deadline + 1;
+    devui_conn_tick(c);
+    CHECK(c->state == DEVUI_CONN_CONNECTING);
+    devui_conn_on_closed(c, 0);
+    CHECK(c->state == DEVUI_CONN_WAIT_RETRY && c->deadline <= f.now + 2 * DEVUI_BACKOFF_FLOOR_MS);
+    CHECK(devui_conn_failures(c) == 1);
+    /* a count noted higher than now never raises it */
+    devui_conn_network_back(c, DEVUI_START_WIFI_BACK, 5);
+    CHECK(devui_conn_failures(c) == 1);
+    /* an attempt in flight is not cut: only its count goes back */
+    f.now = c->deadline + 1;
+    devui_conn_tick(c);
+    CHECK(c->state == DEVUI_CONN_CONNECTING);
+    devui_conn_network_back(c, DEVUI_START_WIFI_BACK, 0);
+    CHECK(c->state == DEVUI_CONN_CONNECTING && devui_conn_failures(c) == 0);
+    /* postponed (devui_wifi's hold): only a wait moves, and only later */
+    devui_conn_postpone(c, f.now + 60000);
+    CHECK(c->state == DEVUI_CONN_CONNECTING); /* an attempt running goes on */
+    devui_conn_on_closed(c, 0);
+    CHECK(c->state == DEVUI_CONN_WAIT_RETRY);
+    {
+        uint64_t was = c->deadline;
+        devui_conn_postpone(c, was - 1); /* never earlier */
+        CHECK(c->deadline == was);
+        devui_conn_postpone(c, was + 5000);
+        CHECK(c->deadline == was + 5000);
+        f.now = was + 1;
+        devui_conn_tick(c);
+        CHECK(c->state == DEVUI_CONN_WAIT_RETRY); /* held */
+        f.now = was + 5001;
+        devui_conn_tick(c);
+        CHECK(c->state == DEVUI_CONN_CONNECTING);
+    }
+    devui_conn_deinit(c);
+    free(c);
+}
+
 int main(void)
 {
     test_sha256_known();
     test_b32();
     test_handshake();
+    test_network_back();
     test_hello_health();
     test_hello_diagnosis();
     test_session_open_user();

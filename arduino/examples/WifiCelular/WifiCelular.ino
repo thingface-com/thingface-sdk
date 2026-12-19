@@ -23,6 +23,7 @@ void onSetup(const devui_wifi_setup_event_t *ev, void *) {
     case DEVUI_WIFI_SETUP_TRYING: Serial.printf("testando a rede %s\n", ev->ssid); break;
     case DEVUI_WIFI_SETUP_WRONG_PASSWORD: Serial.printf("a rede %s recusou a senha\n", ev->ssid); break;
     case DEVUI_WIFI_SETUP_NO_ANSWER: Serial.printf("a rede %s não respondeu\n", ev->ssid); break;
+    case DEVUI_WIFI_SETUP_CONNECTED: Serial.printf("na rede %s: conectando ao ThingFace\n", ev->ssid); break;
     case DEVUI_WIFI_SETUP_NO_INTERNET: Serial.printf("na rede %s, mas sem internet\n", ev->ssid); break;
     case DEVUI_WIFI_SETUP_JOINED: Serial.printf("na rede %s e na nuvem\n", ev->ssid); break;
     case DEVUI_WIFI_SETUP_CLOSED: Serial.println("rede da placa fechada"); break;

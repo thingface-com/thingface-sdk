@@ -38,6 +38,7 @@ typedef enum {
     DEVUI_WIFI_SETUP_NO_INTERNET,
     DEVUI_WIFI_SETUP_JOINED,
     DEVUI_WIFI_SETUP_CLOSED,
+    DEVUI_WIFI_SETUP_CONNECTED,
 } devui_wifi_setup_kind_t;
 typedef struct {
     devui_wifi_setup_kind_t kind;
@@ -68,6 +69,9 @@ public:
     esp_err_t close();
     /* Forgets the stored network (and the fixed password) and opens the board's network. */
     esp_err_t forget();
+    /* The network chosen by other means than the page (a serial console, a test rig), while the board's network is
+     * up: the same test the page starts. ESP_ERR_INVALID_STATE with it down, ESP_ERR_INVALID_ARG otherwise refused. */
+    esp_err_t join(const char *ssid, const char *pass);
     bool isOpen();
     /* With DEVUI_WIFI_PASS_FIXED: the network's name (33 bytes) and password (DEVUI_WIFI_PASS_BUF, 13), for a label. */
     esp_err_t credentials(char *ssid, char *pass);

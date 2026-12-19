@@ -151,6 +151,13 @@ static void test_dns(void)
     CHECK(a[qn + 3] == 1 && a[qn + 5] == 1 && a[qn + 9] == 60 && a[qn + 11] == 4);
     CHECK(memcmp(a + qn + 12, ip, 4) == 0);
 
+    /* answered in place, in the query's own buffer (the board keeps one of WS_DNS_MAX): the same bytes */
+    {
+        uint8_t one[WS_DNS_MAX];
+        memcpy(one, q, qn);
+        CHECK(ws_dns_answer(one, qn, one, sizeof one, ip) == an && memcmp(one, a, an) == 0);
+    }
+
     /* AAAA: no answer, NOERROR */
     qn = query(q, "captive.apple.com", 28);
     an = ws_dns_answer(q, qn, a, sizeof a, ip);
@@ -347,6 +354,11 @@ static void test_state(void)
     ws_state_json(out, sizeof out, "Contador \"de\" horas", "Horas-3F2A", WS_STATE_IDLE, NULL, 0, 0, NULL);
     CHECK_STREQ(out, "{\"produto\":\"Contador \\\"de\\\" horas\",\"ap\":\"Horas-3F2A\",\"estado\":\"ocioso\",\"passo\":0}");
     CHECK(ws_state_json(out, sizeof out, NULL, NULL, (ws_state_t)99, name, 10, 2, NULL) == 0);
+    /* the board on the network, its own closing before the cloud (no memory for both): "na_rede", the network named */
+    ws_state_json(out, sizeof out, NULL, NULL, WS_STATE_HANDOFF, name, 10, 3, NULL);
+    CHECK_STREQ(out, "{\"estado\":\"na_rede\",\"rede\":\"Casa-Souza\",\"passo\":3}");
+    CHECK(ws_state_json(out, sizeof out, NULL, NULL, (ws_state_t)(WS_STATE_HANDOFF + 1), name, 10, 3, NULL) == 0);
+
 }
 
 /* ---- the form ---- */
@@ -416,6 +428,43 @@ static void test_join(void)
     CHECK(ws_parse_join(cut, strlen(cut) - 3, s, &sl, p) && strcmp(p, "12345678") == 0);
 }
 
+/* the network given by other means (devui_wifi_setup_join): the page's rules */
+static void test_join_ok(void)
+{
+    const char h64[] = "0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789abcdef";
+    CHECK(ws_join_ok((const uint8_t *)"rede", 4, "12345678"));
+    CHECK(ws_join_ok((const uint8_t *)"rede", 4, ""));                     /* an open network */
+    CHECK(ws_join_ok((const uint8_t *)"rede", 4, h64));                    /* a 64-hex PSK */
+    CHECK(!ws_join_ok((const uint8_t *)"rede", 4, "senha com espa\xc3\xa7o"));     /* WPA: printable ASCII only */
+    CHECK(ws_join_ok((const uint8_t *)"0123456789abcdef0123456789abcdef", 32, "senha com espaco"));
+    CHECK(!ws_join_ok((const uint8_t *)"rede", 4, "1234567"));            /* too short */
+    CHECK(!ws_join_ok((const uint8_t *)"rede", 4, "12345678\n"));         /* a control character */
+    char g64[65];
+    memcpy(g64, h64, 65);
+    g64[10] = 'g';
+    CHECK(!ws_join_ok((const uint8_t *)"rede", 4, g64));                  /* 64 characters must be hex */
+    char long65[66];
+    memset(long65, 'a', 65);
+    long65[65] = 0;
+    CHECK(!ws_join_ok((const uint8_t *)"rede", 4, long65));
+    CHECK(!ws_join_ok((const uint8_t *)"", 0, "12345678"));               /* no name */
+    CHECK(!ws_join_ok((const uint8_t *)"0123456789abcdef0123456789abcdefX", 33, "12345678"));
+    CHECK(!ws_join_ok((const uint8_t *)"a\0b", 3, "12345678"));            /* a NUL inside the name */
+    CHECK(!ws_join_ok(NULL, 4, "12345678"));
+    CHECK(!ws_join_ok((const uint8_t *)"rede", 4, NULL));
+}
+
+/* ---- the memory for the cloud ---- */
+
+static void test_cloud_fits(void)
+{
+    /* the measures of a CYD with LVGL (18/12/2026): 52 KB free at the IP went down to 1.8 KB in the handshake */
+    CHECK(!ws_cloud_fits(52404, 51188, WS_CLOUD_ROOM_STATIC, WS_CLOUD_BLOCK_STATIC));
+    CHECK(ws_cloud_fits(WS_CLOUD_ROOM_STATIC, WS_CLOUD_BLOCK_STATIC, WS_CLOUD_ROOM_STATIC, WS_CLOUD_BLOCK_STATIC));
+    CHECK(!ws_cloud_fits(90000, WS_CLOUD_BLOCK_STATIC - 1, WS_CLOUD_ROOM_STATIC, WS_CLOUD_BLOCK_STATIC)); /* split */
+    CHECK(ws_cloud_fits(52404, 51188, WS_CLOUD_ROOM_DYNAMIC, WS_CLOUD_BLOCK_DYNAMIC)); /* dynamic TLS buffers */
+}
+
 /* ---- the reasons and the times ---- */
 
 static void test_reasons_and_times(void)
@@ -428,6 +477,19 @@ static void test_reasons_and_times(void)
     CHECK(ws_join_failure(WS_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD) == WS_STATE_NO_ANSWER);
     CHECK(ws_join_failure(WS_REASON_BEACON_TIMEOUT) == WS_STATE_TRYING);
     CHECK(ws_join_failure(WS_REASON_ASSOC_FAIL) == WS_STATE_TRYING);
+
+    /* "senha errada" only when the key is refused again: one handshake timeout is also the board's own network */
+    {
+        int k = 0;
+        CHECK(ws_join_verdict(WS_REASON_4WAY_HANDSHAKE_TIMEOUT, &k) == WS_STATE_TRYING && k == 1);
+        CHECK(ws_join_verdict(WS_REASON_BEACON_TIMEOUT, &k) == WS_STATE_TRYING && k == 1); /* not the key: kept */
+        CHECK(ws_join_verdict(WS_REASON_HANDSHAKE_TIMEOUT, &k) == WS_STATE_WRONG_PASSWORD && k == 2);
+        k = 0;
+        CHECK(ws_join_verdict(WS_REASON_NO_AP_FOUND, &k) == WS_STATE_NO_ANSWER && k == 0);
+        k = 0;
+        CHECK(ws_join_verdict(WS_REASON_AUTH_FAIL, &k) == WS_STATE_TRYING);
+        CHECK(ws_join_verdict(WS_REASON_MIC_FAILURE, &k) == WS_STATE_WRONG_PASSWORD);
+    }
 
     CHECK(ws_should_open(false, false, 0, 0, 0));
     CHECK(ws_should_open(false, true, 0, 0, 0)); /* never stored: open, even with an IP from elsewhere */
@@ -456,6 +518,8 @@ int main(void)
     test_networks();
     test_state();
     test_join();
+    test_join_ok();
+    test_cloud_fits();
     test_reasons_and_times();
     return TEST_RESULT();
 }

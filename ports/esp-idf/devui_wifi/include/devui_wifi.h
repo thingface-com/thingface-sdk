@@ -47,8 +47,16 @@ typedef enum {
     DEVUI_WIFI_SETUP_NO_ANSWER,      /* that network did not answer in 30 s: ssid */
     DEVUI_WIFI_SETUP_NO_INTERNET,    /* joined, but the cloud did not answer in 90 s (kept: the board goes on trying,
                                       * and JOINED follows when it does) */
-    DEVUI_WIFI_SETUP_JOINED,         /* joined and the cloud answered: the board's network closes in 10 s */
+    DEVUI_WIFI_SETUP_JOINED,         /* joined and the cloud answered: the board's network closes in 10 s (or closed
+                                      * already: see CONNECTED) */
     DEVUI_WIFI_SETUP_CLOSED,         /* the board's network is down (joined, the old network came back, or stopped) */
+    DEVUI_WIFI_SETUP_CONNECTED,      /* the network chosen gave an IP: ssid; it is the stored network from now on, and
+                                      * the board reaches the cloud (JOINED or NO_INTERNET follows; the page shows
+                                      * "Conectando ao ThingFace"). With too little memory for the cloud's TLS beside
+                                      * the board's network (cloud_room), the page says the board is on the network,
+                                      * the board's network closes (CLOSED) and JOINED or NO_INTERNET comes after it;
+                                      * on NO_INTERNET the board's network opens again (OPEN, a new password). Last in
+                                      * the list, so the values above stay what they were */
 } devui_wifi_setup_kind_t;
 
 typedef struct {
@@ -56,7 +64,7 @@ typedef struct {
     const char *ap_ssid; /* the board's network (OPEN, and every event while it is up) */
     const char *ap_pass; /* its password (OPEN only; never logged by the SDK) */
     const char *qr_text; /* WIFI:T:WPA;S:<ap_ssid>;P:<ap_pass>;; with the format's escapes (OPEN only) */
-    const char *ssid;    /* the network chosen on the page (TRYING to JOINED), as text; NULL otherwise */
+    const char *ssid;    /* the network chosen on the page (TRYING to JOINED, and CONNECTED), as text; NULL otherwise */
     int phones;          /* phones on the board's network */
 } devui_wifi_setup_event_t;
 
@@ -79,11 +87,15 @@ typedef struct {
     devui_wifi_setup_cb_t on_event; /* may be NULL */
     void *ctx;
     uint32_t open_after_ms;     /* the stored network away this long: open (0: 120000, decision of 17/12) */
+    uint32_t cloud_room;        /* bytes of 8-bit RAM free at the IP that the cloud's TLS needs beside the board's
+                                 * network; with less, the board's network closes first (CONNECTED). 0: measured,
+                                 * 72 KB with the core's fixed TLS buffers, 36 KB with CONFIG_MBEDTLS_DYNAMIC_BUFFER
+                                 * (docs/esp32-sem-psram.md); UINT32_MAX: always close first */
 } devui_wifi_setup_config_t;
 
 #define DEVUI_WIFI_SETUP_DEFAULT(product_, prefix_, cb_, ctx_) \
     {.product = (product_), .ssid_prefix = (prefix_), .pass_mode = DEVUI_WIFI_PASS_EACH_OPEN, .on_event = (cb_), \
-     .ctx = (ctx_), .open_after_ms = 0}
+     .ctx = (ctx_), .open_after_ms = 0, .cloud_room = 0}
 
 /* Starts the module: reads the stored network, starts the Wi-Fi (station) and joins it, or opens the board's network
  * when there is none. From here on the driver's storage is RAM: the module writes the network that worked to the
@@ -105,6 +117,13 @@ esp_err_t devui_wifi_setup_close(void);
 
 /* Forgets the stored network (and the fixed password) and opens the board's network. */
 esp_err_t devui_wifi_setup_forget(void);
+
+/* The network chosen by other means than the page (a serial console, a test rig), while the board's network is up:
+ * the same test the page's form starts (TRYING, CONNECTED, then JOINED or a failure), and the page shows it as if a
+ * phone had sent it. ssid: 1 to 32 bytes, as text; pass: empty (an open network), 8 to 63 characters or 64 hex digits.
+ * ESP_ERR_INVALID_STATE with the board's network down, ESP_ERR_INVALID_ARG otherwise refused. The password is not
+ * kept past the test, as the page's. */
+esp_err_t devui_wifi_setup_join(const char *ssid, const char *pass);
 
 /* Whether the board's network is up. */
 bool devui_wifi_setup_is_open(void);

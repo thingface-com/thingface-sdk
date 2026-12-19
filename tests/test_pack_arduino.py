@@ -518,7 +518,8 @@ def main():
              "", "falta src/devui_endpoint_local.h"),
             # P87 (T42.2, T43.2): the firmware update in the package
             ("o devui_esp_fw.h fora do pacote (o devui_esp.c.inc o inclui: o ESP32 não compilaria)",
-             os.path.join("tools", "pack_arduino.py"), 'PORT_INCLUDES = ["devui_esp_fw.h"]', "PORT_INCLUDES = []",
+             os.path.join("tools", "pack_arduino.py"), 'PORT_INCLUDES = ["devui_esp_fw.h", "devui_esp_net.h"]',
+             "PORT_INCLUDES = []",
              "falta src/devui/devui_esp_fw.h"),
             ("um arquivo do devui_ota diferente do componente (o Monocypher mudado)",
              os.path.join("tools", "pack_arduino.py"),

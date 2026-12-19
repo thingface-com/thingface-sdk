@@ -9,7 +9,12 @@
 #if !defined(ARDUINO_ARCH_ESP8266) /* the ESP8266 has a port of its own, devui_esp8266.cpp (F2) */
 #include "devui_build_epoch.h"
 #include "devui_arduino.h"
-#define LOG_LOCAL_LEVEL 2 /* ESP_LOG_WARN */
+/* WARN; a test firmware may ask for more with -DDEVUI_ARDUINO_LOG_LEVEL=3 (INFO: the connection's lines, as on
+ * ESP-IDF; tools/placa-com-tela) */
+#ifndef DEVUI_ARDUINO_LOG_LEVEL
+#define DEVUI_ARDUINO_LOG_LEVEL 2
+#endif
+#define LOG_LOCAL_LEVEL DEVUI_ARDUINO_LOG_LEVEL
 /* the pairing code's contract line, an INFO the level above drops: DevUI.cpp prints it on Serial (F2 T12.9e) */
 void devui_arduino_pair_line(const char *line);
 #define DEVUI_PAIR_LINE_HOOK devui_arduino_pair_line

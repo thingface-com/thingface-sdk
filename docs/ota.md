@@ -153,6 +153,19 @@ confirmação. Durante a espera, nem o prazo sem conexão nem um `is_healthy` fa
 desfaz uma imagem `VALID`. Quem confirma por conta própria fica com a decisão: o SDK só a registra (o piso sobe e sai
 `FW_STATUS aplicada`).
 
+## O piso de segurança
+
+O piso é a maior `security_version` que a placa já confirmou. Uma release abaixo dele é recusada com `rebaixamento`
+(8), e a nuvem nem a oferece. Ele sobe só na confirmação, nunca volta dentro do mesmo produto, e o reset de fábrica o
+mantém: o reset troca o dono, não o firmware.
+
+Desde o 1.19.0, o piso fica ligado às chaves do produto. Na confirmação, a placa grava, junto do piso, as chaves do
+firmware que confirmou. Se ela for gravada por cabo com o firmware de **outro produto** (nenhuma daquelas chaves no
+`CONFIG_DEVUI_OTA_KEY_*`), o piso volta a 0 no boot, e a release de piso 0 do produto novo chega. Uma placa que subiu o
+piso com um SDK anterior não tem esse registro: mantém o piso como está e ganha o registro na primeira OTA confirmada
+com o 1.19.0. Para reaproveitar uma placa assim noutro produto, publique a release com `--security-version` igual ou
+acima do piso que ela anuncia (o portal mostra o piso na saúde do dispositivo).
+
 ## A revisão do chip
 
 Há chips cujas revisões não rodam o binário uma da outra: a P4 v3.x não roda a imagem da v0.x e da v1.x, e o próprio
@@ -651,7 +664,8 @@ do ESP32, na pilha de 7 KB do porte, não nos 4 KB do `loop()`; 140 ms a 160 MHz
 devolvido ao da imagem), junto com a assinatura outra vez, **antes do `Update.end()`**. Sem o `end` o `eboot` não copia
 nada: uma assinatura errada, uma cópia que não confere ou uma queda antes do fim deixam a placa como estava. O piso
 contra rebaixamento (`security_version`) mora no setor do SDK na flash (0x3FA000), o da chave da placa, fora do alcance
-do `Updater`, do sistema de arquivos e da EEPROM do app; o reset de fábrica o mantém. O freio é o mesmo (três falhas
+do `Updater`, do sistema de arquivos e da EEPROM do app; o reset de fábrica o mantém, e ele fica ligado às chaves
+do produto como no ESP32 ([O piso de segurança](#o-piso-de-segurança)). O freio é o mesmo (três falhas
 seguidas, qualquer falha, suspendem a release na placa).
 
 **O que se perde:**

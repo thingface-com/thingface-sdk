@@ -71,6 +71,9 @@ static void on_setup(const devui_wifi_setup_event_t *ev, void *ctx)
     case DEVUI_WIFI_SETUP_NO_ANSWER:
         ESP_LOGW(TAG, "a rede %s não respondeu", ev->ssid);
         break;
+    case DEVUI_WIFI_SETUP_CONNECTED:
+        ESP_LOGI(TAG, "na rede %s: conectando ao ThingFace", ev->ssid);
+        break;
     case DEVUI_WIFI_SETUP_NO_INTERNET:
         ESP_LOGW(TAG, "na rede %s, mas sem internet", ev->ssid);
         break;
@@ -79,6 +82,8 @@ static void on_setup(const devui_wifi_setup_event_t *ev, void *ctx)
         break;
     case DEVUI_WIFI_SETUP_CLOSED:
         ESP_LOGI(TAG, "rede da placa fechada");
+        break;
+    default: /* a newer SDK may add events (CONNECTED came in 1.20.0) */
         break;
     }
 }

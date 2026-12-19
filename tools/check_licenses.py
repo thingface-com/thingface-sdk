@@ -53,8 +53,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Builds (CMake, idf.py build/<target>, cargo, the ESP-IDF that esp-idf-sys fetches into .embuild), fetched
 # dependencies and caches: not part of the SDK's source, unless git keeps a file in one of them.
+# (.pio: PlatformIO's builds and libraries, and .dummy: what the pioarduino writes when it rebuilds the core with a
+# custom_sdkconfig; both in tools/placa-com-tela, ignored by git)
 SKIP_DIRS = {".git", "build", "managed_components", "target", ".embuild", "node_modules", "__pycache__", ".ccache",
-             ".vscode", ".idea"}
+             ".pio", ".dummy", ".vscode", ".idea"}
 # and the build folders named after their compiler or target (build-gcc, build-clang, build_esp32s3): the suite builds
 # gcc and clang in the same copy, and in the VM's copy, which has no .git, the second run would read the first one's
 # logs (build-gcc/Testing/Temporary/LastTest.log, decision 25 of 18/10)

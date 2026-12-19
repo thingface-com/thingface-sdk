@@ -104,11 +104,12 @@ The whole example is [`arduino/examples/WifiCelular`](../arduino/examples/WifiCe
 | `devui_wifi_setup_close()` | Closes the board's network. |
 | `devui_wifi_setup_forget()` | Forgets the stored network (and the fixed password) and opens the board's network. |
 | `devui_wifi_setup_is_open()` | Whether the board's network is up. |
+| `devui_wifi_setup_join(ssid, pass)` | The network chosen by another way than the page (a serial console, an app, a test), with the board's network up: the same test the page starts, and the page shows it as if a phone had sent it. |
 | `devui_wifi_setup_credentials(ssid, pass)` | With the fixed password: the board's network name and password, for a factory label. |
 | `devui_wifi_qr_text(out, n, ssid, pass)` | The text of a Wi-Fi QR, with the format's escapes. |
 
-On Arduino, the same names on the `DevUIWifi` object: `begin`, `onEvent`, `open`, `close`, `forget`, `isOpen` and
-`credentials`.
+On Arduino, the same names on the `DevUIWifi` object: `begin`, `onEvent`, `open`, `close`, `forget`, `isOpen`, `join`
+and `credentials`.
 
 The events (`devui_wifi_setup_event_t.kind`), for the product's screen:
 
@@ -117,13 +118,21 @@ The events (`devui_wifi_setup_event_t.kind`), for the product's screen:
 | `DEVUI_WIFI_SETUP_OPEN` | the board's network came up | `ap_ssid`, `ap_pass` and `qr_text` |
 | `DEVUI_WIFI_SETUP_PHONE` | a phone joined or left the board's network | `phones` |
 | `DEVUI_WIFI_SETUP_TRYING` | the board tests the network chosen | `ssid` |
-| `DEVUI_WIFI_SETUP_WRONG_PASSWORD` | the network refused the password | `ssid` |
+| `DEVUI_WIFI_SETUP_WRONG_PASSWORD` | the network refused the password twice in a row, or once and the 30 s were up (a single refusal also comes from the radio shared between the board's network and the one chosen) | `ssid` |
 | `DEVUI_WIFI_SETUP_NO_ANSWER` | the network did not answer in 30 s | `ssid` |
+| `DEVUI_WIFI_SETUP_CONNECTED` | the network chosen gave an IP: it is the stored network from now on, and the board reaches for the cloud (the page shows "Connecting to ThingFace") | `ssid` |
 | `DEVUI_WIFI_SETUP_NO_INTERNET` | joined, but the cloud did not answer in 90 s (the network stays stored; `JOINED` follows when it does) | `ssid` |
-| `DEVUI_WIFI_SETUP_JOINED` | joined and the cloud answered; the board's network closes in 10 s | `ssid` |
+| `DEVUI_WIFI_SETUP_JOINED` | joined and the cloud answered; the board's network closes in 10 s (or closed already: see "Little memory") | `ssid` |
 | `DEVUI_WIFI_SETUP_CLOSED` | the board's network closed | — |
 
-The callback runs in the module's task or in the `esp_timer` task: copy what you need and return. The board's network
+The product's screen follows the three steps of the network chosen: "Testing <network>..." on `TRYING`, "Wi-Fi ok:
+connecting to ThingFace..." on `CONNECTED`, and the next step (pairing) on `JOINED`, without waiting for the board's
+network to close. Keep "the board's network is up" (between `OPEN` and `CLOSED`) apart from the step of the network
+chosen: with little memory, `CLOSED` comes before `JOINED`.
+
+Keep a `default` in a `switch` over the events: a newer version may add one (`CONNECTED` came in 1.20.0), and ESP-IDF
+builds with `-Werror=switch`. The callback runs in the module's task or in the `esp_timer` task: copy what you need and
+return. The board's network
 password comes only in `DEVUI_WIFI_SETUP_OPEN`, and the SDK never logs it.
 
 ## The board's network
@@ -217,13 +226,31 @@ keeps. Both examples print the free heap and the minimum every 5 s, to measure y
 With the board's network closed, only the control state (a few hundred bytes of heap) and an `esp_timer` remain. The
 board's network, the page, the DNS and the buffers are born when it opens and freed when it closes.
 
-**On an ESP32 without PSRAM, the margin is short.** The tightest moment is joining the network chosen: the board opens
-the secure connection to the cloud while its own network is still up. Measured on an ESP32 without PSRAM (Arduino core
-3.3.12, a product with a screen and LVGL 9.5, SDK 1.18.1), the free heap fell to **~37.5 KB** at that moment, in the
-three rounds; with the board's network closed and the board online, it stayed at ~83 KB. There the connection went
-through, but a product that keeps more on the heap may not. With 1.18.0 on such a board, the first attempt failed and
-the next one connected; the page waits up to 90 s for the cloud. Measure your board with the examples before
-shipping, and leave for after `DEVUI_WIFI_SETUP_JOINED` what the product can allocate later.
+### Little memory: the board's network closes before the cloud
+
+The tightest moment is joining the network chosen: the board opens the secure connection to the cloud while its own
+network is still up. On an ESP32 without PSRAM, with the Arduino core as it comes (fixed TLS buffers, two of ~16.7 KB),
+the handshake takes **51 to 66 KB** of the 8-bit RAM free at the IP, and the board's network holds about **30 KB** of it
+(measured on a CYD with LVGL 9.5: the driver in AP and STA mode, ~14 KB; the page's server, ~8 KB; the module's task,
+~5 KB; the DNS and the list of networks, the rest). Short of it, mbedTLS fails (`-0x2700` on the chain, `-0x7F00` in
+`ssl_setup`) and the page said "no connection" of a network that worked.
+
+So, at the IP, the module measures the free 8-bit RAM (and its largest block) against the room the TLS asks for
+(`devui_wifi_setup_config_t.cloud_room`; 0 is the measure: 72 KB with fixed buffers, 36 KB with
+`CONFIG_MBEDTLS_DYNAMIC_BUFFER`):
+
+- **with room**, nothing changes: the page waits for the cloud and says "Done", with the pairing link;
+- **without it**, the page says "The board is on the network" and "follow the board's screen", the board's network
+  closes as soon as the page has read it (10 s at most; at once with no phone on it) (`CLOSED`), and the board connects
+  with its memory; `JOINED` comes when the cloud answers. If it does
+  not answer in 90 s, `NO_INTERNET` comes, and the board's network opens again (with another password: `OPEN`), the
+  page on "no connection" to choose another network.
+
+Measure the 8-bit RAM (`heap_caps_get_free_size(MALLOC_CAP_8BIT)`): Arduino's `ESP.getFreeHeap()` adds some 40 KB of
+IRAM that only takes 32-bit accesses and that the TLS does not use. On a product with a screen and little RAM, the
+[dynamic buffers recipe](esp32-sem-psram.md) gives back about 37 KB and keeps "Done" on the page. The SDK repository's
+`tools/placa-com-tela` runs the whole flow on a CYD, with a second board as the phone, and is where these numbers were
+measured.
 
 ## Security
 
