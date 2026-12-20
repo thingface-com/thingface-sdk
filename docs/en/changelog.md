@@ -1,4 +1,4 @@
-<!-- pt-BR: 2f8a809c2c496010 -->
+<!-- pt-BR: e1428322e41aae2b -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,17 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.23.0 (19/12/2026), protocol 1.2
+
+- **The OTA by the channel no longer fails on a pause of the network** (ESP-IDF, Arduino-ESP32 and ESP8266): in the
+  channel mode, with the connection up and no new byte in 30 s (a Wi-Fi losing in bursts, the cloud retransmitting
+  slower and slower), the SDK closes the connection, and the next one resumes the download from where it stopped, with
+  nothing that came lost and nothing in the brake. Only after 3 closes in a row with no byte between them does the next
+  stall fail the download (error 3, `prazo`), as before. Before, the first 30 s stall failed it, the download started
+  again from zero, and three stalls suspended the release on the board. The deadline is the app's:
+  `CONFIG_DEVUI_OTA_STALL_S` (10 to 300 s) or the new field `devui_ota_options_t.stall_ms`
+  ([Stalls in the channel mode](ota.md#stalls-in-the-channel-mode)).
 
 ## 1.22.0 (19/12/2026), protocol 1.2
 
@@ -31,7 +42,8 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
 
 - **Requests through the cloud**: the tag of an origin that stamps the time on every answer, with the list entry's
   `tag_ignore` (the Outlook ICS changes its `DTSTAMP` on every request); and the list that counts is the one of the
-  product the board is registered in, in the cloud, not the firmware's `project_key` one
+  product the board is registered in, in the cloud, not the firmware's `project_key` one; a request that dropped
+  halfway counts in the minimum interval; and, before the board is online, a request returns `ESP_ERR_INVALID_STATE`
   ([Requests through the cloud](requisicoes-pela-nuvem.md)).
 
 ## 1.21.0 (19/12/2026), protocol 1.2

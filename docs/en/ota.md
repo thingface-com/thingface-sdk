@@ -1,4 +1,4 @@
-<!-- pt-BR: 49d7f810eaa0894a -->
+<!-- pt-BR: 403494e9e3cedc81 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Remote firmware update (OTA)
 
@@ -194,6 +194,24 @@ gets `recusou` with the reason "ocupado", which the cloud offers again.
 Why even the network's failures count: a release that never finishes downloading on a board (a network that always
 drops at the same point, an image too big for the URL's lifetime) would hold the board in a loop of downloads; after
 three, it stops trying and the fleet shows who was left behind.
+
+## Stalls in the channel mode
+
+In the channel mode (the ESP8266, and the ESP32 with `channel` or `channel_only`), the bytes come over the SDK's own
+connection. On a Wi-Fi that loses packets in bursts, the cloud retransmits at longer and longer intervals, and the
+download may stop with the connection still up. Since SDK 1.23.0, when no new byte comes in **30 s**, the SDK closes the
+connection, and the next one resumes the download from where it stopped. Nothing that already came is lost, and the
+stall does not count in the [brake](#the-brake). Before 1.23.0, the first 30 s stall failed the download (`falhou`,
+error 3, `prazo`), and it started again from zero.
+
+After **3 closes in a row with no byte between them**, the next stall fails the download with error 3, which counts in
+the brake. A new byte zeroes that count: a slow network that still moves never fails by a stall. With the 30 s, the
+download gives up after about 2 minutes with nothing received, counting the reconnections.
+
+The deadline is the app's: `CONFIG_DEVUI_OTA_STALL_S` in the `menuconfig` (10 to 300 s), or the options' `stall_ms`,
+which wins when not 0 (in Rust, only `CONFIG_DEVUI_OTA_STALL_S`; on the ESP8266, only `stall_ms`). Raise it for a network that stops for long and comes back, as a Wi-Fi at the edge of its range.
+Above 60 s, the cloud may give the board's place in the queue of channel downloads to another board while it waits; the
+board competes for a place again when it reconnects.
 
 ## The bundle of CAs
 
@@ -624,6 +642,8 @@ What changes from the ESP-IDF:
   download. The minimal bundle of CAs (`CONFIG_DEVUI_OTA_CA_MINIMAL`) does not exist on Arduino.
 - **The confirmation's deadline** is the same, 10 minutes; another goes by `-DCONFIG_DEVUI_OTA_CONFIRM_DEADLINE_S=900` in
   the build, or in the options' `confirm_deadline_ms`.
+- **The channel mode's stall** is the same as well, 30 s ([Stalls in the channel mode](#stalls-in-the-channel-mode));
+  another goes by `-DCONFIG_DEVUI_OTA_STALL_S=60` in the build, or in the options' `stall_ms`.
 - **The version** the fleet shows is the sketch's, `cfg.fw_version`. An image of the Arduino IDE (and of `arduino-cli`)
   carries in its `esp_app_desc_t` the version of the core's libraries (on 3.3.12, `6671d0b`), the same in every
   sketch: the release asks for `--version`. One of pioarduino with `custom_sdkconfig` (the recipe of the ESP32 without

@@ -824,6 +824,10 @@ int devui_conn_audit(devui_conn_t *c, const char *text, size_t len, uint64_t dev
 int devui_conn_fw_status(devui_conn_t *c, const uint8_t *payload, size_t len);
 int devui_conn_fw_want(devui_conn_t *c, uint32_t release, uint32_t offset, uint32_t credit);
 void devui_conn_fw_close(devui_conn_t *c);
+/* The OTA's channel mode with no new byte for its stall_ms, the connection up (1.23.0): the SDK closes the connection,
+ * as a GOAWAY's, and the next one resumes the download from where it stopped (spec §13m.4). Nothing when not READY or
+ * already closing; the port tells the close (devui_conn_on_closed), and the reconnection follows the backoff. */
+void devui_conn_fw_drop(devui_conn_t *c);
 
 /* The firmware closes a session (F3 B18, decision B9 of 27/10; SESSION_CLOSE goes both ways, spec §5): SESSION_CLOSE
  * on it with REASON = reason (none when 0, and the cloud reads 1000), and the session ends here at once, as when the

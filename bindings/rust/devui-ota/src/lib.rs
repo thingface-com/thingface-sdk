@@ -237,6 +237,9 @@ fn start(opt: &Options, hooks: Hooks, dest: Option<DestCell>) -> Result<()> {
         channel: opt.channel,
         window: opt.window,
         channel_only: opt.channel_only,
+        // the channel mode's stall (SDK 1.23.0) comes from the sdkconfig, CONFIG_DEVUI_OTA_STALL_S: a field more in
+        // Options would break the frozen v1 API (a struct built by a literal)
+        stall_ms: 0,
     };
     // SAFETY: the C copies the options; keys is 'static and ctx outlives it once taken
     let r = check(unsafe { sys::devui_ota_begin(&o) });

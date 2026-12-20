@@ -192,6 +192,23 @@ Por que contar até as falhas de rede: uma release que nunca termina de baixar n
 mesmo ponto, uma imagem grande demais para o tempo da URL) prenderia a placa num laço de downloads; depois de três, ela
 para de tentar e a frota mostra quem ficou para trás.
 
+## Pausas no modo canal
+
+No modo canal (o ESP8266, e o ESP32 com `channel` ou `channel_only`), os bytes chegam pela própria conexão do SDK. Num
+Wi-Fi que perde pacotes em rajada, a nuvem retransmite com intervalos cada vez maiores, e o download pode ficar parado
+com a conexão de pé. Desde o SDK 1.23.0, se nenhum byte novo chega em **30 s**, o SDK fecha a conexão, e a seguinte
+retoma o download de onde parou. Nada do que já chegou se perde, e a pausa não conta no [freio](#o-freio). Antes da
+1.23.0, a primeira pausa de 30 s já fazia o download falhar (`falhou`, erro 3, `prazo`), e ele recomeçava do zero.
+
+Se vierem **3 fechamentos seguidos sem nenhum byte entre eles**, a pausa seguinte faz o download falhar com o erro 3,
+que conta no freio. Um byte novo zera essa contagem: uma rede lenta que ainda anda nunca falha por pausa. Com os 30 s,
+o download desiste depois de uns 2 minutos sem receber nada, somando as reconexões.
+
+O prazo é do app: `CONFIG_DEVUI_OTA_STALL_S` no `menuconfig` (de 10 a 300 s), ou o `stall_ms` das opções, que vence
+quando não é 0 (no Rust, só o `CONFIG_DEVUI_OTA_STALL_S`; no ESP8266, só o `stall_ms`). Aumente-o para uma rede que para por muito tempo e volta, como um Wi-Fi no limite do alcance. Acima de
+60 s, a nuvem pode passar a vaga da placa na fila de downloads pelo canal a outra placa enquanto ela espera; a placa
+volta a disputar uma vaga quando reconecta.
+
 ## O pacote de CAs
 
 O download confere o certificado do armazenamento (Cloudflare R2, `<conta>.r2.cloudflarestorage.com`) com o pacote de
@@ -609,6 +626,8 @@ O que muda em relação ao ESP-IDF:
   existe no Arduino.
 - **O prazo da confirmação** é o mesmo, 10 minutos; outro vai por `-DCONFIG_DEVUI_OTA_CONFIRM_DEADLINE_S=900` no build,
   ou no `confirm_deadline_ms` das opções.
+- **A pausa do modo canal** também é a mesma, 30 s ([Pausas no modo canal](#pausas-no-modo-canal)); outra vai por
+  `-DCONFIG_DEVUI_OTA_STALL_S=60` no build, ou no `stall_ms` das opções.
 - **A versão** que a frota mostra é a do sketch, o `cfg.fw_version`. A imagem do Arduino IDE (e do `arduino-cli`) traz
   no `esp_app_desc_t` a versão das bibliotecas do core (no 3.3.12, `6671d0b`), a mesma em todo sketch: a release pede o
   `--version`. A do pioarduino com `custom_sdkconfig` (a receita do ESP32 sem PSRAM) traz a do projeto, `1` por padrão,

@@ -210,7 +210,9 @@ typedef struct {
                                 * completes its confirmation (the connection drops before each confirm_ms, so the
                                 * count starts again): reverted at deadline + this; 0: 5 min, or confirm_ms + 1 min
                                 * when that is longer */
-    uint32_t stall_ms;         /* the channel mode, connected, with no new byte: prazo; 0: 30 s */
+    uint32_t stall_ms;         /* the channel mode, connected, with no new byte this long (0: 30 s): the connection is
+                                * dropped and the next one resumes (1.23.0); after DEVUI_OTA_STALL_DROPS drops in a row
+                                * with no byte between them, the next stall is the prazo (falhou 3) */
     uint32_t window;           /* the channel's credit; 0: 4 pieces of the MAX_RX_FRAME less 16 (4,032 B with 1,024) */
     uint32_t restart_delay_ms; /* after the pronta with no on_ready (or RESTART_NOW); 0: 2 s */
     /* The platform has no image to go back to (the ESP8266: the eboot copies the new image over the old one, §5
@@ -227,6 +229,11 @@ typedef struct {
 } devui_ota_config_t;
 
 #define DEVUI_OTA_URL_BUF_MIN 1024u
+
+/* The channel mode's stall (1.23.0): this many drops of the connection in a row, with no byte between them, before
+ * the next stall fails the download (prazo). With the 30 s, about 2 min of silence plus the reconnections; a stall
+ * after a byte starts the count again */
+#define DEVUI_OTA_STALL_DROPS 3u
 
 typedef enum {
     DEVUI_OTA_IDLE = 0,
@@ -311,6 +318,7 @@ typedef struct {
     uint64_t received;         /* artifact bytes taken, for the progress */
     uint64_t total;            /* the artifact's size once its header was read (160 + image_size), else 0 */
     uint64_t last_byte_at;
+    uint8_t stalls;            /* the channel: drops in a row for a stall, with no byte since (1.23.0) */
     uint32_t ch_next;          /* the channel: the next byte expected, and where the last FW_WANT asked from */
     uint32_t want_at;
     bool want_owed;            /* a FW_WANT to send when it can (resume, or the transport refused it) */

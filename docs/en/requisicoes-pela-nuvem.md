@@ -1,4 +1,4 @@
-<!-- pt-BR: a301e93415a32e62 -->
+<!-- pt-BR: ce07995f2ce89f33 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Requests through the cloud
 
@@ -119,6 +119,15 @@ and a body). The callback runs in the SDK's task (on the ESP8266, in `loop()`): 
 
 The bytes count in the **month's allowance**, both ways: the request and the answer, the "same" and the refusals too.
 A piece of the body the cloud sends again, because the board lost it, does not count twice.
+
+Two consequences that show in the firmware:
+
+- **A request that dropped halfway counts in the minimum interval.** The cloud marks the interval when the request
+  goes to the origin; if the connection drops in the middle of the body, the next request to the same address, within
+  `min_interval_s`, comes back `DEVUI_FETCH_LIMIT`, with the `retry_after_ms` of what is left. Wait that long before
+  asking again.
+- **Before the board is online, `devui_fetch` returns `ESP_ERR_INVALID_STATE`** (on Arduino, `fetch` fails the same
+  way). At boot, wait for the cloud connection (`DEVUI_EV_ONLINE`) before the first request.
 
 ## What the cloud sees
 

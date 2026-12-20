@@ -369,6 +369,7 @@ static uint8_t image[IMG], image_sha[32];
 static uint8_t art[DEVUI_FW_HEADER_LEN + IMG];
 static devui_ota_t eng;
 static devui_ota_config_t ocfg;
+static uint32_t ocfg_stall_ms; /* the stall_ms of the configuration (1.23.0); 0: the SDK's */
 static devui_ota_port_t oport;
 static devui_ota_hooks_t ohooks;
 static struct {
@@ -481,6 +482,7 @@ static int boot(void)
     if (chan_only) {
         ocfg.modes = DEVUI_FW_CAP_CHANNEL;
     }
+    ocfg.stall_ms = ocfg_stall_ms;
     ocfg.chip_rev_known = rev_known;
     ocfg.chip_rev = board_rev;
     memset(&oport, 0, sizeof oport);
@@ -711,6 +713,7 @@ static void reset_all(void)
     memset(&app, 0, sizeof app);
     memset(&b8266, 0, sizeof b8266);
     chan_only = false;
+    ocfg_stall_ms = 0;
     port_sha = false;
     ax_board = false;
     dest_reset();
@@ -1277,6 +1280,141 @@ static void test_channel_window(void)
     CHECK_STREQ(st, "1 7:15");
     CHECK(count_type(from, DEVUI_T_ERROR) == 1);
     devui_conn_deinit(&conn);
+}
+
+/* The channel's pieces of [*at, upto), 1,008 B each, as the Borda sends them */
+static void ch_bytes(size_t *at, size_t upto)
+{
+    uint8_t chunk[1024];
+    while (*at < upto) {
+        size_t n = upto - *at < 1008u ? upto - *at : 1008u;
+        devui_put_u32(chunk, 7);
+        devui_put_u32(chunk + 4, (uint32_t)*at);
+        memcpy(chunk + 8, art + *at, n);
+        feed(DEVUI_T_FW_CHUNK, 0, 0, ++down_id, chunk, n + 8);
+        *at += n;
+    }
+}
+
+/* the OFFSET of the last FW_WANT sent from `from` on, or -1 */
+static long last_want_offset(int from)
+{
+    int i;
+    long off = -1;
+    for (i = from; i < f.n_sent; i++) {
+        devui_tlv_t t;
+        if (f.sent[i].buf[0] == DEVUI_T_FW_WANT &&
+            find_tlv(f.sent[i].buf + 8, f.sent[i].len - 8, DEVUI_TLV_OFFSET, &t)) {
+            off = (long)devui_get_u32(t.value);
+        }
+    }
+    return off;
+}
+
+/* 1.23.0: the channel mode with no new byte for the stall_ms (30 s), the connection up (a Wi-Fi losing in bursts, the
+ * Borda retransmitting: the CYD of 19/12, FW_ERROR 3 three times and the release suspended) no longer fails: the SDK
+ * drops the connection, and the next one resumes from where it stopped (§13m.4), with no falhou and nothing in the
+ * brake. Before it, 29 s with no byte do nothing. */
+static void test_channel_stall_resumes(void)
+{
+    char st[128];
+    int from, closes;
+    size_t at = 0;
+    reset_all();
+    to_ready(0);
+    from = f.n_sent;
+    offer(7, DEVUI_FW_MODE_CHANNEL, 2, pk, IMG);
+    ch_bytes(&at, 2016u);
+    closes = f.closes;
+    f.now += 29999;
+    devui_conn_tick(&conn);
+    CHECK(f.closes == closes && devui_ota_phase(&eng) == DEVUI_OTA_DOWNLOADING);
+    f.now += 1;
+    devui_conn_tick(&conn);
+    CHECK(f.closes == closes + 1); /* the connection dropped by the SDK */
+    CHECK(devui_ota_phase(&eng) == DEVUI_OTA_DOWNLOADING);
+    statuses(from, st, sizeof st);
+    CHECK_STREQ(st, "1"); /* aceitou, and no falhou */
+    /* the ticks until the port tells the close drop nothing more */
+    f.now += 1000;
+    devui_conn_tick(&conn);
+    CHECK(f.closes == closes + 1);
+    drop_link(); /* the port tells the close */
+    from = f.n_sent;
+    to_ready(0);
+    CHECK(count_type(from, DEVUI_T_FW_WANT) == 1 && last_want_offset(from) == 2016); /* the resume */
+    ch_bytes(&at, sizeof art);
+    statuses(from, st, sizeof st);
+    CHECK_STREQ(st, "4");
+    CHECK(p.set_boots == 1 && memcmp(p.slot[1], image, IMG) == 0);
+    CHECK(eng.brake_fails == 0u);
+    devui_conn_deinit(&conn);
+}
+
+/* 1.23.0: three drops in a row with no byte between them, and the fourth stall is the prazo (falhou 3), as before: a
+ * Borda that no longer sends (the release no longer offered, §13m.4) still ends. A byte between two stalls starts the
+ * count again: a slow network that still moves never fails. */
+static void test_channel_stall_gives_up(void)
+{
+    char st[128];
+    int from, first, i;
+    size_t at = 0;
+    reset_all();
+    to_ready(0);
+    first = f.n_sent;
+    offer(7, DEVUI_FW_MODE_CHANNEL, 2, pk, IMG);
+    ch_bytes(&at, 1008u);
+    /* five stalls, each followed by a short piece: never fails */
+    for (i = 0; i < 5; i++) {
+        f.now += 30000;
+        devui_conn_tick(&conn);
+        drop_link();
+        from = f.n_sent;
+        to_ready(0);
+        CHECK(last_want_offset(from) == (long)at);
+        ch_bytes(&at, at + 200u); /* 1,008 + 5 x 200, inside the 3,160 B of the artifact */
+    }
+    statuses(first, st, sizeof st);
+    CHECK_STREQ(st, "1");
+    CHECK(devui_ota_phase(&eng) == DEVUI_OTA_DOWNLOADING);
+    /* now nothing comes: three drops, then falhou prazo */
+    for (i = 0; i < 3; i++) {
+        int closes = f.closes;
+        f.now += 30000;
+        devui_conn_tick(&conn);
+        CHECK(f.closes == closes + 1 && devui_ota_phase(&eng) == DEVUI_OTA_DOWNLOADING);
+        drop_link();
+        to_ready(0);
+    }
+    from = f.n_sent;
+    f.now += 30000;
+    devui_conn_tick(&conn);
+    statuses(from, st, sizeof st);
+    CHECK_STREQ(st, "7:3");
+    CHECK(devui_ota_phase(&eng) == DEVUI_OTA_IDLE && eng.brake_fails == 1u);
+    devui_conn_deinit(&conn);
+}
+
+/* 1.23.0: the stall_ms of the configuration (devui_ota_options_t.stall_ms, CONFIG_DEVUI_OTA_STALL_S): 10 s here */
+static void test_channel_stall_ms(void)
+{
+    int closes;
+    size_t at = 0;
+    reset_all();
+    ocfg_stall_ms = 10000u;
+    CHECK(boot() == DEVUI_OK);
+    to_ready(0);
+    offer(7, DEVUI_FW_MODE_CHANNEL, 2, pk, IMG);
+    ch_bytes(&at, 1008u);
+    closes = f.closes;
+    f.now += 9999;
+    devui_conn_tick(&conn);
+    CHECK(f.closes == closes);
+    f.now += 1;
+    devui_conn_tick(&conn);
+    CHECK(f.closes == closes + 1);
+    devui_conn_deinit(&conn);
+    ocfg_stall_ms = 0;
 }
 
 /* --- the ESP8266's side of the channel mode (T43.2) ----------------------------------------------------------------- */
@@ -3152,6 +3290,9 @@ int main(void)
     test_channel();
     test_channel_only();
     test_channel_window();
+    test_channel_stall_resumes();
+    test_channel_stall_gives_up();
+    test_channel_stall_ms();
     test_8266_one_piece();
     test_8266_bad_signature();
     test_8266_confirm();

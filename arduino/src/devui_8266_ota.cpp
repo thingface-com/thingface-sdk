@@ -297,6 +297,7 @@ esp_err_t devui_ota_begin(const devui_ota_options_t *opt)
     cfg.chip = (uint16_t)DEVUI_FW_CHIP_ESP8266;
     cfg.modes = DEVUI_FW_CAP_CHANNEL; /* D-OTA14: the channel only */
     cfg.window = opt->window != 0u ? opt->window : WINDOW;
+    cfg.stall_ms = opt->stall_ms; /* 1.23.0: 0, the engine's 30 s */
     cfg.no_way_back = true;
     memset(&port, 0, sizeof port);
     port.state = p_state;

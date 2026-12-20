@@ -115,6 +115,14 @@ corpo). O callback roda na task do SDK (no ESP8266, no `loop()`): curto, sem `Se
 Os bytes contam na **franquia do mês**, ida e volta: o pedido e a resposta, inclusive o "igual" e as recusas. O pedaço
 do corpo que a nuvem manda de novo, porque a placa o perdeu, não conta outra vez.
 
+Duas consequências que aparecem no firmware:
+
+- **O pedido que caiu no meio conta no intervalo mínimo.** A nuvem marca o intervalo quando o pedido vai à origem; se
+  a conexão cai no meio do corpo, o próximo pedido ao mesmo endereço, dentro do `min_interval_s`, volta
+  `DEVUI_FETCH_LIMIT`, com o `retry_after_ms` do que falta. Espere esse tempo antes de pedir de novo.
+- **Antes de a placa estar online, o `devui_fetch` volta `ESP_ERR_INVALID_STATE`** (no Arduino, o `fetch` falha do
+  mesmo jeito). No boot, espere a conexão com a nuvem (`DEVUI_EV_ONLINE`) antes do primeiro pedido.
+
 ## O que a nuvem vê
 
 A requisição sai da nuvem do ThingFace, por um provedor de borda (Cloudflare). A URL, os cabeçalhos e o corpo passam

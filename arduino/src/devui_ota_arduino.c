@@ -35,6 +35,9 @@
 #ifndef CONFIG_DEVUI_OTA_CONFIRM_DEADLINE_S
 #define CONFIG_DEVUI_OTA_CONFIRM_DEADLINE_S 600 /* D-OTA22: 10 min from the boot */
 #endif
+#ifndef CONFIG_DEVUI_OTA_STALL_S
+#define CONFIG_DEVUI_OTA_STALL_S 30 /* 1.23.0: the channel mode's stall before the drop and the resume */
+#endif
 #if defined(CONFIG_DEVUI_OTA_CA_MINIMAL) && CONFIG_DEVUI_OTA_CA_MINIMAL
 #error "CONFIG_DEVUI_OTA_CA_MINIMAL não existe no Arduino: o download usa o pacote de CAs completo do core (D-OTA24)"
 #endif

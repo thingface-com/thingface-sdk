@@ -664,6 +664,8 @@ esp_err_t devui_ota_begin(const devui_ota_options_t *opt)
     /* D-OTA22: 10 min from the boot by default, the app's in the sdkconfig (CONFIG_DEVUI_OTA_CONFIRM_DEADLINE_S) */
     cfg.confirm_deadline_ms = opt->confirm_deadline_ms != 0u ? opt->confirm_deadline_ms
                                                              : (uint32_t)CONFIG_DEVUI_OTA_CONFIRM_DEADLINE_S * 1000u;
+    /* 1.23.0: the channel mode's stall, 30 s by default, the app's in the sdkconfig (CONFIG_DEVUI_OTA_STALL_S) */
+    cfg.stall_ms = opt->stall_ms != 0u ? opt->stall_ms : (uint32_t)CONFIG_DEVUI_OTA_STALL_S * 1000u;
     memset(&port, 0, sizeof port);
     port.state = p_state;
     port.begin = p_begin;

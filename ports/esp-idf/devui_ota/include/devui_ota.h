@@ -72,6 +72,11 @@ typedef struct {
      * download's TLS session (the URL mode took ~62 KB in a classic ESP32 without PSRAM, docs/ota.md). The ESP8266
      * downloads by the channel only, whatever this says. */
     bool channel_only;
+    /* the channel mode (1.23.0): how long the download waits with no new byte, connected, before it drops the
+     * connection and resumes from where it stopped on the next one (spec §13m.4); after 3 drops in a row with no byte
+     * between them, the next stall fails it (falhou, prazo). 0: CONFIG_DEVUI_OTA_STALL_S (30 s); the ESP8266, 30 s.
+     * Give more to a network that pauses long and comes back (a Wi-Fi losing in bursts at the edge of its range) */
+    uint32_t stall_ms;
 } devui_ota_options_t;
 
 /* Reads the OTA's state from the NVS devui, looks at the boot (an OTA interrupted, the new image waiting for its

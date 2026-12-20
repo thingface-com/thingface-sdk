@@ -40,6 +40,19 @@ menu "devui_ota (ThingFace SDK: remote firmware update)"
             10 minutes by default (decision D-OTA22 of 14/11/2026). Give more to a product whose network may take long
             to come back after a restart (a gateway that boots slowly, a cellular modem); never less than the time to
             connect. devui_ota_options_t.confirm_deadline_ms, when not 0, wins.
+    config DEVUI_OTA_STALL_S
+        int "Seconds the channel mode's download waits with no new byte before it drops the connection and resumes"
+        range 10 300
+        default 30
+        help
+            The channel mode only (the bytes of the firmware over the SDK's connection: channel or channel_only, and
+            always the ESP8266). Connected, with no new byte this long, the SDK closes the connection, and the next
+            one resumes the download from where it stopped: nothing taken is lost, and nothing counts in the brake.
+            After 3 such drops in a row with no byte between them, the next stall fails the download (falhou, prazo),
+            which counts in the brake (docs/ota.md, "O freio"). 30 s by default (SDK 1.23.0; before it, the first
+            stall failed). Give more to a network that pauses long and comes back; past 60 s the cloud may give the
+            board's place in its queue of channel downloads to another board while it waits (docs/ota.md).
+            devui_ota_options_t.stall_ms, when not 0, wins.
     config DEVUI_OTA_ATTACHMENTS
         bool "The release's attachments (the image of a coprocessor beside the app's; SDK 1.7.0)"
         default n

@@ -7,6 +7,16 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.23.0 (19/12/2026), protocolo 1.2
+
+- **O OTA pelo canal não falha mais numa pausa da rede** (ESP-IDF, Arduino-ESP32 e ESP8266): no modo canal, com a
+  conexão de pé e nenhum byte novo em 30 s (um Wi-Fi que perde em rajada, a nuvem retransmitindo cada vez mais devagar),
+  o SDK fecha a conexão, e a seguinte retoma o download de onde parou, sem perder o que chegou e sem contar no freio.
+  Só depois de 3 fechamentos seguidos sem nenhum byte entre eles a pausa seguinte faz o download falhar (erro 3,
+  `prazo`), como antes. Antes, a primeira pausa de 30 s já fazia falhar, o download recomeçava do zero, e três pausas
+  suspendiam a release na placa. O prazo é do app: `CONFIG_DEVUI_OTA_STALL_S` (de 10 a 300 s) ou o campo novo
+  `devui_ota_options_t.stall_ms` ([Pausas no modo canal](ota.md#pausas-no-modo-canal)).
+
 ## 1.22.0 (19/12/2026), protocolo 1.2
 
 - **A placa gravada com o firmware de outro produto se solta do antigo** (ESP32, ESP-IDF e Arduino-ESP32):
@@ -29,7 +39,8 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 
 - **Requisições pela nuvem**: a marca de uma origem que carimba a hora em cada resposta, com o `tag_ignore` da entrada
   da lista (o ICS do Outlook muda o `DTSTAMP` a cada pedido); e a lista que vale é a do produto em que a placa está
-  registrada na nuvem, não a do `project_key` do firmware ([Requisições pela nuvem](requisicoes-pela-nuvem.md)).
+  registrada na nuvem, não a do `project_key` do firmware; o pedido que caiu no meio conta no intervalo mínimo; e,
+  antes de a placa estar online, o pedido volta `ESP_ERR_INVALID_STATE` ([Requisições pela nuvem](requisicoes-pela-nuvem.md)).
 
 ## 1.21.0 (19/12/2026), protocolo 1.2
 

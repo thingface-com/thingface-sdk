@@ -1139,6 +1139,15 @@ void devui_conn_fw_close(devui_conn_t *c)
     devui_rx_fw_close(&c->rx);
 }
 
+void devui_conn_fw_drop(devui_conn_t *c)
+{
+    if (c->state != DEVUI_CONN_READY || c->closing) {
+        return;
+    }
+    c->closing = true; /* close once; the port reports the close */
+    c->hal.transport.close(c->hal.transport.ctx, DEVUI_CODE_NORMAL);
+}
+
 /* --- the firmware closes a session (F3 B18, decision B9 of 27/10) ----------------------------------------------- */
 
 int devui_conn_session_close(devui_conn_t *c, uint16_t session, uint16_t reason)

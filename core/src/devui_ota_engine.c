@@ -848,6 +848,7 @@ static uint8_t take(devui_ota_t *e, const uint8_t *data, size_t n)
         lock(e);
         e->received += n;
         e->last_byte_at = now_ms(e);
+        e->stalls = 0;
         unlock(e);
         if (err == DEVUI_FW_AX_HAVE) {
             logm(e, DEVUI_LOG_INFO, DEVUI_STR("ota: the attachment is already here: its signed header checked, the "
@@ -866,6 +867,7 @@ static uint8_t take(devui_ota_t *e, const uint8_t *data, size_t n)
         e->total = e->ax_total + total;
     }
     e->last_byte_at = now_ms(e);
+    e->stalls = 0;
     unlock(e);
     if (err != 0u) {
         /* the FW_DETAIL: the platform's code of a flash error, the board's revision of a refusal by the image's range
@@ -1028,6 +1030,7 @@ static void accept(devui_ota_t *e, const devui_fw_offer_t *o, const devui_ota_pl
     e->stage_done = false;
     e->stage_owed = false;
     e->last_byte_at = now;
+    e->stalls = 0;
     e->phase = DEVUI_OTA_DOWNLOADING;
     push_state(e, o->release, DEVUI_FW_ACCEPTED, 0, false, 0, 0);
     unlock(e);
@@ -1407,8 +1410,20 @@ static void hook_tick(void *ctx, devui_conn_t *c, uint64_t now)
         start_stage(e); /* the next artifact of the release (1.7.0): the task of the one before has closed */
     } else if (phase == DEVUI_OTA_DOWNLOADING && channel(e) && e->link_up &&
         now - e->last_byte_at >= (e->cfg.stall_ms != 0u ? e->cfg.stall_ms : 30000u)) {
-        devui_conn_fw_close(c);
-        fail(e, DEVUI_FW_E_TIMEOUT, false, 0); /* prazo: 30 s with no new byte (§13m.3) */
+        if (e->stalls < DEVUI_OTA_STALL_DROPS) {
+            /* 1.23.0: the bytes may still be on their way (a Wi-Fi losing in bursts, the Borda retransmitting with a
+             * growing RTO: the CYD of 19/12/2026, three falhou 3 and the release suspended). A new connection starts
+             * the TCP again, and its HELLO_ACK resumes from ch_next (§13m.4): nothing taken is lost, nothing in the
+             * brake. The count of the stall starts again at the drop, and again at the reconnection (link) */
+            e->stalls++;
+            e->last_byte_at = now;
+            logm(e, DEVUI_LOG_WARN, DEVUI_STR("ota: no firmware byte for the stall deadline: the connection is "
+                                              "closed, and the download resumes on the next one"));
+            devui_conn_fw_drop(c);
+        } else {
+            devui_conn_fw_close(c);
+            fail(e, DEVUI_FW_E_TIMEOUT, false, 0); /* prazo: the drops gave nothing (§13m.3) */
+        }
     } else if (phase == DEVUI_OTA_CONFIRMING && !e->cfg.no_way_back) {
         if (e->confirm_at != 0u && now >= e->confirm_at) {
             bool healthy = e->hooks.is_healthy == NULL || e->hooks.is_healthy(e->hooks.ctx);
