@@ -149,6 +149,15 @@ extern "C" void devui_arduino_pair_line(const char *line); /* DevUI.cpp: the pai
 #define P_TX_NEED(len) ((len) + 2u * (DEVUI_HDR_SIZE + 8u))
 #define P_SEND_WAIT_MS 10000u /* as the ESP-IDF port's DEVUI_ESP_SEND_WAIT_MS */
 #define P_CLOSE_WAIT_MS 500u  /* the close frame's wait, before the socket goes */
+/* The factory reset's close (may_wait): after the close frame left the staging, the wait for the cloud's acks of all
+ * that lwIP holds, before the socket goes. Without it the UNPAIR could still be in lwIP's queue (a young connection's
+ * small window) when tcp_close ran, and a tcp_close with received bytes not read yet is a RST, which drops that queue:
+ * on 20/12/2026, on a test ESP8266, the reset of the board flashed with another product's firmware, which comes
+ * right after the HELLO_ACK, reached the cloud 1 time in 5 (5 in 5 when the info log slowed the board) */
+#define P_CLOSE_ACK_MS 2000u
+/* Another product's firmware (product_reset_now): after the factory reset, the restart waits this long, so lwIP sends
+ * the FIN or the RST it holds */
+#define P_RESTART_FLUSH_MS 500u
 #define P_OPEN_TIMEOUT_MS 15000u      /* TLS and the upgrade, under the gateway's opening_timeout_ms (devui_waits.h) */
 /* the TCP keep-alive under a NAT that forgets an idle connection (DEVUI_TCP_KEEPALIVE_* of devui_waits.h, 18/12/2026) */
 #define P_TCP_KEEPALIVE_IDLE_S 120
@@ -672,6 +681,7 @@ struct State {
     bool in_poll;        /* the SDK is running now (poll): a devui_stop from a callback waits for its end */
     bool in_call;        /* an app's call is inside the core: poll, which a delay() or yield() in it may run, waits */
     bool stop_asked;
+    bool product_reset;  /* this boot's project_key differs from the one kept (product_check): reset once online */
     bool may_wait;       /* the factory reset's UNPAIR: t_send waits for room (P_SEND_WAIT_MS), as before 18/10 */
     uint32_t sys_warned; /* the last warning of a call from the system's context (one each 5 s at most) */
     devui_status_t status;
@@ -843,7 +853,7 @@ const char K_FW_NORB[] PROGMEM = DEVUI_OTA_KEY_NORB;
 const char K_FW_FLRING[] PROGMEM = DEVUI_OTA_KEY_FLRING;
 
 /* the core's keys and their tags (devui_8266_store.h) */
-const StoreKey KEYS[devui8266::ST_TAGS] PROGMEM = {
+const StoreKey KEYS[] PROGMEM = {
     {K_KEY, devui8266::TAG_KEY},           {K_WINDOW, devui8266::TAG_WINDOW}, {K_OWNER, devui8266::TAG_OWNER},
     {K_OGEN, devui8266::TAG_OGEN},         {K_PAIRCODE, devui8266::TAG_PAIRCODE},
     {K_FLOOR, devui8266::TAG_FLOOR},       {K_PAIRBASE, devui8266::TAG_PAIRBASE},
@@ -852,7 +862,9 @@ const StoreKey KEYS[devui8266::ST_TAGS] PROGMEM = {
     {K_FW_BRAKE, devui8266::TAG_FW_BRAKE}, {K_FW_DOING, devui8266::TAG_FW_DOING}, {K_FW_PEND, devui8266::TAG_FW_PEND},
     {K_FW_NORB, devui8266::TAG_FW_NORB},   {K_FW_FLRING, devui8266::TAG_FW_FLRING},
 };
-static_assert(devui8266::ST_TAGS == 16u, "a key of the core or of the OTA for each tag of devui_8266_store.h");
+static_assert(devui8266::ST_TAGS == 17u && sizeof KEYS / sizeof KEYS[0] == devui8266::ST_TAGS - 1u &&
+                  devui8266::TAG_PKEY == devui8266::ST_TAGS,
+              "a key of the core or of the OTA for each tag of devui_8266_store.h, but the port's own TAG_PKEY");
 static_assert(DEVUI_OTA_LEN_RUN == 36u && DEVUI_OTA_LEN_PEND == 40u && DEVUI_OTA_LEN_LAST == 7u &&
                   DEVUI_OTA_LEN_BRAKE == 6u && DEVUI_OTA_LEN_FLOOR == 4u && DEVUI_OTA_LEN_DOING == 4u &&
                   DEVUI_OTA_LEN_NORB == 1u && DEVUI_OTA_LEN_FLRING == 37u,
@@ -914,7 +926,7 @@ bool store_set(uint8_t tag, const uint8_t *val, uint8_t len)
 
 bool key_of(const char *name, StoreKey *out)
 {
-    for (size_t i = 0; i < devui8266::ST_TAGS; i++) {
+    for (size_t i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++) {
         memcpy_P(out, &KEYS[i], sizeof *out);
         if (strcmp_P(name, out->name) == 0) {
             return true;
@@ -2035,6 +2047,9 @@ void t_close(void *ctx, uint16_t code)
                     delay(1);
                 }
             }
+            if (s.may_wait && s.in_call && !s.in_poll && tx_empty() && !s.tr->tcp.flush(P_CLOSE_ACK_MS)) {
+                LOGW("reset de fábrica: a nuvem não confirmou o UNPAIR em %u ms", (unsigned)P_CLOSE_ACK_MS);
+            }
         }
     }
     drop_socket();
@@ -2657,6 +2672,66 @@ bool on_core_bssl_stack()
     return devui8266::stack_holds(sp, stack_thunk_get_stack_bot(), stack_thunk_get_stack_top());
 }
 
+/* The mark of the firmware's product (the board flashed with another product's firmware, 1.24.0, as the ESP32's): the
+ * first 8 B of the SHA-256 of project_key ("" with none). */
+void product_mark(uint8_t out[devui8266::PRODUCT_MARK_LEN])
+{
+    uint8_t h[32];
+    const char *pk = s.cfg.project_key != nullptr ? s.cfg.project_key : "";
+    br_sha256_context c;
+    br_sha256_init(&c);
+    br_sha256_update(&c, pk, strlen(pk));
+    br_sha256_out(&c, h);
+    memcpy(out, h, devui8266::PRODUCT_MARK_LEN);
+}
+
+/* At devui_start (devui_8266_store.h, product_check): another product's firmware sets s.product_reset, and the reset
+ * waits for the connection to open (product_reset_now). */
+void product_check()
+{
+    uint8_t mark[devui8266::PRODUCT_MARK_LEN];
+    product_mark(mark);
+    s.product_reset = false;
+    switch (devui8266::product_check(st, mark, s.cfg.keep_on_product_change)) {
+    case devui8266::MARK_KEPT:
+        LOGW("firmware de outro produto (keep_on_product_change): identidade, dono e produto ficam");
+        break;
+    case devui8266::MARK_RESET:
+        LOGW("firmware de outro produto: reset de fábrica assim que a conexão abrir (a placa sai da conta e do "
+             "produto antigos e reinicia uma vez)");
+        s.product_reset = true;
+        break;
+    case devui8266::MARK_FAILED:
+        LOGW("a marca do produto do firmware não foi gravada");
+        break;
+    default:
+        break;
+    }
+}
+
+/* Another product's firmware, the connection open (poll, at the end of a turn, out of the core's callbacks): the
+ * factory reset (the signed UNPAIR takes the board out of the old account and product), this firmware's mark, and a
+ * restart with a new identity. A reset that failed leaves the old mark: the next boot tries again. */
+void product_reset_now()
+{
+    uint8_t mark[devui8266::PRODUCT_MARK_LEN];
+    s.product_reset = false;
+    LOGW("firmware de outro produto: reset de fábrica (UNPAIR assinado)");
+    if (devui_factory_reset() != ESP_OK) {
+        LOGE("firmware de outro produto: o reset falhou; tenta de novo no próximo boot");
+        return;
+    }
+    product_mark(mark);
+    if (!store_set(devui8266::TAG_PKEY, mark, sizeof mark)) {
+        LOGW("a marca do produto do firmware não foi gravada");
+    }
+    LOGW("firmware de outro produto: reiniciando com identidade nova");
+    for (uint32_t t0 = millis(); millis() - t0 < P_RESTART_FLUSH_MS;) {
+        delay(10); /* the system's turn: lwIP sends what it holds (P_RESTART_FLUSH_MS) */
+    }
+    ESP.restart();
+}
+
 /* The recurrent function (Schedule.h): after each loop(), and inside the sketch's delay() and yield(). Always true: it
  * stays in the core's list for the program's life, idle while the SDK is stopped, and while the core's BearSSL runs
  * under it (on_core_bssl_stack). */
@@ -2670,6 +2745,8 @@ bool poll()
     s.in_poll = false;
     if (s.stop_asked) {
         do_stop();
+    } else if (s.product_reset && s.running && s.status == DEVUI_STATUS_ONLINE) {
+        product_reset_now();
     }
     return true;
 }
@@ -3000,6 +3077,7 @@ devui_err_t devui_start(const devui_config_t *cfg)
              (unsigned)(uint32_t)FS_end, (unsigned)(uint32_t)EEPROM_start);
         return ESP_ERR_NOT_SUPPORTED;
     }
+    product_check(); /* the firmware of another product (1.24.0) */
     if (!s.key_ready) {
         r = load_or_create_key();
         if (r != ESP_OK) {

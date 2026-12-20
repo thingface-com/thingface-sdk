@@ -7,6 +7,19 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.24.0 (19/12/2026), protocolo 1.2
+
+- **A placa ESP8266 gravada com o firmware de outro produto também se solta do antigo**: o que a 1.22.0 trouxe para o
+  ESP32 vale agora no ESP8266. O SDK guarda a marca da `project_key` no setor dele na flash e, num boot com outra (outro
+  produto, ou nenhuma onde havia uma), faz o reset de fábrica assim que a conexão abre: o `UNPAIR` assinado tira a
+  placa da conta e do produto antigos, e ela reinicia uma vez com identidade nova, pronta para o pareamento. O primeiro
+  boot com o SDK novo só grava a marca, e `devui_config_t.keep_on_product_change` desliga isso, como no ESP32. Uma
+  placa voltada por cabo a um SDK anterior descarta a marca e os registros gravados depois dela na próxima gravação,
+  como já acontece com os registros do OTA.
+- **O reset de fábrica do ESP8266 espera a nuvem confirmar o `UNPAIR`** (até 2 s) antes de fechar a conexão. Antes, o
+  `UNPAIR` podia ficar na fila do TCP e se perder no fechamento, e a placa seguia na conta. Isso se viu no reset logo
+  depois de conectar: ele chegou em 1 de 5 tentativas, e em 6 de 6 com a correção.
+
 ## 1.23.0 (19/12/2026), protocolo 1.2
 
 - **O OTA pelo canal não falha mais numa pausa da rede** (ESP-IDF, Arduino-ESP32 e ESP8266): no modo canal, com a

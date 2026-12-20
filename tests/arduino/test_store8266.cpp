@@ -10,6 +10,9 @@
  *     after a reboot and a compaction with every tag at its longest;
  *   - the rules that keep the compactions of an owned board rare: the limbo compacts past half, the store that gives
  *     the owner never compacts early, the window is written only when it moved enough;
+ *   - the mark of the firmware's product (1.24.0, TAG_PKEY): stored at the first boot with none, nothing at the same,
+ *     a reset asked (and nothing written) at another, stored as it is with keep_on_product_change; the factory reset
+ *     drops it; a log of before (no tag 17) only stores it, the values before it whole;
  *   - a board's life (pairing codes in the limbo, then connections with a window that moves with the fleet, a new
  *     gateway leaf every 60 days): the compactions with an owner, and the writes per connection, printed. */
 
@@ -478,10 +481,13 @@ void test_fw_tags()
     CHECK(store_set(st, TAG_FLOOR, fl, sizeof fl));
     CHECK(put_u32(st, TAG_WINDOW, 30000u));
     CHECK(put_u32(st, TAG_OGEN, 3u));
+    uint8_t pk[PRODUCT_MARK_LEN] = {'p', 'k', 'e', 'y', 1, 2, 3, 4}, pkb[PRODUCT_MARK_LEN];
+    CHECK(store_set(st, TAG_PKEY, pk, sizeof pk)); /* the product's mark (1.24.0) */
     uint8_t g[4] = {4, 0, 0, 0};
     CHECK(store_compact(st, TAG_OGEN, g, 4, nullptr));
     st = boot();
     CHECK(!st.dirty && key_is(st, KEY));
+    CHECK(store_get(st, TAG_PKEY, pkb, sizeof pkb) == (int)sizeof pk && std::memcmp(pkb, pk, sizeof pk) == 0);
     for (auto &t : fw) {
         std::memset(v, t.tag, sizeof v);
         CHECK(store_get(st, t.tag, b, sizeof b) == t.len && std::memcmp(b, v, t.len) == 0);
@@ -524,6 +530,74 @@ void test_fw_tags()
     CHECK(comp <= 4u);
 }
 
+/* The mark of the firmware's product (1.24.0, the board flashed with another product's firmware): product_check as
+ * devui_start runs it, at each boot. */
+void test_product_mark()
+{
+    const uint8_t A[PRODUCT_MARK_LEN] = {0xA1, 2, 3, 4, 5, 6, 7, 8}, B[PRODUCT_MARK_LEN] = {0xB2, 2, 3, 4, 5, 6, 7, 8};
+    uint8_t b[PRODUCT_MARK_LEN];
+    Store st;
+    CHECK(tag_max(TAG_PKEY) == PRODUCT_MARK_LEN && TAG_PKEY == ST_TAGS);
+    /* a log of before (an SDK without the mark, with an owner): the first boot stores it, and only it */
+    fresh(st, OWNER_OWNED);
+    CHECK(put_u32(st, TAG_OGEN, 5u));
+    st = boot();
+    CHECK(store_get(st, TAG_PKEY, b, sizeof b) == -1);
+    unsigned e = erases, w = writes;
+    CHECK(product_check(st, A, false) == MARK_STORED);
+    CHECK(erases == e && writes == w + 1u); /* appended */
+    st = boot();
+    uint32_t v = 0;
+    CHECK(!st.dirty && key_is(st, KEY) && store_owned(st) && get_u32(st, TAG_OGEN, &v) == 4 && v == 5u);
+    CHECK(store_get(st, TAG_PKEY, b, sizeof b) == (int)PRODUCT_MARK_LEN && std::memcmp(b, A, sizeof b) == 0);
+    /* the same firmware, boot after boot: nothing written */
+    w = writes;
+    for (int i = 0; i < 3; i++) {
+        st = boot();
+        CHECK(product_check(st, A, false) == MARK_SAME);
+    }
+    CHECK(writes == w);
+    /* another product's firmware: the reset is asked, and nothing is written (the old mark stays until the reset) */
+    st = boot();
+    CHECK(product_check(st, B, false) == MARK_RESET);
+    CHECK(writes == w && erases == e);
+    st = boot();
+    CHECK(product_check(st, B, false) == MARK_RESET); /* a reset that never came: asked again at the next boot */
+    CHECK(store_get(st, TAG_PKEY, b, sizeof b) == (int)PRODUCT_MARK_LEN && std::memcmp(b, A, sizeof b) == 0);
+    CHECK(key_is(st, KEY) && store_owned(st));
+    /* the port's reset: the factory reset drops the mark with the identity, then the running firmware's is stored */
+    CHECK(store_compact(st, 0, nullptr, 0, port_reset_skips));
+    st = boot();
+    CHECK(store_get(st, TAG_PKEY, b, sizeof b) == -1 && store_get(st, TAG_KEY, nullptr, 0) == -1);
+    CHECK(store_set(st, TAG_PKEY, B, sizeof B));
+    st = boot();
+    CHECK(product_check(st, B, false) == MARK_SAME);
+    /* a power cut between the erase and the new mark: no mark, the next boot only stores it (no second reset) */
+    CHECK(store_compact(st, 0, nullptr, 0, port_reset_skips));
+    st = boot();
+    CHECK(product_check(st, B, false) == MARK_STORED);
+    /* keep_on_product_change: the new mark as it is, the identity and the owner stay */
+    fresh(st, OWNER_OWNED);
+    CHECK(product_check(st, A, true) == MARK_STORED);
+    CHECK(product_check(st, B, true) == MARK_KEPT);
+    st = boot();
+    CHECK(key_is(st, KEY) && store_owned(st));
+    CHECK(store_get(st, TAG_PKEY, b, sizeof b) == (int)PRODUCT_MARK_LEN && std::memcmp(b, B, sizeof b) == 0);
+    CHECK(product_check(st, B, false) == MARK_SAME);
+    /* the flash that does not take the mark: said, never a reset */
+    fresh(st, 0);
+    budget = 0;
+    CHECK(product_check(st, A, false) == MARK_FAILED);
+    st = boot();
+    /* a compaction keeps it, with every other value */
+    CHECK(product_check(st, A, false) == MARK_STORED); /* the next boot: no mark, stored */
+    uint8_t g[4] = {1, 0, 0, 0};
+    CHECK(store_compact(st, TAG_OGEN, g, 4, nullptr));
+    st = boot();
+    CHECK(!st.dirty && key_is(st, KEY));
+    CHECK(store_get(st, TAG_PKEY, b, sizeof b) == (int)PRODUCT_MARK_LEN && std::memcmp(b, A, sizeof b) == 0);
+}
+
 } // namespace
 
 int main()
@@ -534,6 +608,7 @@ int main()
     test_factory_reset();
     test_owner_keys();
     test_fw_tags();
+    test_product_mark();
     test_limbo_compacts_at_half();
     test_window();
     test_life();

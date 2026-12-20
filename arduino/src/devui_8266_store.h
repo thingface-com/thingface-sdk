@@ -41,7 +41,7 @@ struct StoreFlash {
 constexpr uint32_t ST_MAGIC = 0x31535742u; /* "BWS1" */
 constexpr uint32_t ST_SIZE = 4096u;
 constexpr uint32_t ST_CHUNK = 32u; /* the reads of a value, a piece at a time (aligned, on the stack) */
-constexpr uint8_t ST_TAGS = 16u;
+constexpr uint8_t ST_TAGS = 17u;
 /* the tags: what the port keeps under each key of the core (devui_conn.h) */
 constexpr uint8_t TAG_KEY = 1u;      /* the P-256 key, 32 B */
 constexpr uint8_t TAG_WINDOW = 2u;   /* DEVUI_STORE_WINDOW_KEY, u32 little-endian */
@@ -71,6 +71,13 @@ constexpr uint8_t TAG_FW_NORB = 15u;  /* DEVUI_OTA_KEY_NORB, 1 B */
 /* The floor's ring (1.19.0, DEVUI_OTA_KEY_FLRING): added after, as the others. A firmware before it reads it as cut by a
  * reset and drops it at its next store, with what came after it; the floor (tag 9) written before it stays */
 constexpr uint8_t TAG_FW_FLRING = 16u; /* DEVUI_OTA_KEY_FLRING, 37 B */
+/* The mark of the firmware's product (1.24.0, the board flashed with another product's firmware, as the ESP32's
+ * devui.pkey): the first 8 B of the SHA-256 of project_key ("" with none). The port's own, no key of the core. Added
+ * after, as the others: a firmware before it reads it as cut by a reset and drops it at its next store, with what came
+ * after it; such a firmware does not look at it anyway, and the next one with it only stores it again (product_check:
+ * no mark, no reset). The factory reset drops it: the port stores the running firmware's right after. */
+constexpr uint8_t TAG_PKEY = 17u;
+constexpr uint8_t PRODUCT_MARK_LEN = 8u;
 constexpr uint8_t OWNER_OWNED = 2u;  /* DEVUI_STORE_OWNER_KEY's value with an owner (devui_conn.h) */
 static_assert(DEVUI_PAIR_BASE_MAX <= 252u && DEVUI_PAIR_BASE_MAX % 4u == 0u, "a record's length is one byte, padded");
 static_assert(DEVUI_OWNER_KEYS_STORE_MAX <= 252u, "a record's length is one byte");
@@ -84,7 +91,7 @@ inline uint8_t tag_max(uint8_t tag)
 {
     static const uint8_t MAX[ST_TAGS] = {32u, 4u, 1u, 4u, 16u, 8u, (uint8_t)DEVUI_PAIR_BASE_MAX,
                                          (uint8_t)DEVUI_OWNER_KEYS_STORE_MAX, 4u, 36u, 7u, 6u, 4u, 40u, 1u,
-                                         (uint8_t)DEVUI_OTA_LEN_FLRING};
+                                         (uint8_t)DEVUI_OTA_LEN_FLRING, PRODUCT_MARK_LEN};
     return tag >= 1u && tag <= ST_TAGS ? MAX[tag - 1u] : 0u;
 }
 
@@ -97,7 +104,7 @@ inline uint32_t padded(uint32_t len)
 constexpr uint32_t ST_IMAGE = 4u + (4u + 32u) + (4u + 4u) + (4u + 4u) + (4u + 4u) + (4u + 16u) + (4u + 8u) +
                                (4u + DEVUI_PAIR_BASE_MAX) + (4u + ((DEVUI_OWNER_KEYS_STORE_MAX + 3u) & ~3u)) +
                                (4u + 4u) + (4u + 36u) + (4u + 8u) + (4u + 8u) + (4u + 4u) + (4u + 40u) + (4u + 4u) +
-                               (4u + ((DEVUI_OTA_LEN_FLRING + 3u) & ~3u));
+                               (4u + ((DEVUI_OTA_LEN_FLRING + 3u) & ~3u)) + (4u + PRODUCT_MARK_LEN);
 
 struct Store {
     const StoreFlash *fl;
@@ -340,6 +347,36 @@ inline bool store_put(Store &st, uint8_t tag, const uint8_t *val, uint8_t len)
         }
     }
     return store_set(st, tag, val, len);
+}
+
+/* What devui_start does with the mark of the firmware's product (TAG_PKEY), as the ESP32's product_check:
+ *   - none kept (a board new, or of an SDK of before, or after a factory reset): this firmware's is stored, nothing
+ *     else, so no board resets by updating the SDK;
+ *   - the same: nothing;
+ *   - another, and keep (devui_config_t.keep_on_product_change): the new one is stored, the identity, owner and
+ *     product stay;
+ *   - another: nothing is written here; the port does the factory reset once the connection opens, and stores the new
+ *     mark only after the erase (a power cut before it leaves the old one, and the next boot tries again).
+ * MARK_FAILED: the flash did not take the new mark (or did not read the old one). */
+enum ProductMark : uint8_t { MARK_STORED, MARK_SAME, MARK_KEPT, MARK_RESET, MARK_FAILED };
+
+inline ProductMark product_check(Store &st, const uint8_t mark[PRODUCT_MARK_LEN], bool keep)
+{
+    uint8_t kept[PRODUCT_MARK_LEN];
+    int n = store_get(st, TAG_PKEY, kept, sizeof kept);
+    if (n == -2) {
+        return MARK_FAILED;
+    }
+    if (n != (int)PRODUCT_MARK_LEN) {
+        return store_set(st, TAG_PKEY, mark, PRODUCT_MARK_LEN) ? MARK_STORED : MARK_FAILED;
+    }
+    if (memcmp(kept, mark, PRODUCT_MARK_LEN) == 0) {
+        return MARK_SAME;
+    }
+    if (keep) {
+        return store_set(st, TAG_PKEY, mark, PRODUCT_MARK_LEN) ? MARK_KEPT : MARK_FAILED;
+    }
+    return MARK_RESET;
 }
 
 } // namespace devui8266

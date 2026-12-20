@@ -330,13 +330,14 @@ typedef struct {
      * touches TZ, and the app does with devui_prefs_t.posix_tz what it wants (a zone of its own, a menu of the
      * product). Added with the P83. */
     bool manual_tz;
-    /* The board flashed with another product's firmware (P89): the SDK keeps a mark of project_key in its NVS, and a
-     * boot whose project_key differs (another product, or none where there was one, or one where there was none) does
-     * a factory reset as soon as the connection opens: the signed UNPAIR takes the board out of the old account and
-     * product, the SDK's data go (the stored Wi-Fi, the app's, stays), and the board restarts once, with a new device_id
-     * (the same with CONFIG_DEVUI_FACTORY_ID) waiting for a pairing. The first boot with an SDK of before only stores
-     * the mark: no board resets by updating the SDK. false, the default: on. true: the board keeps its identity, owner
-     * and product (a product that changes its own key in an update). Added with the P89. */
+    /* The board flashed with another product's firmware (P89): the SDK keeps a mark of project_key (in its NVS; on the
+     * ESP8266, since 1.24.0, in its sector of the flash), and a boot whose project_key differs (another product, or
+     * none where there was one, or one where there was none) does a factory reset as soon as the connection opens: the
+     * signed UNPAIR takes the board out of the old account and product, the SDK's data go (the stored Wi-Fi, the
+     * app's, stays), and the board restarts once, with a new device_id (the same with CONFIG_DEVUI_FACTORY_ID) waiting
+     * for a pairing. The first boot with an SDK of before only stores the mark: no board resets by updating the SDK.
+     * false, the default: on. true: the board keeps its identity, owner and product (a product that changes its own
+     * key in an update). Added with the P89. */
     bool keep_on_product_change;
 } devui_config_t;
 

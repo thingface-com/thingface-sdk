@@ -9,6 +9,19 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
+## 1.24.0 (19/12/2026), protocol 1.2
+
+- **An ESP8266 board flashed with another product's firmware lets go of the old one too**: what 1.22.0 brought to the
+  ESP32 now holds on the ESP8266. The SDK keeps the mark of the `project_key` in its sector of the flash and, at a boot
+  with another one (another product, or none where there was one), does the factory reset as soon as the connection
+  opens: the signed `UNPAIR` takes the board out of the old account and product, and it restarts once with a new
+  identity, ready for pairing. The first boot with the new SDK only stores the mark, and
+  `devui_config_t.keep_on_product_change` turns this off, as on the ESP32. A board taken back by cable to an earlier
+  SDK drops the mark, and the records written after it, at its next write, as already happens with the OTA's records.
+- **The ESP8266's factory reset waits for the cloud to acknowledge the `UNPAIR`** (up to 2 s) before closing the
+  connection. Before, the `UNPAIR` could stay in TCP's queue and be lost in the close, and the board stayed in the
+  account. This showed in the reset right after connecting: it arrived in 1 of 5 tries, and in 6 of 6 with the fix.
+
 ## 1.23.0 (19/12/2026), protocol 1.2
 
 - **The OTA by the channel no longer fails on a pause of the network** (ESP-IDF, Arduino-ESP32 and ESP8266): in the

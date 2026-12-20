@@ -99,6 +99,6 @@ direct_dependencies:
 - espressif/esp_websocket_client
 - espressif/esp_wifi_remote
 - idf
-manifest_hash: a9f6ddea7d6843911027b8f4dfb36bd2469eb0ea191b88a7034cf2ce98b281a3
+manifest_hash: 22e25423cd3531a928255565d7546da4b899a035d016b01d940a429c7fa8f341
 target: esp32p4
 version: 2.0.0
