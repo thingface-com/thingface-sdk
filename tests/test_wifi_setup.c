@@ -336,15 +336,15 @@ static void test_state(void)
     char out[256];
     const uint8_t name[] = "Casa-Souza";
     CHECK(ws_state_json(out, sizeof out, NULL, NULL, WS_STATE_TRYING, name, 10, 2, NULL) > 0);
-    CHECK_STREQ(out, "{\"estado\":\"tentando\",\"rede\":\"Casa-Souza\",\"passo\":2}");
+    CHECK_STREQ(out, "{\"v\":1,\"estado\":\"tentando\",\"rede\":\"Casa-Souza\",\"passo\":2}");
     ws_state_json(out, sizeof out, NULL, NULL, WS_STATE_DONE, name, 10, 3, "https://app.thingface.com/parear?c=K7QM2XPA");
-    CHECK_STREQ(out, "{\"estado\":\"pronto\",\"rede\":\"Casa-Souza\",\"passo\":3,"
+    CHECK_STREQ(out, "{\"v\":1,\"estado\":\"pronto\",\"rede\":\"Casa-Souza\",\"passo\":3,"
                      "\"par\":\"https://app.thingface.com/parear?c=K7QM2XPA\"}");
     ws_state_json(out, sizeof out, NULL, NULL, WS_STATE_IDLE, NULL, 0, 0, NULL);
-    CHECK_STREQ(out, "{\"estado\":\"ocioso\",\"passo\":0}");
+    CHECK_STREQ(out, "{\"v\":1,\"estado\":\"ocioso\",\"passo\":0}");
     const uint8_t odd[] = {0xff, 0x00};
     ws_state_json(out, sizeof out, NULL, NULL, WS_STATE_WRONG_PASSWORD, odd, 1, 2, "");
-    CHECK_STREQ(out, "{\"estado\":\"senha\",\"rx\":\"ff\",\"passo\":2}");
+    CHECK_STREQ(out, "{\"v\":1,\"estado\":\"senha\",\"rx\":\"ff\",\"passo\":2}");
     ws_state_json(out, sizeof out, NULL, NULL, WS_STATE_NO_ANSWER, name, 10, 2, NULL);
     CHECK(strstr(out, "\"sem_resposta\"") != NULL);
     ws_state_json(out, sizeof out, NULL, NULL, WS_STATE_NO_INTERNET, name, 10, 3, NULL);
@@ -352,12 +352,16 @@ static void test_state(void)
     CHECK(ws_state_json(out, 10, NULL, NULL, WS_STATE_TRYING, name, 10, 2, NULL) == 0 && out[0] == 0);
     /* the product and the board's network, for the page's header and footer */
     ws_state_json(out, sizeof out, "Contador \"de\" horas", "Horas-3F2A", WS_STATE_IDLE, NULL, 0, 0, NULL);
-    CHECK_STREQ(out, "{\"produto\":\"Contador \\\"de\\\" horas\",\"ap\":\"Horas-3F2A\",\"estado\":\"ocioso\",\"passo\":0}");
+    CHECK_STREQ(out, "{\"v\":1,\"produto\":\"Contador \\\"de\\\" horas\",\"ap\":\"Horas-3F2A\",\"estado\":\"ocioso\",\"passo\":0}");
     CHECK(ws_state_json(out, sizeof out, NULL, NULL, (ws_state_t)99, name, 10, 2, NULL) == 0);
     /* the board on the network, its own closing before the cloud (no memory for both): "na_rede", the network named */
     ws_state_json(out, sizeof out, NULL, NULL, WS_STATE_HANDOFF, name, 10, 3, NULL);
-    CHECK_STREQ(out, "{\"estado\":\"na_rede\",\"rede\":\"Casa-Souza\",\"passo\":3}");
+    CHECK_STREQ(out, "{\"v\":1,\"estado\":\"na_rede\",\"rede\":\"Casa-Souza\",\"passo\":3}");
     CHECK(ws_state_json(out, sizeof out, NULL, NULL, (ws_state_t)(WS_STATE_HANDOFF + 1), name, 10, 3, NULL) == 0);
+    /* the local API is a contract since the app talks to it (the hub's docs/protocol/wifi-local-1.md): the state says its
+     * version first, and a client reads a state without it as version 0, the same fields */
+    CHECK(WS_API_VERSION == 1);
+    CHECK(strncmp(out, "{\"v\":1,", 7) == 0);
 
 }
 

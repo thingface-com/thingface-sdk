@@ -193,6 +193,43 @@ quando a oferta sai.
 A placa sem espaço para a imagem tem um estado próprio, `no_space`, e a que não está conectada segue pendente sem
 motivo.
 
+## Recusas e falhas de uma placa
+
+Uma placa que recebeu a oferta pode recusá-la ou falhar no meio. O portal mostra as duas coisas na linha da placa, e o
+`devui firmware status <implantação>` escreve uma linha por placa.
+
+**A recusa** vem no último status da placa (`last_status`, com `state` 2 e o `reason`). Nos motivos 1, 2 e 9 a nuvem
+oferece de novo, e a placa aparece como `deferred`; nos outros a recusa é final (`refused`).
+
+| `reason` | O que quer dizer |
+|---|---|
+| 1 | ocupado: outra atualização em andamento na placa |
+| 2 | pendente: a placa ainda confirma a versão anterior |
+| 3 | um modo de download que a placa não usa |
+| 4 | a chave da release não está no firmware da placa |
+| 5 | a release está abaixo do piso de segurança da placa |
+| 6 | sem espaço para a imagem |
+| 7 | a release está suspensa na placa, depois de 3 falhas seguidas |
+| 8 | o app da placa recusou |
+| 9 | o app da placa adiou |
+
+**A falha** fica guardada à parte, no campo `last_failure` da placa: o `error`, o `progress` em que o download parou
+(quando se sabe) e a hora. Ela continua lá depois que a placa recebe a oferta de novo e volta a baixar; a falha
+seguinte a substitui. O `failures` conta quantas foram.
+
+| `error` | O que quer dizer |
+|---|---|
+| 1 | rede |
+| 2 | resposta HTTP inesperada (o status vai no `detail`) |
+| 3 | prazo: 30 s sem receber dados |
+| 4 a 12 | o firmware não passou numa conferência da placa: cabeçalho, chave, assinatura, chip, piso, oferta, tamanho, imagem ou hash |
+| 13 | erro ao gravar na flash (o código da plataforma vai no `detail`) |
+| 14 | falta de memória |
+| 15 | um pedaço fora da janela, no modo canal |
+| 16 | o download foi interrompido por um reinício |
+| 17 | revertida: a versão nova não ficou saudável dentro do prazo |
+| 18 | revertida: a placa reiniciou antes de confirmar |
+
 ## A revisão do chip
 
 Há chips cujas revisões não rodam o binário uma da outra: a P4 v3.x não roda a imagem da v0.x e da v1.x, e o próprio

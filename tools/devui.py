@@ -190,7 +190,7 @@ import devui_pack  # noqa: E402
 import devui_sign  # noqa: E402
 
 # The SDK's version (core/include/devui/devui_version.h; tests/test_devui_cli.py keeps them equal)
-VERSION = "1.25.0"
+VERSION = "1.27.0"
 USER_AGENT = (f"devui-cli/{VERSION} (python/{platform.python_version()}; {sys.platform}; "
               "+https://github.com/thingface-com/thingface-sdk)")
 DEFAULT_API = "https://api.thingface.com"
@@ -1494,6 +1494,58 @@ def not_offered_text(u):
     return NOT_OFFERED.get(reason) or (f"motivo {reason}" if re.fullmatch(r"[a-z_]{1,32}", reason) else None)
 
 
+# The board's own words (devui_fw.h): the reasons of a refusal (FW_REASON) and the errors of a failure (FW_ERROR).
+FW_REASONS = {
+    1: "ocupado (outra atualização em andamento na placa)",
+    2: "pendente (a placa ainda confirma a versão anterior)",
+    3: "modo de download que a placa não usa",
+    4: "a chave da release não está no firmware da placa",
+    5: "release abaixo do piso de segurança da placa",
+    6: "sem espaço para a imagem",
+    7: "release suspensa na placa depois de falhas seguidas",
+    8: "o app da placa recusou",
+    9: "adiada pelo app da placa",
+}
+FW_ERRORS = {
+    1: "rede", 2: "resposta HTTP inesperada", 3: "prazo, 30 s sem receber dados", 4: "cabeçalho do firmware inválido",
+    5: "chave desconhecida", 6: "assinatura inválida", 7: "firmware de outro chip", 8: "abaixo do piso de segurança",
+    9: "oferta inválida", 10: "tamanho diferente do anunciado", 11: "imagem inválida",
+    12: "conteúdo corrompido, hash diferente", 13: "erro ao gravar na flash", 14: "falta de memória",
+    15: "pedaço fora da janela", 16: "interrompida por um reinício",
+    17: "a versão nova não ficou saudável e foi revertida", 18: "reiniciou antes de confirmar e foi revertida",
+}
+
+
+def failure_text(u):
+    """The unit's failures in words (its last_failure, which the next status does not hide): how many, the last one's
+    error and where the download had stopped; None with none kept."""
+    f = u.get("last_failure") if isinstance(u, dict) else None
+    if not isinstance(f, dict):
+        return None
+    n = u.get("failures") if isinstance(u.get("failures"), int) and u.get("failures") > 0 else 1
+    code = f.get("error")
+    name = FW_ERRORS.get(code) if isinstance(code, int) else None
+    error = f"o erro {code} ({name})" if name else (f"o erro {code}" if isinstance(code, int) else "erro não informado")
+    at = f.get("progress")
+    where = f" aos {at} % do download" if isinstance(at, int) and 0 <= at <= 100 else ""
+    kind = "revertida" if f.get("state") == 6 else "falhou"
+    return f"{kind} {n} {'vez' if n == 1 else 'vezes'}, a última com {error}{where}"
+
+
+def refusal_text(u):
+    """Why the board refused the offer, in words, while it is deferred or refused: the reason of its last FW_STATUS when
+    that one is a refusal; None otherwise."""
+    last = u.get("last_status") if isinstance(u, dict) else None
+    if u.get("state") not in ("deferred", "refused") or not isinstance(last, dict) or last.get("state") != 2:
+        return None
+    reason = last.get("reason")
+    name = FW_REASONS.get(reason) if isinstance(reason, int) else None
+    if name is None:
+        return None
+    again = " (a nuvem oferece de novo)" if u.get("state") == "deferred" else ""
+    return f"recusou a oferta: {name}{again}"
+
+
 def phase_text(r):
     """The phase of a rollout in phases ("fase 2 de 3, até 6 placas"), and why it is paused (by hand, or the
     automatic stop with its rate, D-OTA29); empty for one at once and active."""
@@ -1594,6 +1646,17 @@ def firmware_status(a):
         say(f"placa {d} sem oferta: {why}", "firmware")
     if len(held) > NOT_OFFERED_LINES:
         say(f"e mais {len(held) - NOT_OFFERED_LINES} placas sem oferta (o motivo de cada uma está no not_offered do "
+            "JSON)", "firmware")
+    # the refusals and the failures, in the board's words: "deferred" alone hid a board busy with a download, and the
+    # error of a failure went away with the next status
+    notes = []
+    for u in units:
+        if isinstance(u, dict) and isinstance(u.get("device_id"), str) and DEVICE_ID.fullmatch(u["device_id"]):
+            notes += [(u["device_id"], text) for text in (refusal_text(u), failure_text(u)) if text]
+    for d, text in notes[:NOT_OFFERED_LINES]:
+        say(f"placa {d}: {text}", "firmware")
+    if len(notes) > NOT_OFFERED_LINES:
+        say(f"e mais {len(notes) - NOT_OFFERED_LINES} linhas de recusas e falhas (no last_status e no last_failure do "
             "JSON)", "firmware")
     return OK
 

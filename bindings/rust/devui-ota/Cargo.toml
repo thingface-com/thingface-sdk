@@ -1,6 +1,6 @@
 [package]
 name = "devui-ota"
-version = "1.25.0"
+version = "1.27.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false # beside the internal binding devui (scope §6.2); the public crates are after the F2

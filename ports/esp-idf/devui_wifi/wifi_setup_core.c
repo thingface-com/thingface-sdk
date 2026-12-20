@@ -560,7 +560,10 @@ size_t ws_state_json(char *out, size_t n, const char *product, const char *ap, w
     }
     out[0] = 0;
     snprintf(num, sizeof num, ",\"passo\":%d", passo);
-    bool ok = append(out, n, &at, "{");
+    char ver[16];
+    /* the API's version first: the app reads it before anything else of the state (WS_API_VERSION) */
+    snprintf(ver, sizeof ver, "{\"v\":%d,", WS_API_VERSION);
+    bool ok = append(out, n, &at, ver);
     if (ok && product != NULL) {
         ok = append(out, n, &at, "\"produto\":") &&
              json_bytes(out, n, &at, (const uint8_t *)product, strlen(product), false) && append(out, n, &at, ",");

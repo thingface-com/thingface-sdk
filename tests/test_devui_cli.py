@@ -1162,7 +1162,8 @@ class FirmwareApi(TablesApi):
                                                  "counts": {"pending": len(srv.units)}, **self.phases({}),
                                                  **srv.extra},
                                      "units": [{"device_id": d, "state": "pending",
-                                                **({"not_offered": srv.not_offered[d]} if d in srv.not_offered else {})}
+                                                **({"not_offered": srv.not_offered[d]} if d in srv.not_offered else {}),
+                                                **srv.unit_extra.get(d, {})}
                                                for d in page],
                                      "next": page[-1] if len(rows) > srv.page else None})
         if len(rest) == 3 and method == "POST" and rest[2] == "advance":
@@ -1213,6 +1214,7 @@ class FirmwareTest(CliBase):
         self.srv.flash_packs = []
         self.srv.units, self.srv.page = [], 500
         self.srv.phased, self.srv.phase, self.srv.extra, self.srv.not_offered = False, 1, {}, {}
+        self.srv.unit_extra = {}
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.api = f"http://127.0.0.1:{self.srv.server_address[1]}"
 
@@ -1675,6 +1677,38 @@ class FirmwareTest(CliBase):
         self.assertEqual(rc, devui.OK, err)
         self.assertEqual(err.count("sem oferta: o firmware da placa não ligou"), devui.NOT_OFFERED_LINES)
         self.assertIn("e mais 3 placas sem oferta", err)
+
+    def test_status_says_the_refusals_and_the_failures_in_words(self):
+        """20/12/2026: `firmware status <id>` says, a board a line, why it refused (the reason of its last FW_STATUS,
+        while deferred or refused) and its failures (the last_failure the cloud keeps apart: how many, the error and
+        where the download stopped). Nothing for a board with neither, nor for a reason out of the table."""
+        self.srv.units = [f"p{i:02d}" for i in range(6)]
+        busy = {"state": 2, "reason": 1, "progress": None, "error": None}
+        self.srv.unit_extra = {
+            "p00": {"state": "deferred", "last_status": busy},
+            "p01": {"state": "downloading", "failures": 2,
+                    "last_status": {"state": 3, "reason": None, "progress": 30, "error": None},
+                    "last_failure": {"state": 7, "error": 3, "progress": 71, "at": 1}},
+            "p02": {"state": "refused", "last_status": {"state": 2, "reason": 4}},
+            "p03": {"state": "reverted", "failures": 0, "last_failure": {"state": 6, "error": 18, "progress": None}},
+            "p04": {"state": "deferred", "last_status": {"state": 2, "reason": 77}},
+            # a reason left in a status that is no refusal, and a board that downloads: nothing
+            "p05": {"state": "downloading", "last_status": {"state": 3, "reason": 1, "progress": 5}},
+        }
+        rc, out, _ = self.fw("rollout", "--release", "1", "--product")
+        rid = json.loads(out)["rollout"]["id"]
+        rc, out, err = self.fw("status", rid)
+        self.assertEqual(rc, devui.OK, err)
+        self.assertIn("placa p00: recusou a oferta: ocupado (outra atualização em andamento na placa) (a nuvem oferece "
+                      "de novo)", err)
+        self.assertIn("placa p01: falhou 2 vezes, a última com o erro 3 (prazo, 30 s sem receber dados) aos 71 % do "
+                      "download", err)
+        self.assertIn("placa p02: recusou a oferta: a chave da release não está no firmware da placa", err)
+        self.assertNotIn("placa p02: recusou a oferta: a chave da release não está no firmware da placa (a nuvem", err)
+        self.assertIn("placa p03: revertida 1 vez, a última com o erro 18 (reiniciou antes de confirmar e foi "
+                      "revertida)", err)
+        for quiet in ("p04", "p05"):
+            self.assertNotIn(f"placa {quiet}", err)
 
     def test_advance_opens_the_next_phase_by_hand(self):
         """D-OTA32: `firmware advance` is POST .../advance; in the last phase, or with no phases, the cloud's 409

@@ -7,6 +7,22 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.27.0 (20/12/2026), protocolo 1.2
+
+- **A configuração de Wi-Fi da placa diz a versão da API dela**: o `GET /api/estado` do `devui_wifi` traz agora
+  `"v": 1` como primeiro campo. É por essa API que o aplicativo ThingFace para Android configura o Wi-Fi da placa sem
+  abrir a página dela. Um estado sem o campo é a versão 0, com os mesmos campos, e o aplicativo fala com as duas: uma
+  placa com um SDK anterior continua sendo configurada por ele. A página da placa não muda
+  ([Wi-Fi pelo celular](wifi-pelo-celular.md)).
+
+## 1.26.0 (20/12/2026), protocolo 1.2
+
+- **O `devui firmware status <implantação>` diz as recusas e as falhas em palavras**: uma linha por placa com o motivo
+  da recusa ("ocupado", "pendente", "adiada pelo app"...) e com as falhas (quantas, o erro da última e a que altura do
+  download ela parou). Antes, a recusa "ocupado" aparecia só como `deferred`, igual ao adiamento do app, e o erro de
+  uma falha sumia com o status seguinte. A nuvem passou a guardar a última falha à parte, no campo `last_failure` de
+  cada placa ([Recusas e falhas de uma placa](ota.md#recusas-e-falhas-de-uma-placa)).
+
 ## 1.25.0 (20/12/2026), protocolo 1.2
 
 - **A placa reaproveitada que guardava um piso de segurança antigo volta a receber atualizações**: uma placa que subiu

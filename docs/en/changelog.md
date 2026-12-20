@@ -1,4 +1,4 @@
-<!-- pt-BR: d20070ee288d9d7f -->
+<!-- pt-BR: 2c3372922de31228 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,22 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.27.0 (20/12/2026), protocol 1.2
+
+- **The board's Wi-Fi setup says the version of its API**: `GET /api/estado` of `devui_wifi` now brings `"v": 1` as
+  its first field. It is through this API that the ThingFace app for Android sets the board's Wi-Fi without opening
+  its page. A state without the field is version 0, with the same fields, and the app speaks both: a board with an
+  earlier SDK keeps being set up by it. The board's page does not change
+  ([Wi-Fi from the phone](wifi-pelo-celular.md)).
+
+## 1.26.0 (20/12/2026), protocol 1.2
+
+- **`devui firmware status <rollout>` says the refusals and the failures in words**: a line for each board with the
+  reason of the refusal ("busy", "pending", "deferred by the app"...) and with its failures (how many, the last one's
+  error and how far the download had got). Before, the "busy" refusal showed only as `deferred`, the same as the app's
+  deferral, and the error of a failure went away with the next status. The cloud now keeps the last failure apart, in
+  each board's `last_failure` field ([A board's refusals and failures](ota.md#a-boards-refusals-and-failures)).
 
 ## 1.25.0 (20/12/2026), protocol 1.2
 

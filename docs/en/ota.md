@@ -1,4 +1,4 @@
-<!-- pt-BR: 769cff51d9708652 -->
+<!-- pt-BR: d20d764a4981687d -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Remote firmware update (OTA)
 
@@ -196,6 +196,43 @@ open, and goes away when the offer is sent.
 
 A board with no room for the image has a state of its own, `no_space`, and one that is not connected stays pending with
 no reason.
+
+## A board's refusals and failures
+
+A board that got the offer may refuse it or fail midway. The portal shows both in the board's row, and
+`devui firmware status <rollout>` writes a line for each board.
+
+**The refusal** comes in the board's last status (`last_status`, with `state` 2 and the `reason`). For the reasons 1, 2
+and 9 the cloud offers again, and the board shows as `deferred`; for the others the refusal is final (`refused`).
+
+| `reason` | What it means |
+|---|---|
+| 1 | busy: another update under way on the board |
+| 2 | pending: the board is still confirming the previous version |
+| 3 | a download mode the board does not use |
+| 4 | the release's key is not in the board's firmware |
+| 5 | the release is below the board's security floor |
+| 6 | no room for the image |
+| 7 | the release is suspended on the board, after 3 failures in a row |
+| 8 | the board's app refused |
+| 9 | the board's app deferred |
+
+**The failure** is kept apart, in the board's `last_failure` field: the `error`, the `progress` the download had
+stopped at (when known) and the time. It stays there after the board gets the offer again and goes back to
+downloading; the next failure replaces it. `failures` counts how many there were.
+
+| `error` | What it means |
+|---|---|
+| 1 | network |
+| 2 | unexpected HTTP answer (the status goes in `detail`) |
+| 3 | deadline: 30 s with no data |
+| 4 to 12 | the firmware did not pass one of the board's checks: header, key, signature, chip, floor, offer, size, image or hash |
+| 13 | error writing to the flash (the platform's code goes in `detail`) |
+| 14 | out of memory |
+| 15 | a piece out of the window, in the channel mode |
+| 16 | the download was interrupted by a restart |
+| 17 | reverted: the new version was not healthy within the deadline |
+| 18 | reverted: the board restarted before confirming |
 
 ## The chip's revision
 

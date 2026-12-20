@@ -119,6 +119,13 @@ typedef enum {
     WS_STATE_HANDOFF,        /* joined, and the board's network closes before the cloud: no memory for both */
 } ws_state_t;
 
+/* The version of the board's local Wi-Fi API (`/api/redes`, `/api/conectar`, `/api/estado`), said in the state as
+ * `"v"`. The API became a contract when the ThingFace app started to talk to it in the page's place (the hub's
+ * docs/protocol/wifi-local-1.md; the app of one version meets firmwares of many): a field is only ever added, and
+ * what would break a client raises this number. A state without `"v"` (SDK 1.18.0 to 1.24.x) reads as version 0, with
+ * the same fields. */
+#define WS_API_VERSION 1
+
 /* {"produto":"...","ap":"Horas-3F2A","estado":"tentando","rede":"name","passo":2,"par":"https://..."} into `out`: the
  * product's name and the board's network (for the page's header and footer; NULL leaves them out), the state's word
  * (ocioso, tentando, senha, sem_resposta, sem_internet, pronto, na_rede), the network's name (JSON, or "rx" in hex as in
