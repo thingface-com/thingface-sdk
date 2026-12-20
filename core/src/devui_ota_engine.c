@@ -79,14 +79,30 @@ static void save_floor_ring(devui_ota_t *e)
 
 /* At the boot (1.19.0): the floor came with a ring of which this firmware carries no key, so it is another product's
  * (a board flashed by cable with another product's firmware): its floor says nothing of this product's releases and
- * goes back to 0. No record, or one of another floor (raised before the 1.19.0, or by a firmware before it): the floor
- * stays. */
-static void floor_of_another_ring(devui_ota_t *e)
+ * goes back to 0. A record of another floor (raised by a firmware before the 1.19.0, after the ring): the floor stays.
+ *
+ * No record at all (1.25.0): the floor was raised before the 1.19.0, and nothing on the board says by which product.
+ * With no update waiting for its confirmation (awaiting false), this firmware came by cable, and the floor goes back
+ * to 0 as well: the board may be in another product now, where a floor it cannot account for only keeps every release
+ * away, in silence. Awaiting, the firmware came by an OTA of the floor's own product: the floor stays, and gets its
+ * ring at aplicada. */
+static void floor_of_another_ring(devui_ota_t *e, bool awaiting)
 {
     uint8_t b[DEVUI_OTA_LEN_FLRING];
     uint8_t i, j;
-    if (e->floor == 0u || !load(e, KEY_FLRING, b, sizeof b) || devui_get_u32(b) != e->floor || b[4] == 0u ||
-        b[4] > DEVUI_FW_KEYS_MAX) {
+    if (e->floor == 0u) {
+        return;
+    }
+    if (!load(e, KEY_FLRING, b, sizeof b)) {
+        if (!awaiting) {
+            e->floor = 0;
+            save_floor(e);
+            logm(e, DEVUI_LOG_WARN, DEVUI_STR("ota: a floor with no record of its keys, and a firmware that came by "
+                                              "cable: back to 0"));
+        }
+        return;
+    }
+    if (devui_get_u32(b) != e->floor || b[4] == 0u || b[4] > DEVUI_FW_KEYS_MAX) {
         return;
     }
     for (i = 0; i < b[4]; i++) {
@@ -1687,7 +1703,6 @@ int devui_ota_init(devui_ota_t *e, const devui_hal_t *hal, const devui_ota_confi
     if (load(e, KEY_FLOOR, b, 4)) {
         e->floor = devui_get_u32(b);
     }
-    floor_of_another_ring(e);
     if (load(e, KEY_RUN, b, 36)) {
         e->run_release = devui_get_u32(b);
         memcpy(e->run_id, b + 4, 32);
@@ -1707,6 +1722,7 @@ int devui_ota_init(devui_ota_t *e, const devui_hal_t *hal, const devui_ota_confi
         e->pend_secver = devui_get_u32(b + 4);
         memcpy(e->pend_id, b + 8, 32);
     }
+    floor_of_another_ring(e, e->pend_release != 0u);
     if (load(e, KEY_NORB, b, 1)) {
         e->no_rollback = b[0] != 0u;
     }

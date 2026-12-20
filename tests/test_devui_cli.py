@@ -1161,7 +1161,9 @@ class FirmwareApi(TablesApi):
             return self.answer(200, {"rollout": {"id": srv.open, "release": 1, "state": "active",
                                                  "counts": {"pending": len(srv.units)}, **self.phases({}),
                                                  **srv.extra},
-                                     "units": [{"device_id": d, "state": "pending"} for d in page],
+                                     "units": [{"device_id": d, "state": "pending",
+                                                **({"not_offered": srv.not_offered[d]} if d in srv.not_offered else {})}
+                                               for d in page],
                                      "next": page[-1] if len(rows) > srv.page else None})
         if len(rest) == 3 and method == "POST" and rest[2] == "advance":
             if not srv.phased or srv.phase >= 3:
@@ -1210,7 +1212,7 @@ class FirmwareTest(CliBase):
         self.srv.attachments, self.srv.attach_reply = {}, None
         self.srv.flash_packs = []
         self.srv.units, self.srv.page = [], 500
-        self.srv.phased, self.srv.phase, self.srv.extra = False, 1, {}
+        self.srv.phased, self.srv.phase, self.srv.extra, self.srv.not_offered = False, 1, {}, {}
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.api = f"http://127.0.0.1:{self.srv.server_address[1]}"
 
@@ -1640,6 +1642,39 @@ class FirmwareTest(CliBase):
         self.assertEqual(rc, devui.OK, err)
         self.assertIn("applied 1, no_space 2 (2 sem espaço livre para a imagem", err)
         self.assertIn("layout 4m1m ou 4m2m", err)
+
+    def test_status_says_why_a_board_got_no_offer(self):
+        """The unit's not_offered (20/12/2026): `firmware status <id>` says, a board a line, why the cloud did not offer
+        and what to do; the floor with its numbers; a reason this CLI does not know by its code; nothing for the
+        others, and nothing for a reason that is not a plain word."""
+        self.srv.units = [f"p{i:02d}" for i in range(6)]
+        self.srv.not_offered = {
+            "p00": {"reason": "floor", "device_floor": 1, "release_floor": 0, "at": 1},
+            "p01": {"reason": "key", "at": 1},
+            "p02": {"reason": "new_reason", "at": 1},
+            "p03": {"reason": "x\x1b[31m", "at": 1},
+            "p04": None,
+        }
+        rc, out, _ = self.fw("rollout", "--release", "1", "--product")
+        rid = json.loads(out)["rollout"]["id"]
+        rc, out, err = self.fw("status", rid)
+        self.assertEqual(rc, devui.OK, err)
+        self.assertEqual(json.loads(out)["units"][0]["not_offered"]["device_floor"], 1)
+        self.assertIn("placa p00 sem oferta: a placa guarda o piso de segurança 1, acima do da release (0); publique "
+                      "com --security-version 1 ou mais", err)
+        self.assertIn("placa p01 sem oferta: a chave que assinou a release não está no firmware da placa", err)
+        self.assertIn("placa p02 sem oferta: motivo new_reason", err)
+        for quiet in ("p03", "p04", "p05"):
+            self.assertNotIn(f"placa {quiet}", err)
+        self.assertNotIn("\x1b", err)
+        # many: the first lines, and the count of the rest
+        self.srv.units = [f"q{i:02d}" for i in range(devui.NOT_OFFERED_LINES + 3)]
+        self.srv.not_offered = {d: {"reason": "ota_off"} for d in self.srv.units}
+        self.srv.page = 500
+        rc, out, err = self.fw("status", rid)
+        self.assertEqual(rc, devui.OK, err)
+        self.assertEqual(err.count("sem oferta: o firmware da placa não ligou"), devui.NOT_OFFERED_LINES)
+        self.assertIn("e mais 3 placas sem oferta", err)
 
     def test_advance_opens_the_next_phase_by_hand(self):
         """D-OTA32: `firmware advance` is POST .../advance; in the last phase, or with no phases, the cloud's 409

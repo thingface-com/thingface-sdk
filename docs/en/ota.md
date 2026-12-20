@@ -1,4 +1,4 @@
-<!-- pt-BR: 403494e9e3cedc81 -->
+<!-- pt-BR: 769cff51d9708652 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Remote firmware update (OTA)
 
@@ -164,9 +164,38 @@ and the factory reset keeps it: the reset changes the owner, not the firmware.
 Since 1.19.0 the floor is tied to the product's keys. At the confirmation the board keeps, beside the floor, the keys
 of the firmware that confirmed. Flashed by cable with **another product's** firmware (none of those keys in
 `CONFIG_DEVUI_OTA_KEY_*`), it puts the floor back to 0 at the boot, and the new product's release of floor 0 arrives. A
-board that raised its floor with an earlier SDK has no such record: it keeps its floor as it is and gets the record at
-its first OTA confirmed with 1.19.0. To reuse such a board in another product, publish the release with a
-`--security-version` equal to or above the floor it announces (the portal shows the floor in the device's health).
+board that raised its floor with an SDK earlier than 1.19.0 has no such record, and nothing on it says which product
+the floor belongs to. Since 1.25.0:
+
+- when the new firmware arrives by OTA, the floor stays, and the board gets the record when the update is confirmed;
+- when the firmware arrives by cable, the floor goes back to 0 at the boot, whether the firmware is the same product's
+  or another's. This is the board reused in another product: flash it by cable with a firmware on SDK 1.25.0 or later,
+  and the release of floor 0 arrives. The cloud keeps refusing a release below the product's floor.
+
+With a firmware earlier than 1.25.0 such a board keeps its floor: publish the release with a `--security-version`
+equal to or above the floor it announces (the portal shows the floor in the device's health), or update the firmware's
+SDK.
+
+## The board that gets no offer
+
+The cloud only offers a release to a board that can take it. When it does not, the board stays pending in the rollout,
+and the cloud keeps the reason. It shows in the portal, in the rollout's list of boards, and in
+`devui firmware status <rollout>`, a line for each board; in the JSON it is the board's `not_offered` field (`reason`
+and, for the floor, `device_floor` and `release_floor`). The reason shows after the board connects with the rollout
+open, and goes away when the offer is sent.
+
+| `reason` | What it means | What to do |
+|---|---|---|
+| `floor` | the board's security floor is above the release's | publish with a `--security-version` equal to or above the board's floor; if the floor came from another product, flash the board by cable with a firmware on SDK 1.25.0 or later ([The security floor](#the-security-floor)) |
+| `key` | the key that signed the release is not in the board's firmware | flash by cable a firmware with the product's public key ([The firmware public key](#the-firmware-public-key)) |
+| `ota_off` | the board's firmware did not turn the OTA on | flash by cable a firmware with `devui_ota` on ([Turning the OTA on](#turning-the-ota-on)) |
+| `no_mode` | the board announces no download mode | the same: a firmware with `devui_ota` on |
+| `channel_off` | the board only downloads through the channel, and that mode is off in the cloud | nothing on the board: it gets the offer when the mode is back |
+| `space_unknown` | the board did not say how much room it has for the image | update its firmware's SDK by cable |
+| `attachments` | the release has attachments, and the board does not write them or only downloads through the channel | publish without attachments for that board, or use a firmware that writes them ([The release's attachments](#the-releases-attachments)) |
+
+A board with no room for the image has a state of its own, `no_space`, and one that is not connected stays pending with
+no reason.
 
 ## The chip's revision
 

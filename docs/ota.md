@@ -162,9 +162,36 @@ mantém: o reset troca o dono, não o firmware.
 Desde o 1.19.0, o piso fica ligado às chaves do produto. Na confirmação, a placa grava, junto do piso, as chaves do
 firmware que confirmou. Se ela for gravada por cabo com o firmware de **outro produto** (nenhuma daquelas chaves no
 `CONFIG_DEVUI_OTA_KEY_*`), o piso volta a 0 no boot, e a release de piso 0 do produto novo chega. Uma placa que subiu o
-piso com um SDK anterior não tem esse registro: mantém o piso como está e ganha o registro na primeira OTA confirmada
-com o 1.19.0. Para reaproveitar uma placa assim noutro produto, publique a release com `--security-version` igual ou
-acima do piso que ela anuncia (o portal mostra o piso na saúde do dispositivo).
+piso com um SDK anterior ao 1.19.0 não tem esse registro, e nada nela diz de qual produto é o piso. Desde o 1.25.0:
+
+- se o firmware novo chega por OTA, o piso fica, e a placa ganha o registro quando a atualização se confirma;
+- se o firmware chega por cabo, o piso volta a 0 no boot, seja o firmware do mesmo produto ou de outro. É o caso da
+  placa reaproveitada noutro produto: grave nela, por cabo, um firmware com o SDK 1.25.0 ou mais novo, e a release de
+  piso 0 chega. A nuvem continua recusando release abaixo do piso do produto.
+
+Com um firmware anterior ao 1.25.0, essa placa mantém o piso: publique a release com `--security-version` igual ou
+acima do piso que ela anuncia (o portal mostra o piso na saúde do dispositivo), ou atualize o SDK do firmware.
+
+## A placa que não recebe a oferta
+
+A nuvem só oferece uma release à placa que pode recebê-la. Quando não oferece, a placa fica como pendente na
+implantação, e a nuvem guarda o motivo. Ele aparece no portal, na lista de placas da implantação, e no
+`devui firmware status <implantação>`, uma linha por placa; no JSON, é o campo `not_offered` da placa (`reason` e, no
+piso, `device_floor` e `release_floor`). O motivo aparece depois que a placa conecta com a implantação aberta, e some
+quando a oferta sai.
+
+| `reason` | O que quer dizer | O que fazer |
+|---|---|---|
+| `floor` | o piso de segurança da placa está acima do da release | publique com `--security-version` igual ou acima do piso da placa; se o piso veio de outro produto, regrave a placa por cabo com um firmware de SDK 1.25.0 ou mais novo ([O piso de segurança](#o-piso-de-segurança)) |
+| `key` | a chave que assinou a release não está no firmware da placa | grave por cabo um firmware com a chave pública do produto ([A chave pública de firmware](#a-chave-pública-de-firmware)) |
+| `ota_off` | o firmware da placa não ligou o OTA | grave por cabo um firmware com o `devui_ota` ligado ([Ligar o OTA](#ligar-o-ota)) |
+| `no_mode` | a placa não anuncia nenhum modo de download | o mesmo: um firmware com o `devui_ota` ligado |
+| `channel_off` | a placa só baixa pelo canal, e esse modo está desligado na nuvem | nada na placa: ela recebe quando o modo voltar |
+| `space_unknown` | a placa não informou o espaço livre para a imagem | atualize o SDK do firmware dela por cabo |
+| `attachments` | a release tem anexos, e a placa não os grava ou só baixa pelo canal | publique sem anexos para essa placa, ou use um firmware que os grave ([Anexos da release](#anexos-da-release)) |
+
+A placa sem espaço para a imagem tem um estado próprio, `no_space`, e a que não está conectada segue pendente sem
+motivo.
 
 ## A revisão do chip
 

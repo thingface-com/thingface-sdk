@@ -34,8 +34,9 @@ extern "C" {
 /* the floor's ring (1.19.0): u32 floor || u8 n || 4 x 8 B key id. Written at aplicada, with the ring of the image that
  * confirmed; it holds only while its floor is fw_floor. At the boot, a firmware that carries none of its keys is
  * another product's (flashed by cable): the floor goes back to 0. A board with no record (the floor raised before the
- * 1.19.0, or by a firmware before it) keeps its floor as ever. A record apart from fw_floor, so the firmware before
- * reads fw_floor as it always did */
+ * 1.19.0) keeps its floor only through an update waiting for its confirmation, which gives it the record; at any other
+ * boot the firmware came by cable, and the floor goes back to 0 too (1.25.0). A record apart from fw_floor, so the
+ * firmware before reads fw_floor as it always did */
 #define DEVUI_OTA_KEY_FLRING "devui.fw_flring"
 /* the attachments (1.7.0; firmware-1.md §10.6), only with the attachments on: u32 release || u8 n || 4 x (u8 name_len ||
  * 12 B name || u8 version_len || 32 B version || u32 size || 32 B sha256 || u32 release), of the release promoted, of

@@ -7,6 +7,19 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.25.0 (20/12/2026), protocolo 1.2
+
+- **A placa reaproveitada que guardava um piso de segurança antigo volta a receber atualizações**: uma placa que subiu
+  o piso com um SDK anterior ao 1.19.0 não guarda de qual produto ele é. Gravada por cabo com o firmware de outro
+  produto, ela mantinha o piso, e a nuvem não oferecia a ela nenhuma release de piso menor, sem aviso na placa. Agora,
+  no boot de um firmware que chegou por cabo, o piso sem esse registro volta a 0. O firmware que chega por OTA não muda
+  nada: o piso fica e ganha o registro na confirmação. A nuvem continua recusando release abaixo do piso do produto
+  ([O piso de segurança](ota.md#o-piso-de-segurança)).
+- **O `devui firmware status <implantação>` diz por que uma placa não recebeu a oferta**: uma linha por placa pendente
+  com o motivo que a nuvem guardou (o piso de segurança acima do da release, a chave da release fora do firmware, o
+  OTA desligado...) e o que fazer. No JSON, é o campo `not_offered` de cada placa
+  ([A placa que não recebe a oferta](ota.md#a-placa-que-não-recebe-a-oferta)).
+
 ## 1.24.0 (19/12/2026), protocolo 1.2
 
 - **A placa ESP8266 gravada com o firmware de outro produto também se solta do antigo**: o que a 1.22.0 trouxe para o

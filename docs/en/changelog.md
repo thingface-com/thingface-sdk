@@ -1,4 +1,4 @@
-<!-- pt-BR: e1428322e41aae2b -->
+<!-- pt-BR: d20070ee288d9d7f -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,19 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.25.0 (20/12/2026), protocol 1.2
+
+- **A reused board that kept an old security floor gets updates again**: a board that raised its floor with an SDK
+  earlier than 1.19.0 does not keep which product the floor belongs to. Flashed by cable with another product's
+  firmware, it kept the floor, and the cloud offered it no release of a lower floor, with no notice on the board. Now,
+  at the boot of a firmware that came by cable, a floor with no such record goes back to 0. A firmware that arrives by
+  OTA changes nothing: the floor stays and gets the record at the confirmation. The cloud keeps refusing a release
+  below the product's floor ([The security floor](ota.md#the-security-floor)).
+- **`devui firmware status <rollout>` says why a board got no offer**: a line for each pending board with the reason
+  the cloud kept (the security floor above the release's, the release's key not in the firmware, the OTA off...) and
+  what to do. In the JSON it is each board's `not_offered` field
+  ([The board that gets no offer](ota.md#the-board-that-gets-no-offer)).
 
 ## 1.24.0 (19/12/2026), protocol 1.2
 

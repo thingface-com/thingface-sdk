@@ -190,7 +190,7 @@ import devui_pack  # noqa: E402
 import devui_sign  # noqa: E402
 
 # The SDK's version (core/include/devui/devui_version.h; tests/test_devui_cli.py keeps them equal)
-VERSION = "1.24.0"
+VERSION = "1.25.0"
 USER_AGENT = (f"devui-cli/{VERSION} (python/{platform.python_version()}; {sys.platform}; "
               "+https://github.com/thingface-com/thingface-sdk)")
 DEFAULT_API = "https://api.thingface.com"
@@ -1462,6 +1462,38 @@ def counts_text(r):
     return text
 
 
+# Why a board that waits got no offer yet (the unit's not_offered, 20/12/2026): what it is and what to do about it.
+NOT_OFFERED = {
+    "ota_off": "o firmware da placa não ligou a atualização remota (devui_ota); grave por cabo um firmware com ela",
+    "channel_off": "a placa só baixa pelo canal, e esse modo está desligado na nuvem agora; ela recebe quando voltar",
+    "no_mode": "a placa não anuncia nenhum modo de download; grave por cabo um firmware com o devui_ota ligado",
+    "key": "a chave que assinou a release não está no firmware da placa; grave por cabo um firmware com a chave do "
+           "produto",
+    "space_unknown": "a placa não informou o espaço livre para a imagem; atualize o SDK do firmware dela por cabo",
+    "attachments": "a release tem anexos, e a placa não os grava (ou só baixa pelo canal)",
+}
+
+
+NOT_OFFERED_LINES = 20  # the lines `firmware status` writes; the rest is in the JSON
+
+
+def not_offered_text(u):
+    """The reason of a unit's not_offered, in words; None with none, or with one this CLI does not know (it says the
+    code as it came, if it is a plain word)."""
+    why = u.get("not_offered") if isinstance(u, dict) else None
+    reason = why.get("reason") if isinstance(why, dict) else None
+    if not isinstance(reason, str):
+        return None
+    if reason == "floor":
+        board, release = why.get("device_floor"), why.get("release_floor")
+        if isinstance(board, int) and isinstance(release, int):
+            return (f"a placa guarda o piso de segurança {board}, acima do da release ({release}); publique com "
+                    f"--security-version {board} ou mais, ou regrave a placa por cabo com um firmware de SDK 1.25.0 ou "
+                    "mais novo, que zera o piso herdado de outro produto")
+        return "o piso de segurança da placa está acima do da release"
+    return NOT_OFFERED.get(reason) or (f"motivo {reason}" if re.fullmatch(r"[a-z_]{1,32}", reason) else None)
+
+
 def phase_text(r):
     """The phase of a rollout in phases ("fase 2 de 3, até 6 placas"), and why it is paused (by hand, or the
     automatic stop with its rate, D-OTA29); empty for one at once and active."""
@@ -1556,6 +1588,13 @@ def firmware_status(a):
     v["units"], v["next"] = units, None
     show_json(v)
     say(rollout_line(v["rollout"]), "firmware")
+    held = [(u.get("device_id"), not_offered_text(u)) for u in units if isinstance(u, dict)]
+    held = [(d, why) for d, why in held if why and isinstance(d, str) and DEVICE_ID.fullmatch(d)]
+    for d, why in held[:NOT_OFFERED_LINES]:
+        say(f"placa {d} sem oferta: {why}", "firmware")
+    if len(held) > NOT_OFFERED_LINES:
+        say(f"e mais {len(held) - NOT_OFFERED_LINES} placas sem oferta (o motivo de cada uma está no not_offered do "
+            "JSON)", "firmware")
     return OK
 
 

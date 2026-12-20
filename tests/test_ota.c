@@ -2153,9 +2153,10 @@ static void test_valid_meanwhile(void)
 
 /* The floor of a board, tied to the keys (1.19.0): confirmed, the floor goes with the ring of the image that confirmed;
  * at a boot with a firmware that carries none of those keys (another product's, flashed by cable) it goes back to 0, in
- * the HELLO too. The same product's firmware keeps it; so does a floor with no ring (raised before the 1.19.0, decision
- * of 18/12: the boards that raised it keep it) and one whose ring is of another floor (raised by a firmware before the
- * 1.19.0 after the ring), until an OTA of the new product gives it the new ring. */
+ * the HELLO too. The same product's firmware keeps it; so does a floor whose ring is of another floor (raised by a firmware
+ * before the 1.19.0 after the ring). A floor with no ring (raised before the 1.19.0) goes back to 0 at a boot with no
+ * update waiting for its confirmation (the firmware came by cable, 1.25.0), whatever the firmware's keys; with one
+ * waiting it stays, and the confirmation gives it its ring. */
 static void floor_two_confirmed(void)
 {
     promoted_and_restarted();
@@ -2191,15 +2192,57 @@ static void test_floor_ring(void)
     CHECK(eng.floor == 0u);
     devui_conn_deinit(&conn);
 
-    /* a floor with no ring (the board raised it before the 1.19.0): it stays, whatever the firmware */
+    /* a floor with no ring (the board raised it before the 1.19.0), and a firmware that came by cable: back to 0,
+     * another product's firmware... */
     floor_two_confirmed();
     k = kv_find(DEVUI_OTA_KEY_FLRING);
     CHECK(k != NULL);
     k->key[0] = 'x'; /* gone: as the 1.18.x left it */
     keys_ring = pk_other;
     restart_board();
-    CHECK(eng.floor == 2u);
+    CHECK(eng.floor == 0u);
+    k = kv_find(DEVUI_OTA_KEY_FLOOR);
+    CHECK(k != NULL && k->len == 4u && devui_get_u32(k->buf) == 0u);
+    to_ready(0);
+    CHECK(hello_tlv(DEVUI_TLV_FW_SECURITY_VERSION, &t) && devui_get_u32(t.value) == 0u);
     devui_conn_deinit(&conn);
+
+    /* ...or the same product's: nothing on the board says whose floor it is */
+    floor_two_confirmed();
+    k = kv_find(DEVUI_OTA_KEY_FLRING);
+    CHECK(k != NULL);
+    k->key[0] = 'x';
+    restart_board();
+    CHECK(eng.floor == 0u);
+    devui_conn_deinit(&conn);
+
+    /* a floor with no ring, and an update waiting for its confirmation (the firmware came by an OTA of the floor's
+     * product): the floor stays through the boot, and the confirmation gives it its ring */
+    {
+        uint8_t two[4];
+        reset_all();
+        to_ready(0);
+        offer(7, DEVUI_FW_MODE_URL, 2, pk, IMG);
+        url_download(sizeof art);
+        CHECK(p.set_boots == 1);
+        p.pending_verify = true;
+        devui_put_u32(two, 2u); /* as the firmware before the 1.19.0 left it: the floor, and no ring */
+        CHECK(hal.storage.store(hal.storage.ctx, DEVUI_OTA_KEY_FLOOR, two, sizeof two) == DEVUI_OK);
+        CHECK(kv_find(DEVUI_OTA_KEY_FLRING) == NULL);
+        restart_board();
+        CHECK(eng.floor == 2u && devui_ota_phase(&eng) == DEVUI_OTA_CONFIRMING);
+        CHECK(kv_find(DEVUI_OTA_KEY_FLRING) == NULL);
+        (void)devui_conn_start(&conn, DEVUI_START_DELIBERATE);
+        p.valid_slot[1] = true;
+        p.pending_verify = false;
+        f.now += 600000;
+        devui_conn_tick(&conn);
+        k = kv_find(DEVUI_OTA_KEY_FLRING);
+        CHECK(devui_ota_phase(&eng) == DEVUI_OTA_IDLE && eng.floor == 2u && k != NULL && devui_get_u32(k->buf) == 2u);
+        restart_board();
+        CHECK(eng.floor == 2u);
+        devui_conn_deinit(&conn);
+    }
 
     /* a ring of another floor (a firmware before the 1.19.0 raised the floor after it): the floor stays */
     floor_two_confirmed();
