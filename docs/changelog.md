@@ -7,6 +7,16 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.29.1 (23/12/2026), protocolo 1.2
+
+- **Conserto: o reset de fábrica pedido dentro de um callback** (ESP32 e ESP8266). O `devui_factory_reset` chamado dentro
+  de um callback do SDK apagava os dados com o SDK no meio do que o chamou: no `DEVUI_EV_OWNER_CHANGED`, a placa voltava
+  para o dono novo; no callback de um registro da fila do banco em flash (ESP32), reiniciava por falha; e no próprio
+  `DEVUI_EV_UNPAIRED`, entrava em laço até cair. Agora o pedido é gravado, e o reset
+  roda assim que o callback volta. **Dentro de um callback, `ESP_OK` quer dizer "pedido aceito"**; o fim é o
+  `DEVUI_EV_UNPAIRED`. Quem reinicia a placa logo depois de pedir não perde o reset: ele termina no `devui_start`
+  seguinte. Chamado fora de um callback, nada muda.
+
 ## 1.29.0 (23/12/2026), protocolo 1.2
 
 - **O SDK no computador, Linux e Windows.** Um programa vira um dispositivo do ThingFace, com as mesmas funções de uma

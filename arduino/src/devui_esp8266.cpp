@@ -684,6 +684,9 @@ struct State {
     bool in_poll;        /* the SDK is running now (poll): a devui_stop from a callback waits for its end */
     bool in_call;        /* an app's call is inside the core: poll, which a delay() or yield() in it may run, waits */
     bool stop_asked;
+    bool reset_asked;    /* devui_factory_reset inside a callback: poll runs it once the callback returned */
+    uint32_t owner_event; /* inside OWNER_CHANGED: its generation, which the core stores after it; else 0 */
+    bool resetting;      /* a factory reset is running: one asked by its own callbacks is this one */
     bool product_reset;  /* this boot's project_key differs from the one kept (product_check): reset once online */
     bool may_wait;       /* the factory reset's UNPAIR: t_send waits for room (P_SEND_WAIT_MS), as before 18/10 */
     uint32_t sys_warned; /* the last warning of a call from the system's context (one each 5 s at most) */
@@ -2476,7 +2479,9 @@ void e_owner_changed(void *ctx, uint32_t owner_gen)
     ev.type = DEVUI_EV_OWNER_CHANGED;
     ev.owner_gen = owner_gen;
     LOGW("troca de dono: geração %u", (unsigned)owner_gen);
+    s.owner_event = owner_gen;
     emit_ev(&ev);
+    s.owner_event = 0u;
 }
 
 void e_bundle_done(void *ctx, uint8_t result)
@@ -2789,13 +2794,21 @@ void product_reset_now()
  * under it (on_core_bssl_stack). */
 bool poll()
 {
+    if (s.reset_asked && !s.in_poll && !s.in_call && !on_core_bssl_stack()) {
+        devui_reset_t kind; /* by a callback of an app's call, maybe one that stopped the SDK */
+        (void)factory_reset(0u, &kind);
+        return true;
+    }
     if (!s.running || s.in_poll || s.in_call || on_core_bssl_stack()) {
         return true;
     }
     s.in_poll = true;
     step();
     s.in_poll = false;
-    if (s.stop_asked) {
+    if (s.reset_asked) {
+        devui_reset_t kind; /* the reset stops the SDK too */
+        (void)factory_reset(0u, &kind);
+    } else if (s.stop_asked) {
         do_stop();
     } else if (s.product_reset && s.running && s.status == DEVUI_STATUS_ONLINE) {
         product_reset_now();
@@ -2852,6 +2865,11 @@ devui_err_t reset_resume()
     return erase_data(kind);
 }
 
+uint8_t reset_how(uint8_t how)
+{
+    return (uint8_t)(how | (s.running && s.conn->owner_unknown ? DEVUI_RESET_UNKNOWN : 0u));
+}
+
 /* What the reset is (devui_reset_begin) goes to the flash before all of it: a power cut anywhere here is finished by the
  * next devui_start. how: DEVUI_RESET_PRODUCT, or 0; *kind says what it was. */
 devui_err_t factory_reset(uint8_t how, devui_reset_t *kind)
@@ -2860,8 +2878,9 @@ devui_err_t factory_reset(uint8_t how, devui_reset_t *kind)
     if (!store_open()) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    *kind = devui_reset_begin(&RESET_STORAGE,
-                              (uint8_t)(how | (s.running && s.conn->owner_unknown ? DEVUI_RESET_UNKNOWN : 0u)));
+    s.reset_asked = false;
+    s.resetting = true;
+    *kind = devui_reset_begin(&RESET_STORAGE, reset_how(how));
     if (s.running) {
         why(DEVUI_OFFLINE_STOPPED, 0);
         s.may_wait = true; /* the UNPAIR, and what the core held before it, wait for room (P_SEND_WAIT_MS at most) */
@@ -2877,7 +2896,29 @@ devui_err_t factory_reset(uint8_t how, devui_reset_t *kind)
         s.running = false;
         s.status = DEVUI_STATUS_STOPPED;
     }
-    return erase_data(*kind);
+    devui_err_t rc = erase_data(*kind);
+    s.resetting = false;
+    return rc;
+}
+
+/* devui_factory_reset inside a callback of the app: the core is in the middle of what called it (the new owner's
+ * generation is stored after OWNER_CHANGED returns), so the reset waits for poll. What it is goes to the flash now: a
+ * sketch that restarts right after asking finds the reset ended by the next devui_start (reset_resume). */
+devui_err_t reset_ask()
+{
+    if (!store_open()) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (!s.resetting && !s.reset_asked) {
+        if (s.owner_event != 0u) { /* inside OWNER_CHANGED: the new owner is the one that ends, also after a restart */
+            uint8_t g[4];
+            devui_put_u32(g, s.owner_event);
+            (void)RESET_STORAGE.store(RESET_STORAGE.ctx, DEVUI_STORE_OWNER_GEN_KEY, g, sizeof g);
+        }
+        (void)devui_reset_begin(&RESET_STORAGE, reset_how(0u));
+        s.reset_asked = true;
+    }
+    return ESP_OK;
 }
 
 /* Room in the way out for an app's message of len bytes, plus the margin of the frames from the cloud; when there is
@@ -3466,6 +3507,9 @@ devui_err_t devui_factory_reset(void)
     devui_reset_t kind;
     if (from_sys()) {
         return ESP_ERR_INVALID_STATE;
+    }
+    if (s.in_poll || s.in_call) {
+        return reset_ask(); /* inside a callback */
     }
     return factory_reset(0u, &kind);
 }

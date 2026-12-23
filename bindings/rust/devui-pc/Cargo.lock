@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "devui-pc"
-version = "1.29.0"
+version = "1.29.1"
 dependencies = [
  "cc",
  "openssl-sys",

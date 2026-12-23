@@ -4802,11 +4802,14 @@ devui_reset_t devui_reset_begin(const devui_storage_t *st, uint8_t how)
     if (st->load != NULL && st->load(st->ctx, DEVUI_STORE_OWNER_GEN_KEY, g, &gl) == DEVUI_OK && gl == sizeof g) {
         owner_gen = devui_get_u32(g);
     }
-    if (owner_gen != 0u && (kept & RESET_ERASING) == 0u) {
+    if (owner_gen != 0u) {
         gen = owner_gen; /* above the one kept: no other is ever taken (gen_ended) */
     }
     if ((kept & RESET_ERASING) != 0u) {
         flags |= kept & (RESET_NEW_KEY | RESET_OWED); /* cut in the middle: it ends as it began */
+        if (owner_gen != 0u && (kept & RESET_NEW_KEY) == 0u) {
+            flags |= RESET_OWED; /* asked inside OWNER_CHANGED: the core stored the new owner after it, and that one ends */
+        }
     } else if ((kept & RESET_UNKNOWN) != 0u || (how & DEVUI_RESET_UNKNOWN) != 0u ||
                (owner == OWNER_OWNED && owner_gen == 0u)) {
         flags |= RESET_NEW_KEY; /* no generation to sign: that owner stays with the old identity */

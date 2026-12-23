@@ -7379,6 +7379,36 @@ static void test_reset_begin(void)
 }
 
 /* The UNPAIR of a reset online, and its reconnection before the cloud marked it: the notice again, then the limbo. */
+/* A reset asked inside OWNER_CHANGED: the port writes what it is there (devui_reset_begin) and runs it once the callback
+ * returned, when the core has stored the new generation: that ownership ends, not the one before it. */
+static void ask_in_callback(void *ctx, uint32_t gen)
+{
+    (void)ctx;
+    (void)gen;
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_OWED);
+}
+
+static void test_reset_asked_in_owner_changed(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    setup();
+    ev.owner_changed = ask_in_callback;
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, true, 100u);
+    devui_conn_on_closed(c, 0);
+    connect_gen(c, true, 200u); /* the new owner: the callback asks */
+    CHECK(c->owner_gen == 200u && devui_reset_unfinished(&hal.storage) == DEVUI_RESET_OWED);
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_OWED); /* the port's turn, the callback returned */
+    CHECK(devui_get_u32(f.store_rst + 1) == 200u);
+    f.n_sent = 0;
+    CHECK(devui_conn_unpair(c) == DEVUI_OK && unpair_of(c, 0, 200u));
+    erase_as_port();
+    CHECK(devui_reset_end(&hal.storage) == DEVUI_OK);
+    reboot(c);
+    CHECK(c->reset_owed && c->reset_gen == 200u && c->owner == 0 && c->owner_gen == 0u);
+    free(c);
+}
+
 static void test_reset_owed_online(void)
 {
     devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
@@ -7815,6 +7845,7 @@ int main(void)
     test_reset_floor_ahead_of_the_clock();
     test_reset_unknown_owner();
     test_reset_begin();
+    test_reset_asked_in_owner_changed();
     test_reset_owed_online();
     test_floor_next();
     test_leaf_expired();

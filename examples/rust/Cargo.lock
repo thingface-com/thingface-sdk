@@ -357,14 +357,14 @@ dependencies = [
 
 [[package]]
 name = "devui"
-version = "1.29.0"
+version = "1.29.1"
 dependencies = [
  "esp-idf-sys",
 ]
 
 [[package]]
 name = "devui-file"
-version = "1.29.0"
+version = "1.29.1"
 dependencies = [
  "devui",
  "esp-idf-sys",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "devui-ota"
-version = "1.29.0"
+version = "1.29.1"
 dependencies = [
  "devui",
  "esp-idf-sys",

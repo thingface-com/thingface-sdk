@@ -383,6 +383,9 @@ static struct {
     volatile bool hold_release;  /* devui_esp_net_hold(false): the next attempt at once */
     bool ever_ready;
     bool product_reset; /* P89: this boot's project_key differs from the one kept: reset when the connection opens */
+    bool reset_asked;   /* devui_factory_reset inside a callback: it runs once the callback returned (reset_turn) */
+    uint32_t owner_event; /* inside OWNER_CHANGED: its generation, which the core stores after it; else 0 */
+    bool resetting;     /* a factory reset is running: one asked by its own callbacks is this one */
     devui_start_reason_t first_reason;
     char headers[48];
     /* trust (T4.2): the roots, and the clock floor, which starts at the build date and only rises with a verified
@@ -2478,7 +2481,9 @@ static void e_owner_changed(void *ctx, uint32_t owner_gen)
     devui_event_t ev = {.type = DEVUI_EV_OWNER_CHANGED, .owner_gen = owner_gen};
     (void)ctx;
     ESP_LOGW(TAG, "troca de dono: geração %lu", (unsigned long)owner_gen);
+    s.owner_event = owner_gen;
     emit_ev(&ev);
+    s.owner_event = 0u;
 }
 
 /* --- the owner account's preferences (T20.1 of the time zone, spec §13l, P83) ------------------------------------ */
@@ -2856,11 +2861,17 @@ static void product_check(void)
  * close returned (or after DEVUI_ESP_CLOSE_WAIT_MS, if the closer is stuck). What it is (devui_reset_begin) goes to
  * the NVS before all of it, so a power cut anywhere here is finished by the next start. how: DEVUI_RESET_PRODUCT, or 0;
  * *kind says what it was. */
+static uint8_t reset_how(uint8_t how)
+{
+    return (uint8_t)(how | DEVUI_ESP_RESET_HOW | (s.running && s.conn->owner_unknown ? DEVUI_RESET_UNKNOWN : 0u));
+}
+
 static devui_err_t reset_in_task(uint8_t how, devui_reset_t *kind)
 {
-    *kind = devui_reset_begin(&s_reset_storage,
-                              (uint8_t)(how | DEVUI_ESP_RESET_HOW |
-                                        (s.running && s.conn->owner_unknown ? DEVUI_RESET_UNKNOWN : 0u)));
+    devui_err_t rc;
+    s.reset_asked = false;
+    s.resetting = true;
+    *kind = devui_reset_begin(&s_reset_storage, reset_how(how));
 #if CONFIG_DEVUI_LOCAL
     devui_esp_local_stop(); /* the tabs close before the password is erased with the rest */
 #endif
@@ -2892,7 +2903,35 @@ static devui_err_t reset_in_task(uint8_t how, devui_reset_t *kind)
         s.running = false;
         s.status = DEVUI_STATUS_STOPPED;
     }
-    return erase_data(*kind);
+    rc = erase_data(*kind);
+    s.resetting = false;
+    return rc;
+}
+
+/* devui_factory_reset inside a callback of the app (this task): the core is in the middle of what called it (the new
+ * owner's generation is stored after OWNER_CHANGED returns; the queue of the database is being emptied), so the reset
+ * waits for the callback to return. What it is goes to the NVS now: an app that restarts right after asking finds the
+ * reset ended by the next devui_start (reset_resume). */
+static devui_err_t reset_ask(void)
+{
+    if (!s.resetting && !s.reset_asked) {
+        if (s.owner_event != 0u) { /* inside OWNER_CHANGED: the new owner is the one that ends, also after a restart */
+            uint8_t g[4];
+            devui_put_u32(g, s.owner_event);
+            (void)s_reset_storage.store(s_reset_storage.ctx, DEVUI_STORE_OWNER_GEN_KEY, g, sizeof g);
+        }
+        (void)devui_reset_begin(&s_reset_storage, reset_how(0u));
+        s.reset_asked = true;
+    }
+    return ESP_OK;
+}
+
+static void reset_turn(void)
+{
+    devui_reset_t kind;
+    if (s.reset_asked) {
+        (void)reset_in_task(0u, &kind);
+    }
 }
 
 /* --- the simple database (P82, spec §13k; T17.3) ------------------------------------------------------------------ */
@@ -3607,8 +3646,10 @@ static void drain_app(void)
 {
     app_ev_t a;
     bool ready;
+    reset_turn(); /* asked by a callback of the network event just handled */
     while (xQueueReceive(s.q_app, &a, 0) == pdTRUE) {
         handle(&a.e, a.conn);
+        reset_turn();
     }
     /* the core's queue only shrinks in this task, so this is where room comes back (F1 T2.1) */
     taskENTER_CRITICAL(&s_lock);
@@ -3664,6 +3705,7 @@ static void task(void *arg)
                 report_closed(0);
             }
         }
+        reset_turn(); /* or by one of the tick's */
 #if CONFIG_DEVUI_TEST_HOOKS
         if (test.cb_pump > 0 && s.running) { /* item 13 (c, d): calls of the message callback with no page */
             static const uint8_t pump[] = "devui-test-pump";
@@ -4737,6 +4779,9 @@ devui_err_t devui_pair_confirm(void)
 
 devui_err_t devui_factory_reset(void)
 {
+    if (s.task != NULL && xTaskGetCurrentTaskHandle() == s.task) {
+        return reset_ask(); /* inside a callback */
+    }
     if (s.task != NULL && s.running) {
         return call_task(EV_RESET);
     }

@@ -1,4 +1,4 @@
-<!-- pt-BR: 9a7886adda954d51 -->
+<!-- pt-BR: 0412d438d870cd34 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,16 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.29.1 (23/12/2026), protocol 1.2
+
+- **Fix: the factory reset asked inside a callback** (ESP32 and ESP8266). `devui_factory_reset` called inside a callback of
+  the SDK erased the data with the SDK in the middle of what had called it: in `DEVUI_EV_OWNER_CHANGED`, the board went
+  back to the new owner; in the callback of a record of the database's queue in the flash (ESP32), it crashed and restarted; and
+  in `DEVUI_EV_UNPAIRED` itself, it looped until it crashed. Now the request is
+  stored, and the reset runs as soon as the callback returns. **Inside a callback, `ESP_OK` means "request accepted"**;
+  the end is `DEVUI_EV_UNPAIRED`. An app that restarts the board right after asking does not lose the reset: the next
+  `devui_start` ends it. Called outside a callback, nothing changes.
 
 ## 1.29.0 (23/12/2026), protocol 1.2
 

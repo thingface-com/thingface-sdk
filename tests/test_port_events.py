@@ -287,11 +287,36 @@ class ResetOrder(unittest.TestCase):
             with self.subTest(os.path.basename(path)), open(path, encoding="utf-8") as f:
                 src = strip_comments(f.read())
                 self.in_order(self.body(src, "devui_start"), "reset_resume()", "product_check()", "load_or_create_key()")
-                self.in_order(self.body(src, run), "devui_reset_begin(", "devui_conn_unpair(", "return erase_data(*kind)")
+                self.in_order(self.body(src, run), "devui_reset_begin(", "devui_conn_unpair(", "rc = erase_data(*kind)")
                 self.in_order(self.body(src, "erase_data"), "kind == DEVUI_RESET_NEW_KEY", "devui_reset_end(",
                               "DEVUI_EV_UNPAIRED")
                 other = src[src.index("%s(DEVUI_RESET_PRODUCT" % run):]
                 self.in_order(other, "== DEVUI_RESET_NEW_KEY", "product_mark")
+
+    def test_inside_a_callback_it_waits_for_the_return(self):
+        """devui_factory_reset inside a callback: the core is in the middle of what called it, so the reset is only
+        written (a restart right after is ended by the next start) and runs in the SDK's own turn, never there."""
+        for path, run in ((PORT, "reset_in_task"), (self.ESP8266, "factory_reset")):
+            with self.subTest(os.path.basename(path)), open(path, encoding="utf-8") as f:
+                src = strip_comments(f.read())
+                ask = self.body(src, "reset_ask")
+                self.in_order(ask, "!s.resetting", "s.owner_event != 0u", "DEVUI_STORE_OWNER_GEN_KEY", "devui_reset_begin(",
+                              "s.reset_asked = true")
+                self.in_order(self.body(src, "e_owner_changed"), "s.owner_event = owner_gen", "emit_ev(", "s.owner_event = 0u")
+                self.assertNotRegex(ask, r"erase_data|devui_conn_|%s\(" % run)
+                self.in_order(self.body(src, run), "s.reset_asked = false", "s.resetting = true", "devui_reset_begin(",
+                              "erase_data(*kind)", "s.resetting = false")
+        with open(PORT, encoding="utf-8") as f:
+            src = strip_comments(f.read())
+        self.in_order(self.body(src, "devui_factory_reset"), "== s.task", "return reset_ask()", "call_task(EV_RESET)")
+        self.assertRegex(self.body(src, "drain_app"), r"^[^{}]*reset_turn\(\);[^{}]*while[^{}]*\{[^{}]*handle\([^{}]*reset_turn\(\);")
+        self.in_order(self.body(src, "task"), "devui_conn_tick(", "report_closed(0)", "reset_turn()", "wdt_feed()")
+        with open(self.ESP8266, encoding="utf-8") as f:
+            src = strip_comments(f.read())
+        self.in_order(self.body(src, "devui_factory_reset"), "s.in_poll || s.in_call", "return reset_ask()",
+                      "factory_reset(0u")
+        self.in_order(self.body(src, "poll"), "s.reset_asked", "!s.running", "step()", "s.in_poll = false",
+                      "if (s.reset_asked)", "do_stop()")
 
     def test_the_notice_leaves_before_the_socket_goes(self):
         """The UNPAIR of a reset made offline goes in the SDK's own turn, right before the close (devui_conn.c,

@@ -433,7 +433,8 @@ devui_err_t devui_pair_confirm(void);
  * in the SDK's task and waits for it up to 17.5 s, the reset's worst case: the UNPAIR's send on a network with no room
  * (up to 12.5 s), the close (up to 3 s) and the erase. With ESP_ERR_TIMEOUT the reset still ends in the SDK's task:
  * restart only after DEVUI_EV_UNPAIRED: before it, the reset may not have begun (once it did, the next devui_start
- * ends what a restart cut). */
+ * ends what a restart cut). Inside a callback, ESP_OK says that it was asked: it runs once the callback returned, and
+ * DEVUI_EV_UNPAIRED says that it ended; a restart before that is ended by the next devui_start. */
 devui_err_t devui_factory_reset(void);
 /* 12. The local mode (AP and LAN, F3 T9.1, D21; spec §13g, P77): the board serves its own UI (the bundle of the config),
  * the lib and /_devui/env at http://<its IP>/ on port 80 of every interface the app brought up (the station on the LAN,

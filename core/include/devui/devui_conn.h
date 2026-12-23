@@ -1006,7 +1006,8 @@ bool devui_reset_keeps_key(const char *key);
  *   3. erases every key but devui_reset_keeps_key's and its own (the identity key too, with DEVUI_RESET_NEW_KEY);
  *   4. devui_reset_end.
  * At each start, before it reads the key, devui_reset_unfinished: other than DEVUI_RESET_NONE, a power cut left 3
- * undone, and the port does 3 and 4 again with what it answers. */
+ * undone, and the port does 3 and 4 again with what it answers. A port asked for the reset inside a callback of the
+ * core does 1 there and all of it again once the callback returned: the generation is then the one stored by then. */
 typedef enum {
     DEVUI_RESET_NONE = 0,    /* devui_reset_unfinished: no reset in the middle */
     DEVUI_RESET_CLEAN = 1,   /* no owner to tell the cloud of: the key stays */
