@@ -14,6 +14,8 @@ python tools/devui.py tables get --project-key pk_... [opções]
 python tools/devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [opções]
 python tools/devui.py firmware releases|rollout|status|pause|resume|complete|advance ... --project-key pk_... [opções]
 python tools/devui.py units register --port PORTA --project-key pk_... [opções]
+python tools/devui.py app publish <pasta web | bundle.dvu> --app-product ID [opções]
+python tools/devui.py app versions|release|withdraw ... --app-product ID [opções]
 python tools/devui.py keygen <arquivo da chave privada>
 python tools/devui.py pubkey <arquivo da chave privada>
 ```
@@ -110,6 +112,17 @@ e-mail a cada publicação, e cada conta tem 20 publicações por dia.
 | 8 | rede: sem conexão, erro de TLS ou tempo esgotado |
 | 9 | nuvem indisponível agora; a mensagem diz quando tentar de novo, se a nuvem disser |
 | 10 | a nuvem não aceita token OIDC (o OIDC está desligado nesse servidor); nada foi publicado |
+
+### Só para as placas de um firmware novo
+
+`--min-firmware 1.4.0` publica uma interface que só as placas com o firmware 1.4.0 ou mais novo recebem (o `FW_VERSION`
+que a placa manda no `HELLO`). As outras seguem com a publicação mais nova, entre as de antes, que elas atendem, e
+passam à nova quando se atualizam, sem outra publicação. A placa que não diz a versão, ou diz um texto que não se
+compara (um hash do git), só recebe uma publicação sem exigência.
+
+Uma publicação sem `--min-firmware` vale para todas as placas, como sempre, e encerra as anteriores. Enquanto duas
+convivem, a nova só acrescenta: tirar ou mudar uma [ação com nome](api-de-dispositivos.md) da anterior é recusado.
+O `devui unpublish` devolve a de antes.
 
 ## `devui unpublish`
 
@@ -273,6 +286,30 @@ portal, com o segundo fator.
 | 9 | nuvem indisponível agora |
 | 10 | a nuvem não aceita token OIDC |
 | 11 | **sem permissão no produto**: a chave é de um desenvolvedor (só o administrador publica e dispara), ou a conta está no Grátis; nada mudou |
+
+## `devui app`
+
+As versões de um **Produto de Aplicação**: uma interface só para vários dispositivos do mesmo cliente. Você cria o
+Produto de Aplicação no portal (Produtos > Produtos de Aplicação), diz quais produtos participam, e cada cliente que tem
+um deles cria a própria aplicação. A chave é a dele (aba Chaves), por `--key-file` ou `DEVUI_PUBLISH_KEY`.
+
+```
+python tools/devui.py app publish web/ --app-product ID --requires placa=1.2.0
+python tools/devui.py app release 7 --app-product ID --percent 10
+python tools/devui.py app release 7 --app-product ID
+python tools/devui.py app withdraw 7 --app-product ID
+python tools/devui.py app versions --app-product ID
+```
+
+- **`publish`** guarda uma versão numerada, que não chega a ninguém até você liberar. `--requires APELIDO=VERSÃO` diz o
+  firmware mínimo de um dispositivo (repita para cada um); `--use APELIDO` faz uma versão que usa só alguns deles;
+  `--release` libera em seguida para todos.
+- **`release`** entrega a versão a uma parte das aplicações (`--percent`, 100 sem ele). A parte só aumenta.
+- **`withdraw`** retira a versão, de vez: quem a usava volta à mais nova das outras que atende.
+- **`versions`** mostra as versões e os dispositivos.
+
+Cada aplicação serve a versão mais nova liberada que todos os dispositivos ligados a ela atendem. A saída padrão é o
+JSON da nuvem, e o resumo vai na saída de erro. Os códigos de saída são os do `publish`.
 
 ## `devui units`
 

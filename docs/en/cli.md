@@ -1,4 +1,4 @@
-<!-- pt-BR: a61d020b6a48379c -->
+<!-- pt-BR: 004b075da3aa4684 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # CLI reference
 
@@ -17,6 +17,8 @@ python tools/devui.py tables get --project-key pk_... [options]
 python tools/devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [options]
 python tools/devui.py firmware releases|rollout|status|pause|resume|complete|advance ... --project-key pk_... [options]
 python tools/devui.py units register --port PORT --project-key pk_... [options]
+python tools/devui.py app publish <web folder | bundle.dvu> --app-product ID [options]
+python tools/devui.py app versions|release|withdraw ... --app-product ID [options]
 python tools/devui.py keygen <private key file>
 python tools/devui.py pubkey <private key file>
 ```
@@ -116,6 +118,17 @@ publications a day.
 | 8 | network: no connection, a TLS error or a time out |
 | 9 | the cloud is unavailable now; the message says when to try again, if the cloud says |
 | 10 | the cloud takes no OIDC token (the OIDC is off in that server); nothing was published |
+
+### Only for boards on a new firmware
+
+`--min-firmware 1.4.0` publishes a UI that only boards with firmware 1.4.0 or newer get (the `FW_VERSION` the board
+sends in the `HELLO`). The others keep the newest of the earlier publications they meet, and move to the new one when
+they update, with no other publication. A board that does not say its version, or says a text that does not compare (a
+git hash), only gets a publication with no requirement.
+
+A publication without `--min-firmware` is for every board, as always, and ends the earlier ones. While two are in use,
+the new one only adds: taking out or changing a [named action](api-de-dispositivos.md) of the earlier one is refused.
+`devui unpublish` goes back to the one before.
 
 ## `devui unpublish`
 
@@ -283,6 +296,30 @@ the portal only, with the second factor.
 | 9 | the cloud is unavailable now |
 | 10 | the cloud takes no OIDC token |
 | 11 | **no permission on the product**: the key is a developer's (only the administrator publishes and starts a rollout), or the account is on the Grátis; nothing changed |
+
+## `devui app`
+
+The versions of an **Application Product**: one UI for several devices of the same client. You create the Application
+Product in the portal (Products > Application Products), say which products take part, and each client who has one of
+them makes their own application. The key is its own (Keys tab), by `--key-file` or `DEVUI_PUBLISH_KEY`.
+
+```
+python tools/devui.py app publish web/ --app-product ID --requires placa=1.2.0
+python tools/devui.py app release 7 --app-product ID --percent 10
+python tools/devui.py app release 7 --app-product ID
+python tools/devui.py app withdraw 7 --app-product ID
+python tools/devui.py app versions --app-product ID
+```
+
+- **`publish`** keeps a numbered version, which reaches nobody until you release it. `--requires ALIAS=VERSION` says the
+  lowest firmware of a device (repeat it for each one); `--use ALIAS` makes a version that uses only some of them;
+  `--release` releases it right after, to everyone.
+- **`release`** delivers the version to a part of the applications (`--percent`, 100 without it). The part only grows.
+- **`withdraw`** takes the version away for good: whoever used it goes back to the newest of the others they meet.
+- **`versions`** shows the versions and the devices.
+
+Each application serves the newest released version that all the devices linked to it meet. The standard output is the
+cloud's JSON, and the summary goes to the error output. The exit codes are those of `publish`.
 
 ## `devui units`
 

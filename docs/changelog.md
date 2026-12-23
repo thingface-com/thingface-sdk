@@ -7,6 +7,20 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## Ainda sem versão
+
+- **CLI:** `devui app` publica, libera em partes e retira as versões de um **Produto de Aplicação**, a interface única
+  de vários dispositivos do mesmo cliente ([a CLI](cli.md#devui-app)).
+- **CLI:** `devui publish --min-firmware V` publica a interface só para as placas no firmware V ou mais novo; as outras
+  seguem com a de antes que atendem ([a CLI](cli.md#só-para-as-placas-de-um-firmware-novo)).
+
+### Documentação
+
+- **[Aparência](aparencia.md):** guia opcional das cores do ThingFace, nos temas claro e escuro, para a interface do
+  dispositivo combinar com o portal e o aplicativo, com dois arquivos de CSS prontos para copiar e uma página de exemplo
+  ([`visual/web`](../visual/web/index.html)). Conta também como saber o tema antes de a página aparecer, pelo `#theme=` do
+  endereço.
+
 ## 1.30.0 (23/12/2026), protocolo 1.2
 
 - **Canal direto entre a página e um programa de computador**, por WebRTC, sem passar pela nuvem: vídeo ao vivo, arquivos

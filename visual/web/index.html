@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estufa</title>
+<!-- The theme, before anything is painted: the portal and the app put it in the address (#theme=dark or #theme=light).
+     Without it (the local mode, another host), nothing is set and the CSS follows the system's. -->
+<script>
+(function () {
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="thingface-tokens.css">
+<link rel="stylesheet" href="thingface-ui.css">
+<style>
+  /* only what is this page's own; every color is a variable of thingface-tokens.css */
+  .grafico { display: block; width: 100%; height: 120px; }
+  .grafico path { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .temp { stroke: var(--tf-data-1); }
+  .umid { stroke: var(--tf-data-2); stroke-dasharray: 6 4; }
+  .legenda { display: inline-flex; align-items: center; gap: 8px; }
+  .legenda svg { width: 24px; height: 4px; }
+  .legenda path { fill: none; stroke-width: 3; }
+</style>
+</head>
+<body>
+<main class="tf-page">
+  <header class="tf-row">
+    <h1 class="tf-title">Estufa</h1>
+    <span class="tf-badge" id="estado" role="status">Conectando</span>
+  </header>
+
+  <p class="tf-note tf-note-warn" id="aviso" role="status" hidden></p>
+
+  <div class="tf-grid">
+    <section class="tf-card">
+      <h2 class="tf-heading">Temperatura</h2>
+      <div class="tf-value"><span id="temp">--</span> <small>°C</small></div>
+      <p class="tf-muted">Alvo: <span id="alvo-atual">--</span> °C</p>
+    </section>
+    <section class="tf-card">
+      <h2 class="tf-heading">Reservatório</h2>
+      <div class="tf-value"><span id="nivel">--</span> <small>%</small></div>
+      <div class="tf-meter" id="medidor" role="meter" aria-label="Nível do reservatório" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    </section>
+  </div>
+
+  <section class="tf-card">
+    <h2 class="tf-heading">Últimas leituras</h2>
+    <svg class="grafico" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Temperatura e umidade nas últimas leituras">
+      <path class="temp" id="g-temp"/><path class="umid" id="g-umid"/>
+    </svg>
+    <div class="tf-row tf-muted">
+      <span class="legenda"><svg viewBox="0 0 24 4" aria-hidden="true"><path class="temp" d="M0 2h24"/></svg>Temperatura</span>
+      <span class="legenda"><svg viewBox="0 0 24 4" aria-hidden="true"><path class="umid" d="M0 2h24"/></svg>Umidade</span>
+    </div>
+  </section>
+
+  <section class="tf-card">
+    <div class="tf-row">
+      <div>
+        <h2 class="tf-heading" id="t-bomba">Bomba de irrigação</h2>
+        <p class="tf-muted" id="bomba-texto">--</p>
+      </div>
+      <input class="tf-switch" type="checkbox" role="switch" id="bomba" aria-labelledby="t-bomba" disabled>
+    </div>
+  </section>
+
+  <form class="tf-card" id="ajuste">
+    <h2 class="tf-heading">Ajuste</h2>
+    <p class="tf-muted" id="leitor" hidden>O seu papel só acompanha: esta conta não muda os ajustes.</p>
+    <label class="tf-field"><span class="tf-label">Temperatura alvo: <span id="alvo-valor">24</span> °C</span>
+      <input class="tf-range" type="range" id="alvo" min="16" max="32" value="24" disabled></label>
+    <label class="tf-field"><span class="tf-label">Nome do canteiro</span>
+      <input class="tf-input" id="nome" maxlength="24" placeholder="Ex.: Tomates" autocomplete="off" disabled></label>
+    <div class="tf-row">
+      <p class="tf-muted" id="envio" role="status"></p>
+      <button class="tf-button tf-button-primary" id="salvar" disabled>Salvar</button>
+    </div>
+  </form>
+</main>
+<script type="module">
+  import { connect } from '/_devui/v1.js';
+  const $ = (id) => document.getElementById(id), dev = await connect();
+
+  // The theme while the page is open: the person's choice, or the system's when theirs is "Automatic". A null (the
+  // local mode) changes nothing: the page keeps the address's theme, or the system's.
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema);
+
+  const ESTADOS = {
+    online: ['Online', 'tf-badge tf-badge-ok'], offline: ['Offline', 'tf-badge'],
+    closed: ['Encerrado', 'tf-badge tf-badge-danger'],
+  };
+  const temps = [], umids = [];
+  let placa = null;     // the last state the board sent
+  let edicao = 0;       // goes up at each edit of the form
+  let editando = false; // the form differs from the board
+  let enviando = false;
+
+  const linha = (v, min, max) => v.length < 2 ? '' : 'M' + v.map((x, i) =>
+    `${(i / (v.length - 1)) * 100} ${95 - ((x - min) / (max - min)) * 90}`).join('L');
+
+  const controles = () => {
+    const online = dev.state === 'online', pode = online && dev.user.canSend;
+    $('bomba').disabled = $('alvo').disabled = $('salvar').disabled = !pode || enviando;
+    $('nome').disabled = !online;
+    $('nome').readOnly = !dev.user.canSend;
+    $('leitor').hidden = dev.user.canSend || !online;
+  };
+  const estado = (st) => {
+    const [texto, classe] = ESTADOS[st] ?? ['Conectando', 'tf-badge tf-badge-warn'];
+    $('estado').textContent = texto;
+    $('estado').className = classe;
+    controles();
+  };
+  dev.on('state', estado);
+  estado(dev.state);
+
+  const mostrarAjuste = () => {
+    $('alvo').value = placa.alvo; $('alvo-valor').textContent = placa.alvo; $('nome').value = placa.nome;
+  };
+  dev.on('message', (m) => {
+    if (!m || typeof m.temp !== 'number') return;
+    placa = m;
+    $('temp').textContent = m.temp.toFixed(1).replace('.', ',');
+    $('alvo-atual').textContent = m.alvo;
+    $('nivel').textContent = m.nivel;
+    $('medidor').className = 'tf-meter' + (m.nivel < 10 ? ' tf-meter-danger' : m.nivel < 25 ? ' tf-meter-warn' : '');
+    $('medidor').firstElementChild.style.width = `${m.nivel}%`;
+    $('medidor').setAttribute('aria-valuenow', m.nivel);
+    // written only when it changes, or a screen reader would say it again at each reading
+    if ($('aviso').hidden === m.nivel < 25) {
+      $('aviso').hidden = m.nivel >= 25;
+      $('aviso').textContent = m.nivel < 25 ? 'Pouca água no reservatório. Complete antes da próxima irrigação.' : '';
+    }
+    if (!enviando) $('bomba').checked = m.bomba;
+    $('bomba-texto').textContent = m.bomba ? 'Ligada' : 'Desligada';
+    if (!editando) mostrarAjuste();
+    temps.push(m.temp); umids.push(m.umid);
+    if (temps.length > 60) { temps.shift(); umids.shift(); }
+    $('g-temp').setAttribute('d', linha(temps, Math.min(16, ...temps), Math.max(32, ...temps)));
+    $('g-umid').setAttribute('d', linha(umids, 0, 100));
+  });
+
+  const enviar = async (dados) => {
+    enviando = true;
+    controles();
+    $('envio').textContent = 'Enviando…';
+    // "Salvo" only after the board said it got it
+    try { await dev.send(dados, { ack: 'device' }); $('envio').textContent = 'Salvo.'; return true; }
+    catch (e) { $('envio').textContent = `Não deu para salvar (${e.code}).`; return false; }
+    finally { enviando = false; controles(); }
+  };
+  $('bomba').addEventListener('change', async () => {
+    // on a failure, back to what the board last said, not to the opposite of the touch
+    if (!await enviar({ bomba: $('bomba').checked })) $('bomba').checked = !!placa?.bomba;
+  });
+  $('ajuste').addEventListener('input', () => {
+    edicao++;
+    $('alvo-valor').textContent = $('alvo').value;
+    editando = !placa || Number($('alvo').value) !== placa.alvo || $('nome').value !== placa.nome;
+  });
+  $('ajuste').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (enviando || !dev.user.canSend) return;
+    const n = edicao;
+    // what was typed while it was being sent stays
+    if (await enviar({ alvo: Number($('alvo').value), nome: $('nome').value }) && n === edicao) editando = false;
+  });
+</script>
+</body>
+</html>

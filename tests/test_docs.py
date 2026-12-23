@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import devui_docs  # noqa: E402
 
-COPY = ["docs", "examples", "arduino", "ports", "bindings", "core", "README.md", "LICENSE", "NOTICE"]
+COPY = ["docs", "visual", "examples", "arduino", "ports", "bindings", "core", "README.md", "LICENSE", "NOTICE"]
 SKIP = ("build", "target", "managed_components", "__pycache__", ".embuild", "sdkconfig", "sdkconfig.old")
 
 
@@ -358,7 +358,9 @@ class Site(unittest.TestCase):
             for href in p.links:
                 with self.subTest(page=os.path.relpath(path, self.tree), href=href):
                     if href.startswith("https://"):
-                        self.assertTrue(href.startswith(devui_docs.REPO_URL + "/") or "github.com/thingface-com" not in href)
+                        # the page library's public repository (docs/aparencia.md: its simulator), and nothing else
+                        self.assertTrue(href.startswith(devui_docs.REPO_URL + "/") or "github.com/thingface-com" not in href
+                                        or href == "https://github.com/thingface-com/thingface-js")
                         continue
                     self.assertNotRegex(href, r"\.md(#|$)")  # every page of the site is .html
                     target, _, frag = href.partition("#")

@@ -1983,6 +1983,128 @@ class FirmwareTest(CliBase):
         self.assertEqual(sorted(re.findall(r'\(\w+, "(\w+)"\)', table)), sorted(devui.FIRMWARE_CHIPS))
 
 
+class AppApi(TablesApi):
+    """The fake routes of a Produto de Aplicação (thingface-server-cs AppProductsV1), only to the key: the devices and
+    the versions, the publication (the manifest kept for the test to read), the release and the withdrawal."""
+
+    def handle_any(self, method):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        srv = self.server
+        srv.requests.append({"method": method, "path": self.path, "headers": dict(self.headers.items()), "body": body})
+        base = f"/v1/app-products/{APP_PRODUCT}/versions"
+        if not self.path.startswith(base) or self.headers.get("Authorization") != f"Bearer {KEY}":
+            return self.answer(401, {"error": "unauthorized"})
+        if srv.reply is not None and method == "POST":
+            return self.answer(*srv.reply)
+        if method == "GET":
+            return self.answer(200, {"name": "Casa", "versions": [], "devices": [
+                {"alias": "placa", "product": "pk_placa", "required": True},
+                {"alias": "servidor", "product": "pk_serv", "required": False}]})
+        if self.path == base:
+            return self.answer(201, {"number": 7, "hash": hashlib.sha256(body).hexdigest(), "state": "draft"})
+        if self.path == f"{base}/7/release":
+            return self.answer(200, {"number": 7, "state": "released", "percent": json.loads(body)["percent"]})
+        return self.answer(200, {"number": 7, "state": "withdrawn"}) if self.path == f"{base}/7/withdraw" \
+            else self.answer(404, {"error": "not_found"})
+
+
+APP_PRODUCT = "matriz" + "a" * 20
+
+
+class AppTest(CliBase):
+    """The Produto de Aplicação by the CLI: the manifest made from the cloud's devices, nothing reaching the clients
+    without the release, and the JSON alone on the standard output."""
+
+    def setUp(self):
+        super().setUp()
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), AppApi)
+        self.srv.requests, self.srv.reply = [], None
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.api = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def app(self, *args, **kw):
+        return self.run_cli("app", *args, "--app-product", APP_PRODUCT, **kw)
+
+    def sent(self):
+        return [f"{r['method']} {r['path'].split('/versions')[1]}" for r in self.srv.requests]
+
+    def manifest(self):
+        b = next(r for r in self.srv.requests if r["method"] == "POST")["headers"]["Devui-Manifest"]
+        return json.loads(base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)))
+
+    def test_publish_makes_the_manifest_and_does_not_release(self):
+        rc, out, err = self.app("publish", WEB, "--requires", "placa=1.2.0")
+        self.assertEqual(rc, devui.OK, err)
+        self.assertEqual(self.sent(), ["GET ", "POST "])
+        self.assertEqual(self.manifest()["devices"], {"placa": "pk_placa", "servidor": "pk_serv"})
+        self.assertEqual(self.manifest()["requires"], {"placa": "1.2.0"})
+        self.assertEqual(json.loads(out)["number"], 7)
+        self.assertIn("não chega a ninguém", err)
+        self.assertNotIn(KEY, out + err)
+
+    def test_publish_with_release_and_only_some_devices(self):
+        rc, out, err = self.app("publish", WEB, "--use", "placa", "--release")
+        self.assertEqual(rc, devui.OK, err)
+        self.assertEqual(self.sent(), ["GET ", "POST ", "POST /7/release"])
+        self.assertEqual(self.manifest()["devices"], {"placa": "pk_placa"})
+        self.assertNotIn("requires", self.manifest())
+        self.assertEqual(json.loads(out)["percent"], 100)
+
+    def test_release_in_a_part_and_withdraw(self):
+        self.assertEqual(self.app("release", "7", "--percent", "10")[0], devui.OK)
+        self.assertEqual(json.loads(self.srv.requests[-1]["body"]), {"percent": 10})
+        self.assertEqual(self.app("withdraw", "7")[0], devui.OK)
+        self.assertEqual(self.app("withdraw", "9")[0], devui.BUNDLE_REFUSED)
+        self.assertEqual(self.app("release", "7", "--percent", "0")[0], devui.USAGE)
+
+    def test_what_is_wrong_here_never_leaves(self):
+        for args in (["--requires", "placa"], ["--requires", "placa=nova"], ["--requires", "outro=1.0.0"], ["--use", "outro"]):
+            self.srv.requests.clear()
+            rc, _, err = self.app("publish", WEB, *args)
+            self.assertEqual(rc, devui.USAGE, err)
+            self.assertNotIn("POST ", self.sent())
+
+    def test_the_refusals_say_why(self):
+        for reply, code, text in (((409, {"error": "phase_backwards", "percent": 50}), devui.BUNDLE_REFUSED, "só aumenta"),
+                                  ((409, {"error": "version_withdrawn"}), devui.BUNDLE_REFUSED, "já foi retirada"),
+                                  ((429, {"error": "daily_limit", "max": 20}), devui.DAILY_LIMIT, "do dia"),
+                                  ((503, {"error": "unavailable"}), devui.UNAVAILABLE, "indisponível")):
+            self.srv.reply = reply
+            rc, _, err = self.app("release", "7")
+            self.assertEqual(rc, code, err)
+            self.assertIn(text, err)
+        self.srv.reply = None
+        self.assertEqual(self.app("versions", key=OTHER_KEY)[0], devui.KEY_REFUSED)
+
+
+class MinFirmwareTest(CliBase):
+    """--min-firmware (P2 of the Produto de Aplicação): in the manifest, even unsigned; a cloud that does not know it is
+    said, and one without it stays as before."""
+
+    def reply(self, **more):
+        h = hashlib.sha256(self.container()).hexdigest()
+        self.srv.reply = (201, {}, {"hash": h, "files": 1, "signed": False, "acoes": [], **more})
+
+    def test_the_requirement_goes_in_the_manifest(self):
+        self.reply(min_firmware="1.4.0", older=["a" * 64])
+        rc, out, err = self.publish("--min-firmware", "1.4.0")
+        self.assertEqual(rc, devui.OK, err)
+        b = self.srv.requests[-1]["headers"]["Devui-Manifest"]
+        self.assertEqual(json.loads(base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)))["min_firmware"], "1.4.0")
+        self.assertIn("1.4.0 ou mais novo", out)
+
+    def test_a_cloud_that_drops_it_is_an_error_and_a_bad_one_never_leaves(self):
+        self.reply()
+        rc, _, err = self.publish("--min-firmware", "1.4.0")
+        self.assertEqual(rc, devui.UNEXPECTED)
+        self.assertIn("para todas as placas", err)
+        self.srv.requests.clear()
+        self.assertEqual(self.publish("--min-firmware", ">=1.4")[0], devui.USAGE)
+        self.assertEqual(self.srv.requests, [])
+
+
 class SignTest(CliBase):
     """F3 T4.2: the Ed25519 of the CLI and the signed publication."""
 

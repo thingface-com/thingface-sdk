@@ -1,4 +1,4 @@
-<!-- pt-BR: c45314968135a136 -->
+<!-- pt-BR: 041ecaca4590cb06 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,20 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## Not versioned yet
+
+- **CLI:** `devui app` publishes, releases in parts and withdraws the versions of an **Application Product**, the single
+  UI of several devices of the same client ([the CLI](cli.md#devui-app)).
+- **CLI:** `devui publish --min-firmware V` publishes the UI only to boards on firmware V or newer; the others keep the
+  earlier one they meet ([the CLI](cli.md#only-for-boards-on-a-new-firmware)).
+
+### Documentation
+
+- **[Appearance](aparencia.md):** an optional guide to ThingFace's colors, in the light and the dark theme, so the device's
+  interface matches the portal and the app, with two CSS files ready to copy and an example page
+  ([`visual/web`](../visual/web/index.html)). It also explains how to get the theme before the page is painted, from the
+  `#theme=` in the address.
 
 ## 1.30.0 (23/12/2026), protocol 1.2
 

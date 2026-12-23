@@ -1,4 +1,4 @@
-<!-- pt-BR: 20add92b36b92829 -->
+<!-- pt-BR: d64c808da9c8b451 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The interface inside the CSP
 
@@ -6,7 +6,8 @@ A device's interface comes from the firmware (the `web/` folder, packed by `devu
 publication (the same folder, published by `devui publish`). Either way, it is served by the cloud at an address of
 its own, `https://<label>.thingface.com`, and runs inside the portal's frame. The cloud does not trust it: the bundle
 is hostile input, and the page runs held by a content security policy (CSP) and a `sandbox`. This page says what
-fits inside them, so the interface works on the first try.
+fits inside them, so the interface works on the first try. The colors and the light or dark theme are in
+[Appearance](aparencia.md).
 
 ## What the page can do
 

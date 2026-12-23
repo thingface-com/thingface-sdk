@@ -764,7 +764,19 @@ def read_devices(path):
     return check_devices(devices, f"--devices {path}")
 
 
-def manifest(container, product, version, files, security_version=None, acoes=None, devices=None):
+# the firmware a publication asks for (thingface-server-cs VersoesDaInterface.ExigenciaValida, FirmwareVersions.Compare):
+# [v]N.N[.N[.N]], with a pre-release or not, up to 32 bytes
+FIRMWARE_MIN = re.compile(r"[vV]?[0-9]+(\.[0-9]+){1,3}(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?")
+
+
+def check_min_firmware(text, where="--min-firmware"):
+    if len(text) > 32 or not FIRMWARE_MIN.fullmatch(text):
+        raise PackError(f"{where}: uma versão como 1.4.0, de até 32 caracteres (recebi {text[:40]!r})")
+    return text
+
+
+def manifest(container, product, version, files, security_version=None, acoes=None, devices=None, min_firmware=None,
+             requires=None):
     m = {
         "container_sha256": hashlib.sha256(container).hexdigest(),
         "deflate": deflate_name(),
@@ -782,6 +794,14 @@ def manifest(container, product, version, files, security_version=None, acoes=No
         m["acoes"] = check_acoes(acoes)
     if devices is not None:  # an app of several devices (B10): only for it, so a product's manifest stays as it was
         m["devices"] = dict(check_devices(devices))
+    if min_firmware is not None:  # only when asked, so the manifest of before stays byte for byte
+        m["min_firmware"] = check_min_firmware(min_firmware)
+    if requires:  # a version of a Produto de Aplicação: the lowest firmware of each alias
+        for alias, least in requires.items():
+            if alias not in (devices or {}):
+                raise PackError(f"--requires: o apelido {alias!r} não está entre os dispositivos da versão")
+            check_min_firmware(least, f"--requires {alias}")
+        m["requires"] = dict(requires)
     out = json.dumps(m, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     # the SDK finds the container's hash by this text and refuses a manifest where it appears twice
     # (devui_manifest_names): a payload with a field "container_sha256" would stop the firmware at boot

@@ -5,6 +5,7 @@ produto (a mesma pasta, publicada pelo `devui publish`). Nos dois casos, ela é 
 dela, `https://<rótulo>.thingface.com`, e roda dentro da moldura do portal. A nuvem não confia nela: o bundle é
 entrada hostil, e a página roda presa por uma política de segurança de conteúdo (CSP) e por um
 `sandbox`. Esta página diz o que cabe dentro disso, para a interface funcionar na primeira tentativa.
+As cores e o tema claro ou escuro estão em [Aparência](aparencia.md).
 
 ## O que a página pode
 

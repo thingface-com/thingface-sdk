@@ -66,6 +66,23 @@ UI of every device of the product; since the P84 no board takes it off the air b
 before): the product's Interface setting decides (in the cloud, only the publication; on the device, the publication
 before each board's own bundle), and the maker unpublishes on the product's page.
 
+**The firmware a publication asks for (P2 of thingface-hub's Produto de Aplicação, 23/12/2026).** --min-firmware V
+writes "min_firmware": V in the manifest (which then goes even unsigned): only the boards whose FW_VERSION is V or
+newer get this publication, and the ones below it keep the newest of the publications before that they meet; the cloud
+keeps those in use beside it, and the 201 lists them ("older"). A publication without it is for every board, as always,
+and ends the older ones. While more than one is in use, a new one only adds: an action of an older publication missing
+or changed in it is refused (409 action_in_use, exit code 5). Unpublishing goes back to the one before.
+
+**The Produto de Aplicação (thingface-hub docs/propostas/2026-12-22-produto-de-aplicacao.md).** `app` moves the
+versions of the interface that several devices of one client share, with the publication key of that Produto de
+Aplicação (portal > Produtos > Produtos de Aplicação > Chaves): `app publish SOURCE --app-product ID` reads its devices
+from the cloud (GET <api>/v1/app-products/<id>/versions), makes the manifest (--use ALIAS, repeated, for a version that
+uses only some of them; --requires ALIAS=V for the lowest firmware of each) and sends the container (POST on the same
+route). The version is kept and reaches nobody until `app release N` (POST .../versions/<n>/release): --percent P, a
+part of the clients' applications that only grows (100 by default). `app publish --release` does both. `app withdraw N`
+takes a version away for good: whoever used it goes back to the newest of the others their devices meet. `app versions`
+prints them as JSON. The same exit codes as `publish`.
+
 **Unpublishing (P84, decision 10).** `unpublish` takes the product's publication in force off the air for every
 device of the product, as "Despublicar" on the product's page: DELETE <api>/v1/products/<project_key>/bundle, with the
 same key (or the OIDC's credential) as `publish`; the cloud answers 200 `{"retired": "<hash>"}`. With the product's
@@ -174,6 +191,7 @@ token) is 3: nothing was sent to the cloud.
 
 import argparse
 import base64
+import contextlib
 import email.utils
 import hashlib
 import http.client
@@ -406,6 +424,12 @@ def answer(status, headers, raw, container, signed_by=None, acoes=None):
     if status == 409 and err == "product_locked":
         raise Fail(BUNDLE_REFUSED, "o produto está travado (409): a nuvem só aceita publicação assinada; publique "
                                    "com --sign-key; nada mudou na nuvem")
+    if status == 409 and err == "action_in_use":
+        raise Fail(BUNDLE_REFUSED, f"a ação {v.get('action')!r} é de uma publicação ainda em uso e falta (ou mudou) nesta "
+                                   "(409): enquanto as duas convivem, a nova só acrescenta; nada mudou na nuvem")
+    if status == 409 and err == "too_many_versions":
+        raise Fail(BUNDLE_REFUSED, f"o produto já tem {v.get('max')} publicações em uso, cada uma com um firmware mínimo (409): "
+                                   "publique uma sem --min-firmware quando as placas estiverem atualizadas; nada mudou na nuvem")
     if status == 409 and err == "security_version_rollback":
         floor = v.get("min")
         floor = f" ({floor})" if isinstance(floor, int) else ""
@@ -608,20 +632,22 @@ def check_version(version):
         raise Fail(USAGE, "--version: até 64 caracteres entre letras, dígitos e . + _ -")
 
 
-def manifest(container, project_key, version, files, security_version, acoes):
+def manifest(container, project_key, version, files, security_version, acoes, min_firmware=None):
     """The packer's canonical manifest; what it refuses (the 8 KB of C5 with the actions) is exit code 2, nothing
     sent."""
     try:
-        return devui_pack.manifest(container, project_key, version, files, security_version, acoes)
+        return devui_pack.manifest(container, project_key, version, files, security_version, acoes,
+                                   min_firmware=min_firmware)
     except devui_pack.PackError as e:
         raise Fail(USAGE, f"{e}; nada foi enviado")
 
 
-def signature_headers(seed, container, project_key, version, files, security_version=None, acoes=None):
+def signature_headers(seed, container, project_key, version, files, security_version=None, acoes=None,
+                      min_firmware=None):
     """(headers, fingerprint in hex) of a signed publication: the canonical manifest and the 72-byte signature, each in
     base64url without padding (spec §13c.3). The signature is verified here before anything goes."""
     check_version(version)
-    man = manifest(container, project_key, version, files, security_version, acoes)
+    man = manifest(container, project_key, version, files, security_version, acoes, min_firmware)
     sig = devui_sign.bundle_signature(seed, container, man)
     public = devui_sign.public_key(seed)
     msg = devui_sign.message(hashlib.sha256(container).digest(), hashlib.sha256(man).digest())
@@ -657,11 +683,11 @@ def publish(a):
     extra, signed_by = ({}, None)
     if seed is not None:
         extra, signed_by = signature_headers(seed, container, a.project_key, a.version, files,
-                                             a.security_version, acoes)
-    elif acoes:  # B18 etapa 3: the cloud learns the actions from the manifest; unsigned, it goes alone
+                                             a.security_version, acoes, a.min_firmware)
+    elif acoes or a.min_firmware:  # the cloud learns the actions and the firmware from the manifest; unsigned, alone
         check_version(a.version)
         extra = {"Devui-Manifest": b64url(manifest(container, a.project_key, a.version, files, None,
-                                                              acoes))}
+                                                              acoes, a.min_firmware))}
     if key is None:  # the token is spent in the exchange: only after the folder packed
         if token is None:
             token = github_oidc_token(gh, aud, a.timeout)
@@ -675,6 +701,16 @@ def publish(a):
     }, container, a.timeout)
     names = [x["nome"] for x in acoes] if acoes else None
     print(f"devui publish: {answer(status, headers, raw, container, signed_by, names)}")
+    if a.min_firmware:
+        v = body_json(raw)
+        if v.get("min_firmware") != a.min_firmware:
+            # a cloud of before the requirement publishes it to every board: said, not hidden
+            raise Fail(UNEXPECTED, "a nuvem publicou para todas as placas, sem guardar o firmware mínimo (a resposta não "
+                                   "traz min_firmware): ela ainda não conhece a exigência; confira no portal")
+        older = v.get("older") or []
+        print(f"devui publish: só para as placas no firmware {a.min_firmware} ou mais novo; " +
+              (f"as outras seguem com a mais nova que atendem, entre {len(older)} de antes" if older else
+               "as outras ficam sem interface (nenhuma publicação de antes serve a elas)"))
     return OK
 
 
@@ -849,10 +885,100 @@ def unpublish(a):
     if status != 200:
         tables_refusal(status, headers, raw, "despublicação recusada")
     retired = body_json(raw).get("retired")
+    back = body_json(raw).get("back_to")
     if not isinstance(retired, str) or not re.fullmatch(r"[0-9a-f]{64}", retired):
         raise Fail(UNEXPECTED, "a nuvem respondeu 200 sem o hash retirado (o campo retired): o --api aponta para outro "
                                "servidor? Confira a publicação na página do produto")
-    print(f"devui unpublish: a publicação {retired} saiu de todos os dispositivos do produto")
+    print(f"devui unpublish: a publicação {retired} saiu de todos os dispositivos do produto" +
+          (f"; volta a valer a de antes, {back}" if isinstance(back, str) else ""))
+    return OK
+
+
+# The Produto de Aplicação: thingface-server-cs Aplicacoes/AppProductVersions.cs (AppProductsV1, the routes on the api.
+# host). Its id is the portal's, 26 characters of base32
+APP_PRODUCT_ID = re.compile(r"[a-z2-7]{26}")
+APP_REFUSALS = {
+    "version_withdrawn": "essa versão já foi retirada, e não volta",
+    "phase_backwards": "a parte liberada só aumenta; para desfazer, retire a versão (app withdraw)",
+    "version_limit": "o Produto de Aplicação chegou ao limite de versões: retire as antigas",
+}
+
+
+def app_call(a, key, method, path="", data=None, headers=None):
+    """The JSON of one route of the Produto de Aplicação, or the Fail of its refusal."""
+    if not APP_PRODUCT_ID.fullmatch(a.app_product):
+        raise Fail(USAGE, "--app-product é o código do Produto de Aplicação (26 letras e dígitos, no portal)")
+    base = api_url(a.api, "x").rsplit("/v1/products/", 1)[0]
+    status, hs, raw = request(f"{base}/v1/app-products/{a.app_product}/versions{path}", method, {
+        "Authorization": f"Bearer {key}", "Accept": "application/json", **(headers or {})}, data, a.timeout,
+        limit=1024 * 1024)
+    v = body_json(raw)
+    if status in (200, 201):
+        return v
+    err = v.get("error")
+    if status == 404 and path:
+        raise Fail(BUNDLE_REFUSED, "o Produto de Aplicação não tem essa versão (404); veja com app versions")
+    if status == 409 and err in APP_REFUSALS:
+        raise Fail(BUNDLE_REFUSED, f"{APP_REFUSALS[err]} (409 {err}); nada mudou na nuvem")
+    if status == 401:
+        raise Fail(KEY_REFUSED, "chave recusada (401): não é deste Produto de Aplicação, venceu, foi revogada ou está "
+                                "errada; nada mudou na nuvem")
+    answer(status, hs, raw, b"")  # the refusals an app shares with a publication: it always raises here
+    raise Fail(UNEXPECTED, f"resposta inesperada da nuvem: {status}")
+
+
+def app_requires(pairs):
+    out = {}
+    for p in pairs or []:
+        alias, sep, least = p.partition("=")
+        if not sep or not alias or alias in out:
+            raise Fail(USAGE, f"--requires é APELIDO=VERSÃO, um por apelido (recebi {p!r})")
+        out[alias] = least
+    return out
+
+
+def app_release(a, key, number, percent):
+    v = app_call(a, key, "POST", f"/{number}/release", json.dumps({"percent": percent}).encode(),
+                 {"Content-Type": "application/json"})
+    say(f"versão {number} liberada para {v.get('percent')} % das aplicações", "app")
+    return v
+
+
+def app(a):
+    """The versions of a Produto de Aplicação: publish, release, withdraw and versions."""
+    if a.action == "publish":
+        requires = app_requires(a.requires)
+        with contextlib.redirect_stdout(sys.stderr):  # the standard output is the cloud's JSON
+            container, files = load_container(a.source)
+        key = read_key(a.key_file)
+        devices = {d["alias"]: d["product"] for d in app_call(a, key, "GET").get("devices") or []}
+        for alias in a.use or []:
+            if alias not in devices:
+                raise Fail(USAGE, f"--use: o Produto de Aplicação não tem o apelido {alias!r} (tem: {', '.join(devices)})")
+        devices = {k: p for k, p in devices.items() if not a.use or k in a.use}
+        try:
+            man = devui_pack.manifest(container, a.app_product, "0.0.0", files, devices=devices, requires=requires)
+        except devui_pack.PackError as e:
+            raise Fail(USAGE, f"{e}; nada foi enviado")
+        v = app_call(a, key, "POST", data=container, headers={
+            "Content-Type": "application/octet-stream", "Devui-Manifest": b64url(man)})
+        number = v.get("number")
+        if v.get("hash") != hashlib.sha256(container).hexdigest() or not isinstance(number, int):
+            raise Fail(UNEXPECTED, "a nuvem aceitou, mas não respondeu o hash do contêiner enviado; confira no portal")
+        say(f"versão {number} publicada; " + ("liberando" if a.release else
+                                              f"não chega a ninguém até você liberar (app release {number})"), "app")
+        if a.release:
+            v = app_release(a, key, number, 100)
+    else:
+        key = read_key(a.key_file)
+        if a.action == "versions":
+            v = app_call(a, key, "GET")
+        elif a.action == "release":
+            v = app_release(a, key, a.number, a.percent)
+        else:
+            v = app_call(a, key, "POST", f"/{a.number}/withdraw", b"")
+            say(f"versão {a.number} retirada: quem a usava volta à mais nova das outras que atende", "app")
+    show_json(v)
     return OK
 
 
@@ -1888,6 +2014,35 @@ def main(argv=None):
                         "publicação abaixo da maior que o produto já aceitou")
     p.add_argument("--acoes", help="as ações com nome (B18), um JSON que vai no manifesto; sem ele, o acoes.json ao "
                                    "lado da pasta web/, se houver")
+    p.add_argument("--min-firmware", metavar="V",
+                   help="só para as placas no firmware V (o FW_VERSION do HELLO) ou mais novo; as outras seguem com a "
+                        "publicação de antes que atendem")
+    ap_ = sub.add_parser("app", allow_abbrev=False,
+                         help="as versões de um Produto de Aplicação (a interface de vários dispositivos)")
+    asub = ap_.add_subparsers(dest="action", required=True)
+
+    def app_args(q):
+        q.add_argument("--app-product", required=True, metavar="ID", help="o código do Produto de Aplicação")
+        q.add_argument("--key-file",
+                       help=f"arquivo só com a chave (- lê da entrada padrão); sem ele, a variável {KEY_ENV}")
+        q.add_argument("--api", default=DEFAULT_API, help=f"a API da nuvem (padrão: {DEFAULT_API})")
+        q.add_argument("--timeout", type=float, default=60.0, help="segundos de espera pela nuvem (padrão: 60)")
+
+    q = asub.add_parser("publish", allow_abbrev=False, help="guarda uma versão nova (não chega a ninguém até liberar)")
+    q.add_argument("source", help="a pasta web/ (empacotada aqui) ou o bundle.dvu já empacotado")
+    q.add_argument("--requires", action="append", metavar="APELIDO=V", help="o firmware mínimo de um dispositivo")
+    q.add_argument("--use", action="append", metavar="APELIDO", help="a versão usa só estes dispositivos (padrão: todos)")
+    q.add_argument("--release", action="store_true", help="libera em seguida para todas as aplicações")
+    app_args(q)
+    q = asub.add_parser("release", allow_abbrev=False, help="libera uma versão às aplicações dos clientes")
+    q.add_argument("number", type=int)
+    q.add_argument("--percent", type=bounded_int(1, 100), default=100, help="a parte das aplicações, que só aumenta "
+                                                                          "(padrão: 100)")
+    app_args(q)
+    q = asub.add_parser("withdraw", allow_abbrev=False, help="retira uma versão, de vez")
+    q.add_argument("number", type=int)
+    app_args(q)
+    app_args(asub.add_parser("versions", allow_abbrev=False, help="as versões e os dispositivos, em JSON"))
     fw = sub.add_parser("firmware", allow_abbrev=False,
                         help="o firmware do produto pela nuvem (OTA): publica a release e dispara a implantação")
     fsub = fw.add_subparsers(dest="action", required=True)
@@ -1985,6 +2140,8 @@ def main(argv=None):
             return unpublish(a)
         if a.cmd == "firmware":
             return firmware(a)
+        if a.cmd == "app":
+            return app(a)
         return publish(a)
     except Fail as e:
         say(str(e), a.cmd)

@@ -16,7 +16,7 @@ Generated, committed, and checked to be up to date (the API and its documentatio
                                  Arduino sketch without one, the ESP-IDF twin's, or the .ino's opening comment)
 The reference keeps the comments' English (the API reference is in English, D2, §12.8); the guides are pt-BR (D23).
 
-Written by hand: docs/quickstart.md, docs/confirmacao.md, docs/ui-na-csp.md, docs/compatibilidade.md, docs/limites.md,
+Written by hand: docs/quickstart.md, docs/confirmacao.md, docs/ui-na-csp.md, docs/aparencia.md, docs/compatibilidade.md, docs/limites.md,
 docs/changelog.md, docs/migracao-da-tabela.md, docs/banco-de-dados.md, docs/preferencias.md, docs/modo-local.md,
 docs/arduino.md, docs/cli.md, docs/sdk-de-computador.md, docs/esp8266.md, docs/api-de-dispositivos.md, docs/ota.md and the examples'
 README.md; the guides of EN_TITLES have their English version in docs/en/ (below), whose links are written from docs/, as the site renders them. The site puts them all
@@ -802,6 +802,7 @@ def pages(root):
     out = [("docs/quickstart.md", "quickstart.html", "Do zero ao LED na página"),
            ("docs/confirmacao.md", "confirmacao.html", "Os níveis de confirmação"),
            ("docs/ui-na-csp.md", "ui-na-csp.html", "A interface dentro da CSP"),
+           ("docs/aparencia.md", "aparencia.html", "Aparência: as cores do ThingFace na sua interface"),
            ("docs/compatibilidade.md", "compatibilidade.html", "Compatibilidade: SDK, protocolo e lib"),
            ("docs/limites.md", "limites.html", "Limites e números medidos"),
            ("docs/esp8266.md", "esp8266.html", "O SDK no ESP8266"),
@@ -913,6 +914,7 @@ EN = "en"
 EN_TITLES = {"docs/quickstart.md": "From zero to the LED on the page",
              "docs/confirmacao.md": "The confirmation levels",
              "docs/ui-na-csp.md": "The interface inside the CSP",
+             "docs/aparencia.md": "Appearance: ThingFace's colors in your interface",
              "docs/compatibilidade.md": "Compatibility: SDK, protocol and lib",
              "docs/limites.md": "Limits and measured numbers",
              "docs/esp32-sem-psram.md": "ESP32 without PSRAM on Arduino",
@@ -1087,6 +1089,7 @@ def index_md(ver):
              "- [Do zero ao LED na página](quickstart.md): o quickstart, com o exemplo do LED.",
              "- [Os níveis de confirmação](confirmacao.md): o que a página sabe em cada forma de mandar.",
              "- [A interface dentro da CSP](ui-na-csp.md): o que a página pode e não pode na origem isolada.",
+             "- [Aparência](aparencia.md): as cores do ThingFace, nos temas claro e escuro, para usar na interface.",
              "- [Compatibilidade](compatibilidade.md): as versões do SDK, do protocolo e da lib que funcionam juntas.",
              "- [Limites e números medidos](limites.md): o que o protocolo e a nuvem impõem, e o que o SDK custa.",
              "- [O que mudou](changelog.md): as mudanças por versão do SDK.",
