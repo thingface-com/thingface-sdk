@@ -1151,7 +1151,7 @@ class FirmwareApi(TablesApi):
                                                  "target": b["target"], "devices": n, "state": "active",
                                                  "counts": {"pending": n}, **self.phases(b)}})
         if rest == ["rollouts"]:
-            return self.answer(200, {"rollouts": []})
+            return self.answer(200, {"rollouts": [], **({} if srv.current is None else {"current": srv.current})})
         if len(rest) >= 2 and rest[0] == "rollouts" and rest[1] != srv.open:
             return self.answer(404, {"error": "not_found"})
         if len(rest) == 2 and method == "GET":
@@ -1174,7 +1174,15 @@ class FirmwareApi(TablesApi):
                                                  **self.phases({})}})
         if len(rest) == 3 and method == "POST":
             state = {"pause": "paused", "resume": "active", "complete": "completed"}[rest[2]]
-            return self.answer(200, {"rollout": {"id": srv.open, "release": 1, "state": state, "counts": {}}})
+            v = {"rollout": {"id": srv.open, "release": 1, "state": state, "counts": {}}}
+            if rest[2] == "complete":
+                # the current version (22/12): with no body, the cloud decides
+                if body and self.headers.get("Content-Type") != "application/json":
+                    return self.answer(415, b"")
+                if not body or json.loads(body)["current"]:
+                    srv.current = {"rollout": srv.open, "release": 1, "version": "1.4.0", "suspended_at": None}
+                v["current"] = srv.current
+            return self.answer(200, v)
         return self.answer(405, b"")
 
     def phases(self, b):
@@ -1215,6 +1223,7 @@ class FirmwareTest(CliBase):
         self.srv.units, self.srv.page = [], 500
         self.srv.phased, self.srv.phase, self.srv.extra, self.srv.not_offered = False, 1, {}, {}
         self.srv.unit_extra = {}
+        self.srv.current = None
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.api = f"http://127.0.0.1:{self.srv.server_address[1]}"
 
@@ -1482,7 +1491,9 @@ class FirmwareTest(CliBase):
                              "outra version"),
                             ((409, {"error": "release_in_rollout", "release": 1}), "já foi implantada"),
                             ((409, {"error": "variant_no_rollback", "chip": "esp8266"}), "release só dele"),
-                            ((409, {"error": "too_many_variants", "max": 8}), "no máximo 8 imagens")):
+                            ((409, {"error": "too_many_variants", "max": 8}), "no máximo 8 imagens"),
+                            ((409, {"error": "firmware_storage_full", "max": 3221225472, "used": 3221225000,
+                                    "needed": 4096}), "guarda 3221225000 B de 3221225472 B")):
             self.srv.variant_reply = reply
             rc, _, err = self.fw("publish", v3, "--chip", "esp32p4", "--variant-of", "1")
             self.assertEqual(rc, devui.BUNDLE_REFUSED, err)
@@ -1793,6 +1804,30 @@ class FirmwareTest(CliBase):
         self.assertEqual(rc, devui.OK, err)
         self.assertEqual(json.loads(out)["security_floor"], 0)
 
+    def test_the_current_version(self):
+        # status shows it; complete lets the cloud decide, and --no-current leaves it as it was
+        for args, body, becomes in (((), b"", True), (("--no-current",), b'{"current":false}', False)):
+            self.srv.open, self.srv.current = "r" * 26, None
+            rc, out, err = self.fw("complete", "r" * 26, *args)
+            self.assertEqual(rc, devui.OK, err)
+            req = self.srv.requests[-1]
+            self.assertEqual((req["path"].rsplit("/", 1)[-1], req["body"]), ("complete", body))
+            self.assertEqual("é a versão vigente do produto" in err, becomes, err)
+            self.assertEqual(json.loads(out)["current"] is not None, becomes)
+        rc, _, err = self.fw("status")
+        self.assertEqual(rc, devui.OK, err)
+        self.assertNotIn("vigente", err)
+        self.srv.current = {"rollout": "r" * 26, "release": 3, "version": "1.4.0", "suspended_at": None}
+        self.assertIn("versão vigente: release 3 (1.4.0)\n", self.fw("status")[2])
+        self.srv.current.update(suspended_at=1, suspended_reason="failure_rate", stopped_failing=3, stopped_population=20)
+        self.assertIn("suspensa pela parada automática: 3 de 20 placas", self.fw("status")[2])
+        self.srv.current.update(suspended_reason="manual")
+        self.assertIn("suspensa à mão", self.fw("status")[2])
+        # only complete has the option, and nothing goes with it elsewhere
+        n = len(self.srv.requests)
+        self.assertEqual(self.fw("pause", "r" * 26, "--no-current")[0], devui.USAGE)
+        self.assertEqual(len(self.srv.requests), n)
+
     def test_the_answers_of_the_cloud(self):
         path = self.write(app_image())
         casos = [
@@ -1909,6 +1944,10 @@ class FirmwareTest(CliBase):
                      "too_many_variants"):
             self.assertIn(f'"{name}"', rel)
         self.assertIn('"revision_mismatch"', rol)
+        storage = cs_file("src/ThingFace.Desenvolvedor/Firmware/FirmwareStorage.cs")
+        if storage is not None:
+            self.assertIn('new ApiException(409, "firmware_storage_full", new SerdeMap { ["max"] = MaxBytes, ["used"] = before, '
+                          '["needed"] = added })', storage)
         # the release notes (D-OTA34): the ceilings, the refusal and what passes
         notes = cs_file("src/ThingFace.Comum/Firmware/FirmwareReleaseNotes.cs")
         self.assertIsNotNone(notes)

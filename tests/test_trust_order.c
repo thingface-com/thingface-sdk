@@ -5,6 +5,7 @@
  * return). The orders are made here and signed with the vectors' disposable keys (tests/p256.c, OpenSSL); the decision
  * of each order alone is the vectors' (test_vectors, role order). */
 
+#include "devui/devui_backoff.h"
 #include "devui/devui_conn.h"
 #include "devui/devui_order.h"
 #include "devui/devui_trust.h"
@@ -1209,6 +1210,9 @@ static void test_conn_due_tries_at_once(void)
     closes = h.closes;
     CHECK(!until_connect(31) && h.closes == closes + 1 && h.ev[1].what == DEVUI_TRUST_EV_DUE);
     devui_conn_on_closed(conn, DEVUI_CODE_NORMAL); /* the port reports the close it was asked for */
+    /* the close was the order's: the next attempt within U[0, 2 s], not the backoff, and no failure counted */
+    CHECK(conn->state == DEVUI_CONN_WAIT_RETRY && conn->deadline - h.now <= DEVUI_BACKOFF_QUICK_MS);
+    CHECK(conn->backoff.failures == 0);
     CHECK(until_connect(3) && strcmp(h.host, DEST) == 0);
     CHECK(h.n_ev == 2);
     /* the destination does not answer: tries again with the backoff started over, and returns a minute after the

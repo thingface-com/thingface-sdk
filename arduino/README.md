@@ -170,7 +170,7 @@ the next attempt follows the usual backoff.
 handshake cannot be cut: BearSSL verifies the server's chain and computes the key exchange in one call, ~1.02 s at
 160 MHz and ~2.04 s at 80 MHz, once per connection; then the signature of the HELLO, 126 ms at 160 MHz (250 ms at
 80 MHz). Online, nothing else comes near it. The factory reset (`DevUI.factoryReset()`) is the one call that may wait,
-up to 10 s with the network stalled, to get the UNPAIR out before the key is erased.
+up to 10 s with the network stalled, to get the UNPAIR out before the data are erased.
 
 **160 MHz is recommended, not required** (Tools > CPU Frequency; PlatformIO `board_build.f_cpu = 160000000L`): at
 80 MHz it works (the SDK stops the software watchdog for that one long call, the hardware one stays on), but each

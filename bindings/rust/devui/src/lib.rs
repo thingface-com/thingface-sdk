@@ -288,6 +288,9 @@ pub fn start(cfg: &Config) -> Result<()> {
         // the owner account's time zone (P83): the SDK applies it to TZ, as in C by default; the preferences are not in
         // the binding yet
         manual_tz: false,
+        // the board flashed with another product's firmware (P89): reset by the SDK, as in C by default; keeping it is not
+        // in the binding yet
+        keep_on_product_change: false,
     };
     // SAFETY: the C copies the config; what it points to is 'static
     let r = check(unsafe { sys::devui_start(&c) });
@@ -649,8 +652,8 @@ pub fn pair_confirm() -> Result<()> {
     check(unsafe { sys::devui_pair_confirm() })
 }
 
-/// 11. Factory reset: UNPAIR (signed with the device's key), then the key and the SDK's data are erased
-/// (`devui_factory_reset`).
+/// 11. Factory reset: UNPAIR (signed with the device's key), then the SDK's data are erased; the key, and with it the
+/// device_id, stays (`devui_factory_reset`).
 pub fn factory_reset() -> Result<()> {
     check(unsafe { sys::devui_factory_reset() })
 }

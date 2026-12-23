@@ -1,4 +1,4 @@
-<!-- pt-BR: d20d764a4981687d -->
+<!-- pt-BR: 88aef9eb62272301 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Remote firmware update (OTA)
 
@@ -401,7 +401,8 @@ the build folder.
 - **The identity on the serial.** 1.9.0 writes at boot the line `devui: identity <device_id> pk=<public key>`. The
   portal reads it before rewriting, to check that the board plugged in is the customer's, and after the factory wrote
   it, for the pre-registration with the label's QR. Without it (a firmware before 1.9.0), the portal reads the identity
-  from the flash's `devui` partition; failing that, it writes with a warning.
+  from the flash's `devui` partition; failing that, it writes with a warning. Since 1.28.0 the line ends in
+  ` product=<mark>` (the first 8 bytes of the SHA-256 of the `project_key`, in hex).
   The line is an INFO of the `devui` tag: an app that lowers the log (`CONFIG_LOG_DEFAULT_LEVEL_WARN`, or
   `esp_log_level_set("devui", ESP_LOG_WARN)`) does not show it, and the factory's pre-registration goes without it;
   keep the `devui` tag at INFO. On the Arduino it always shows.

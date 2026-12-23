@@ -1,9 +1,9 @@
 # Referência da CLI
 
 A CLI do SDK, `tools/devui.py`, empacota a interface (a pasta `web/`), publica e despublica a interface do produto,
-grava as tabelas do banco do produto, publica e implanta o firmware do produto (OTA) e cria a chave de
-assinatura. É só Python 3, com a biblioteca padrão: nada a
-instalar. Cada comando sai com um código, para um CI decidir sem ler a mensagem.
+grava as tabelas do banco do produto, publica e implanta o firmware do produto (OTA), pré-registra a placa ligada no
+cabo e cria a chave de assinatura. É só Python 3, com a biblioteca padrão: nada a instalar (menos o `units`, que usa o
+`pyserial`). Cada comando sai com um código, para um CI decidir sem ler a mensagem.
 
 ```
 python tools/devui.py pack <pasta web> [<saída>] [opções]
@@ -13,6 +13,7 @@ python tools/devui.py tables push <tabelas.json> --project-key pk_... [opções]
 python tools/devui.py tables get --project-key pk_... [opções]
 python tools/devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [opções]
 python tools/devui.py firmware releases|rollout|status|pause|resume|complete|advance ... --project-key pk_... [opções]
+python tools/devui.py units register --port PORTA --project-key pk_... [opções]
 python tools/devui.py keygen <arquivo da chave privada>
 python tools/devui.py pubkey <arquivo da chave privada>
 ```
@@ -185,8 +186,9 @@ python tools/devui.py firmware pause|resume|complete|advance <implantação> --p
 O `publish` manda o `.bin` cru do app (o `build/<projeto>.bin` do ESP-IDF ou o `.bin` do Arduino, nunca o `merged`;
 no máximo 6 MB, o teto da nuvem; se cabe no slot de OTA, quem diz é a placa: a nuvem só oferece a imagem que cabe no
 espaço que ela anuncia). A nuvem confere o cabeçalho da imagem e o chip, exige a versão de segurança
-no piso do produto ou acima, assina o envelope com a chave de firmware do produto e guarda a release seguinte (as 5
-mais novas ficam).
+no piso do produto ou acima, assina o envelope com a chave de firmware do produto e guarda a release seguinte (ficam as 50
+mais novas do produto, dentro de 3 GB de firmware por conta; passando de um dos dois, saem as mais antigas do mesmo
+produto, e o que ainda não couber é recusado; a que está numa implantação e a versão vigente nunca saem).
 
 | Opção do `publish` | O que faz |
 |---|---|
@@ -242,9 +244,16 @@ O `status` sem id lista as implantações do produto; com o id, mostra a implant
 páginas). O resumo diz a fase (`fase 2 de 3, até 6 placas`) e por que ela está pausada: à mão, ou pela parada automática,
 com quantas placas falharam ou reverteram e o limite. `pause` só impede ofertas novas (o download já aceito termina),
 `resume` retoma (depois da parada automática também: retomar aceita as falhas que já houve, e a parada volta a valer
-para as novas), `complete` conclui, liberando o produto para a próxima, e `advance` abre a fase seguinte à mão, sem
+para as novas), `complete` conclui, liberando o produto para a próxima (veja a versão vigente, abaixo), e `advance` abre a fase seguinte à mão, sem
 esperar o tempo mínimo nem as confirmações, para quando as placas da fase aberta ficam desligadas (fica no registro do
 produto; na última fase, ou sem fases, a nuvem responde `409 no_next_phase`).
+
+**A versão vigente do produto.** A implantação do produto inteiro que se conclui bem segue valendo: a placa que chega
+depois, ou que estava desligada, recebe a versão ao conectar, sem implantação nova. O `status` sem id diz qual é e se
+está suspensa. O `complete` também torna a release vigente, quando pelo menos uma placa a confirmou e a implantação não
+parou por falhas: as placas conectadas que as fases ainda não tinham alcançado a recebem na hora. Com `--no-current`,
+não torna. Suspender, retomar e escolher outra release são do portal (Firmware, "Versão vigente"). Uma placa sem conectar
+há 7 dias não segura a conclusão nem a fase.
 
 Cada comando imprime o JSON da nuvem na saída padrão, para o CI ler (o número da release, o id da implantação), e um
 resumo na saída de erro. Publicar e mexer numa implantação pedem uma chave criada por um **administrador** do produto
@@ -264,6 +273,51 @@ portal, com o segundo fator.
 | 9 | nuvem indisponível agora |
 | 10 | a nuvem não aceita token OIDC |
 | 11 | **sem permissão no produto**: a chave é de um desenvolvedor (só o administrador publica e dispara), ou a conta está no Grátis; nada mudou |
+
+## `devui units`
+
+Pré-registra no produto a placa ligada no cabo, sem ninguém copiar o `device_id` à mão. A unidade pré-registrada entra
+no produto seja qual for a conta que a parear, também depois de um reset de fábrica.
+
+```
+python tools/devui.py units register --port COMx --project-key pk_... --key-file ~/.devui-chave-pre --label "SN 0042"
+```
+
+O comando reinicia a placa, lê a linha `identity ...` que o SDK escreve na serial em todo boot, confere o `device_id`
+com a chave pública que veio junto e manda os dois à nuvem. A placa precisa estar com o firmware do produto rodando, com
+o log em nível INFO. Se ela já rodou o firmware de **outro produto**, apague a flash antes de gravar: a identidade antiga
+ainda seria trocada. O comando percebe os dois casos e sai com 12, sem registrar: a placa que avisa na serial que vai
+trocar de identidade, e a que está com o firmware de um produto que não é o do `--project-key`. Este último exige o SDK
+1.28.0 ou mais novo na placa: antes dele, a linha não diz o produto.
+
+| Opção | O que faz |
+|---|---|
+| `--port PORTA` | a porta serial da placa (`COMx`, `/dev/ttyUSB0`); obrigatória |
+| `--project-key pk_...` | o `project_key` do produto; obrigatório |
+| `--key-file ARQ` | um arquivo só com a **chave de pré-registro** (`tfu_...`); `-` a lê da entrada padrão. Sem ele, a variável `DEVUI_PREREG_KEY`. Ela se cria no portal: **Desenvolvedor** > o produto > **Chaves de pré-registro**, e a chave de publicação não serve no lugar dela |
+| `--label TEXTO` | a etiqueta da unidade no portal, até 64 caracteres (o número de série, por exemplo) |
+| `--no-reset` | não reinicia a placa: espera você apertar o botão de reset dela |
+| `--wait S` | segundos de espera pela placa; padrão: 30 |
+| `--baud N` | a velocidade da serial; padrão: 115200 |
+| `--api URL`, `--timeout S` | como nos outros comandos |
+
+É o único comando que precisa de algo além da biblioteca padrão: o `pyserial`, que já vem no ambiente do ESP-IDF e do
+esptool (`python -m pip install pyserial` nos outros). O `device_id` sai na saída padrão, e o resumo, na saída de erro.
+O segredo do QR da etiqueta não é mostrado: gere o QR no portal, no Pré-registro do produto. Rodar de novo na mesma placa
+não muda nada e sai com 0.
+
+| Código | O que houve |
+|---|---|
+| 0 | pré-registrada agora, ou já estava |
+| 1 | resposta fora do esperado (403 da borda, 404 de um `--api` errado) |
+| 2 | uso errado; nada foi enviado |
+| 3 | sem a chave de pré-registro, ou o texto não é uma; nada foi enviado |
+| 4 | chave recusada: errada, de outro produto, vencida, revogada ou conta suspensa |
+| 5 | recusada pela nuvem, com o motivo: a placa já tem dono (aceite-a no portal, em **Placas para reconhecer**), ou o teto de unidades aguardando da conta; nada mudou |
+| 7 | pedidos demais agora (429) |
+| 8 | rede: sem conexão, erro de TLS ou tempo esgotado |
+| 9 | nuvem indisponível agora |
+| 12 | a placa: a porta não abre, falta o `pyserial`, nenhuma linha de identidade válida chegou no prazo, o firmware é de outro produto, ou a placa ainda vai trocar de identidade; nada foi enviado |
 
 ## `devui keygen` e `devui pubkey`
 
@@ -290,6 +344,7 @@ impressão e a chave pública, para registrar no portal (**Desenvolvedor** > o p
 | Variável | No lugar de |
 |---|---|
 | `DEVUI_PUBLISH_KEY` | `--key-file` |
+| `DEVUI_PREREG_KEY` | `--key-file` do `units register` |
 | `DEVUI_SIGN_KEY_FILE` | `--sign-key` do `publish` |
 | `DEVUI_OIDC_TOKEN` | `--oidc-token-file` |
 | `DEVUI_OIDC_AUDIENCE` | `--oidc-audience` |

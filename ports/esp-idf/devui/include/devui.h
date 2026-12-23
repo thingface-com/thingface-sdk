@@ -334,8 +334,9 @@ typedef struct {
      * ESP8266, since 1.24.0, in its sector of the flash), and a boot whose project_key differs (another product, or
      * none where there was one, or one where there was none) does a factory reset as soon as the connection opens: the
      * signed UNPAIR takes the board out of the old account and product, the SDK's data go (the stored Wi-Fi, the
-     * app's, stays), and the board restarts once, with a new device_id (the same with CONFIG_DEVUI_FACTORY_ID) waiting
-     * for a pairing. The first boot with an SDK of before only stores the mark: no board resets by updating the SDK.
+     * app's, stays), and, once the cloud confirms that it has no owner, the board gets a new device_id (the same with
+     * CONFIG_DEVUI_FACTORY_ID) and waits for a pairing: two restarts with an owner, one with none. It is the only
+     * reset that changes the device_id (devui_factory_reset keeps it). The first boot with an SDK of before only stores the mark: no board resets by updating the SDK.
      * false, the default: on. true: the board keeps its identity, owner and product (a product that changes its own
      * key in an update). Added with the P89. */
     bool keep_on_product_change;
@@ -421,14 +422,18 @@ devui_err_t devui_pair_begin(void);
 devui_err_t devui_pair_confirm(void);
 /* 11. Factory reset (spec §6.4): with the SDK running and online, UNPAIR goes to the cloud (which tells the owner),
  * signed with the device's key (F3 T4.13, §13c.9: the cloud checks it before it marks the reset), the connection
- * closes with 1000, and only then the key and the SDK's data (its NVS namespace, but for the clock floor,
- * which stays) are erased and the SDK stops; offline or stopped, it erases at once. DEVUI_EV_UNPAIRED follows, and the
- * next devui_start makes a new key: a new device_id (with CONFIG_DEVUI_FACTORY_ID the factory key stays, in the
- * partition devui_id or in the eFuse, and the device comes back with the same device_id). The app's own data (Wi-Fi,
- * settings) are the app's to erase. Runs
+ * closes with 1000, and only then the SDK's data (its NVS namespace: the owner, the preferences, the local password)
+ * are erased and the SDK stops; offline or stopped, it erases at once. DEVUI_EV_UNPAIRED follows. The key stays (as
+ * the clock floor, and the update's security floor), so the board comes back with the same device_id, the one the
+ * maker pre-registered: to change it, erase the whole flash (the old one stays in its account until it is unlinked in
+ * the portal). The cloud confirms the reset at the next connection: until then nobody opens the board, the old owner
+ * included, and a reset with no internet, or cut by the power, is told again by itself. Only an owner the SDK cannot
+ * name to the cloud (kept by an SDK of before the owner's generation) still changes the key. The app's own data
+ * (Wi-Fi, settings) are the app's to erase. Runs
  * in the SDK's task and waits for it up to 17.5 s, the reset's worst case: the UNPAIR's send on a network with no room
  * (up to 12.5 s), the close (up to 3 s) and the erase. With ESP_ERR_TIMEOUT the reset still ends in the SDK's task:
- * restart only after DEVUI_EV_UNPAIRED, or the key may stay. */
+ * restart only after DEVUI_EV_UNPAIRED: before it, the reset may not have begun (once it did, the next devui_start
+ * ends what a restart cut). */
 devui_err_t devui_factory_reset(void);
 /* 12. The local mode (AP and LAN, F3 T9.1, D21; spec §13g, P77): the board serves its own UI (the bundle of the config),
  * the lib and /_devui/env at http://<its IP>/ on port 80 of every interface the app brought up (the station on the LAN,

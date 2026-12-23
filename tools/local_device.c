@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -569,6 +570,8 @@ int main(int argc, char **argv)
             bind_to = argv[i + 1];
         }
     }
+    /* a browser that closes the tab in the middle of a write: write() says EPIPE, as lwIP does on the board, not a signal */
+    signal(SIGPIPE, SIG_IGN);
     hal.storage.load = s_load;
     hal.storage.store = s_store;
     hal.crypto.random = c_random;

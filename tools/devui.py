@@ -21,6 +21,9 @@ Usage:
                      [--no-phases | --failure-pct P --failure-min N --phase-minutes M] [the same options]
     devui.py firmware status [ROLLOUT] --project-key pk_... [the same options]
     devui.py firmware pause|resume|complete|advance ROLLOUT --project-key pk_... [the same options]
+                     (complete: [--no-current])
+    devui.py units register --port PORT --project-key pk_... [...]  pre-registers the board in the cable
+                     (tools/devui_units.py: its options, its key and its exit code 12)
     devui.py keygen <private key file>             a new Ed25519 signing key (F3 T4.2); prints the public one
     devui.py pubkey <private key file>             the public key of a signing key, to paste in the console
 
@@ -107,7 +110,9 @@ only after it was applied on a pilot board (a rollout to one --device): the clou
 `firmware status` lists the product's rollouts, and `firmware status ROLLOUT` shows one with the state of every board
 (every page, joined); the summary says the phase and why a rollout is paused (by hand, or the automatic stop with its
 rate). `firmware pause`, `resume` and `complete` move it (a paused one only stops new offers: a download already taken
-goes to its end; resuming after the automatic stop accepts the failures so far), and `firmware advance` opens the
+goes to its end; resuming after the automatic stop accepts the failures so far; a rollout to the whole product that is
+completed becomes the product's current version, which the boards that arrive later get, unless --no-current or the
+automatic stop says otherwise), and `firmware advance` opens the
 next phase by hand (D-OTA32: when the boards of the open phase stay off), with no wait. Each prints the
 cloud's JSON on the standard output, for a CI to read (the release's number, the rollout's id), and a summary on the
 error output. Publishing and moving a rollout want a key created by an administrator of the product (a developer's of
@@ -190,7 +195,7 @@ import devui_pack  # noqa: E402
 import devui_sign  # noqa: E402
 
 # The SDK's version (core/include/devui/devui_version.h; tests/test_devui_cli.py keeps them equal)
-VERSION = "1.27.0"
+VERSION = "1.28.0"
 USER_AGENT = (f"devui-cli/{VERSION} (python/{platform.python_version()}; {sys.platform}; "
               "+https://github.com/thingface-com/thingface-sdk)")
 DEFAULT_API = "https://api.thingface.com"
@@ -199,7 +204,7 @@ KEY_ENV = "DEVUI_PUBLISH_KEY"
 # SecretLen): bwk_, the id in 26 characters of lowercase base32, _, and 256 bits in URL-safe base64 with no padding
 # (43 characters)
 KEY_FORMAT = re.compile(r"bwk_[a-z2-7]{26}_[A-Za-z0-9_-]{43}")
-KEY_LOOKALIKE = re.compile(r"bwk_[A-Za-z0-9_-]{8,}")
+KEY_LOOKALIKE = re.compile(r"(?:bwk|tfu)_[A-Za-z0-9_-]{8,}")  # tfu_: the pre-registration key (devui_units.py)
 DVU1_MAGIC = b"DVU1"
 SIGN_KEY_ENV = "DEVUI_SIGN_KEY_FILE"
 OIDC_TOKEN_ENV = "DEVUI_OIDC_TOKEN"
@@ -1150,7 +1155,11 @@ def firmware_refusal(status, headers, raw, what):
                                      f"{' (' + why + ')' if why else ''}",
             "rollout_open": lambda: f"já há uma implantação aberta neste produto ({v.get('rollout')}): conclua-a "
                                     "antes (devui firmware complete)",
-            "release_unavailable": lambda: "a release saiu pela guarda das 5 mais novas e não pode mais ser implantada",
+            "release_unavailable": lambda: "a release saiu pela guarda das mais novas e não pode mais ser usada",
+            "firmware_storage_full": lambda: f"não cabe no teto de firmware da conta: ela guarda {v.get('used')} B de "
+                                             f"{v.get('max')} B, e o envio pede mais {v.get('needed')} B; as releases "
+                                             "deste produto que ainda podem sair não abrem espaço bastante, e nada foi "
+                                             "apagado",
             "unknown_devices": lambda: "placas que não são deste produto: " + ", ".join(
                 str(x) for x in (v.get("devices") or [])[:20]),
             "invalid_target": lambda: f"o alvo é uma placa, uma lista de 1 a {v.get('max')} ou o produto",
@@ -1615,6 +1624,17 @@ def firmware_rollout(a):
     return OK
 
 
+def current_text(c):
+    """The product's current version (22/12), the one the boards that arrive later get, and why it is suspended."""
+    text = f"versão vigente: release {c.get('release')} ({c.get('version')})"
+    if c.get("suspended_at") is None:
+        return text
+    if c.get("suspended_reason") == "failure_rate":
+        return (f"{text}, suspensa pela parada automática: {c.get('stopped_failing')} de {c.get('stopped_population')} "
+                "placas falharam ou reverteram; veja no portal antes de retomar")
+    return f"{text}, suspensa à mão"
+
+
 def firmware_status(a):
     """Without an id, GET .../rollouts (the product's rollouts, the newest first); with one, GET .../rollouts/<id>,
     every page of the boards' state (500 a page, by `next`), joined in one answer."""
@@ -1627,6 +1647,8 @@ def firmware_status(a):
         for r in v["rollouts"][:10]:
             if isinstance(r, dict):
                 say(rollout_line(r), "firmware")
+        if isinstance(v.get("current"), dict):
+            say(current_text(v["current"]), "firmware")
         return OK
     query, units, v = None, [], None
     for _ in range(MAX_ROLLOUT_PAGES):
@@ -1662,15 +1684,21 @@ def firmware_status(a):
 
 
 def firmware_move(a):
-    """POST .../rollouts/<id>/pause|resume|complete|advance (advance: the next phase by hand, D-OTA32)."""
+    """POST .../rollouts/<id>/pause|resume|complete|advance (advance: the next phase by hand, D-OTA32). A completed
+    rollout to the whole product becomes the current version if the cloud says so; --no-current: it does not."""
+    body = (b'{"current":false}', "application/json") if getattr(a, "no_current", False) else (None, None)
     v = firmware_call(a, credential(a, "firmware", True), "POST", ("rollouts", a.rollout, a.action), "implantação recusada",
-                      "rollout")
+                      "rollout", None, *body)
     r = v["rollout"]
     show_json(v)
     done = {"pause": "pausada (as ofertas novas param; o download já aceito termina)", "resume": "retomada",
             "complete": "concluída", "advance": "na fase seguinte, aberta à mão"}[a.action]
     extra = phase_text(r)
     say(f"implantação {r.get('id')} {done}{'; ' + extra if extra else ''}; {counts_text(r)}", "firmware")
+    current = v.get("current")
+    if a.action == "complete" and isinstance(current, dict) and current.get("rollout") == r.get("id"):
+        say(f"a release {r.get('release')} é a versão vigente do produto: as placas abaixo dela a recebem, as conectadas "
+            "agora e as outras ao conectar", "firmware")
     return OK
 
 
@@ -1784,6 +1812,9 @@ def pubkey(path):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["units"]:
+        import devui_units
+        return devui_units.main(argv[1:])
     # the key on the command line is visible in the process list: refused before parsing, never echoed
     if any(KEY_LOOKALIKE.search(x) for x in argv):
         say(f"a chave não vai na linha de comando (fica visível na lista de processos): use a variável {KEY_ENV} ou "
@@ -1806,6 +1837,7 @@ def main(argv=None):
                                              "firmware dele (firmware).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("pack", help="empacota a pasta web/ (as opções do devui_pack.py)", add_help=False)
+    sub.add_parser("units", help="pré-registra no produto a placa ligada no cabo (units register)", add_help=False)
     sub.add_parser("keygen", help="cria uma chave de assinatura Ed25519 num arquivo e mostra a pública")
     sub.add_parser("pubkey", help="mostra a chave pública de uma chave de assinatura")
 
@@ -1935,6 +1967,10 @@ def main(argv=None):
                          ("advance", "abre a fase seguinte à mão, sem esperar (as placas da fase aberta desligadas)")):
         fm = fsub.add_parser(action, allow_abbrev=False, help=text)
         fm.add_argument("rollout", type=pattern_type(ROLLOUT_ID, "o id de uma implantação"))
+        if action == "complete":
+            fm.add_argument("--no-current", action="store_true",
+                            help="não torna a release a versão vigente do produto (a que as placas que chegam depois "
+                                 "recebem)")
         credentials(fm)
     try:
         a = ap.parse_args(argv)

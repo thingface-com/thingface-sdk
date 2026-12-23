@@ -24,9 +24,22 @@ const [cmd, certFile, keyFile, privateIp] = process.argv.slice(2);
 const HTTPS_PORT = 8791;
 const HTTP_PORT = 8792;
 
+function stopBoard(p) {
+  if (process.platform === 'win32') {
+    p.kill();
+    return;
+  }
+  try {
+    process.kill(-p.pid);
+  } catch (e) {
+    if (e.code !== 'ESRCH') throw e; // already gone
+  }
+}
+
 function startBoard() {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, { shell: true, stdio: ['ignore', 'pipe', 'inherit'] });
+    // a process group of its own on Unix: the shell does not pass the signal on, and the board would stay alive
+    const p = spawn(cmd, { shell: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'inherit'] });
     let out = '';
     const log = [];
     p.stdout.on('data', (b) => {
@@ -186,7 +199,7 @@ try {
   console.error(String(e));
   code = 1;
 } finally {
-  board.p.kill();
+  stopBoard(board.p);
   hs.close();
   hp.close();
 }

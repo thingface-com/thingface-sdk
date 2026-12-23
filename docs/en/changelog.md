@@ -1,4 +1,4 @@
-<!-- pt-BR: 2c3372922de31228 -->
+<!-- pt-BR: 380384bc3c1cb982 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,45 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.28.0 (23/12/2026), protocol 1.2
+
+- **CHANGE OF BEHAVIOR: the factory reset keeps the `device_id`** (ESP-IDF, Arduino-ESP32, ESP8266 and Rust).
+  `devui_factory_reset` (`DevUI.factoryReset()`, `devui::factory_reset`) erases the owner and the SDK's data, but no
+  longer the key: the board goes back to the limbo with the same identity. Before, each reset made a new `device_id`,
+  and a board the maker had pre-registered came back as an unknown one, out of the product and with no interface.
+  **Whoever used the reset to change the `device_id` now has to erase the whole flash** (`idf.py erase-flash`,
+  `python -m esptool erase-flash`, or the Arduino IDE's "Erase All Flash").
+- **A reset with no internet reaches the cloud**: the board keeps the notice and sends it, signed, at the next
+  connection. Until the cloud confirms it, nobody opens the board's interface, the previous owner included. A notice
+  lost is sent again, and a reset cut by a restart of the chip ends at the next boot. A power failure right in the middle of
+  the write (20 to 45 ms) has not been measured yet. An old notice, copied, does not reset the next owner.
+- **An ownership ended by a reset never comes back**: the board keeps the highest ownership generation a reset ended,
+  after the confirmation too. If the cloud speaks of the old owner again, the board repeats the notice and opens no
+  session.
+- **The key changes only with another product's firmware** (another `project_key`, as since 1.22.0), now after the
+  cloud confirms that the board left the old account: with an owner, the board restarts twice, not once. One case is
+  left: an owner the board cannot name to the cloud (kept by an SDK of before the ownership's generation, paired and
+  reset before the next connection opened, or announced without a signature to a firmware with an ownership key) still
+  changes the key.
+- **A reset in the same product does not spend another provisioning token:** the cloud remembers that this board used
+  it. A board that was reset goes back to an account by the pairing code, not by itself with the token.
+- **`devui units register`**: reads the identity of the board plugged in the cable and pre-registers it in the product,
+  with the pre-registration key. Nobody copies the `device_id` by hand ([CLI reference](cli.md#devui-units)). The command
+  refuses a board with another product's firmware, and one still about to change its identity because of it.
+- **The identity line on the serial says the product**: `devui: identity <device_id> pk=<public key> product=<mark>`, with
+  the first 8 bytes of the SHA-256 of the `project_key`, in hex. The start of the line is the same, so whoever read it
+  still does.
+- **ESP8266: the reset no longer erases the SDK's sector** when the identity stays: the key no longer leaves the flash
+  during the reset. The notice of a reset made with no internet now waits for the cloud to have it before
+  the socket closes, without holding `loop()`.
+- **`devui firmware` knows the product's current version** (22/12): a rollout to the whole product that ends well stays in
+  force for the board that arrives later. `firmware status` says which one is current and whether it is suspended, and
+  `firmware complete` gets `--no-current`, to complete without making it current. The boards' firmware does not change
+  ([The command line](cli.md)).
+- **Fix: the Rust binding compiles again.** From 1.22.0 to 1.27.0 the `devui` crate did not compile, because a new field
+  of `devui_config_t` (`keep_on_product_change`) was not filled in. It follows the C default: a board flashed with another
+  product's firmware is reset. The crates of `examples/rust` with security advisories were updated too.
 
 ## 1.27.0 (20/12/2026), protocol 1.2
 

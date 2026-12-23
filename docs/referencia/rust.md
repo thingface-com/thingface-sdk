@@ -508,7 +508,7 @@ pub fn pair_confirm() -> Result<()>
 pub fn factory_reset() -> Result<()>
 ```
 
-11. Factory reset: UNPAIR (signed with the device's key), then the key and the SDK's data are erased (`devui_factory_reset`).
+11. Factory reset: UNPAIR (signed with the device's key), then the SDK's data are erased; the key, and with it the device_id, stays (`devui_factory_reset`).
 
 ### `local`
 

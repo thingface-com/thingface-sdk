@@ -2697,11 +2697,17 @@ static int start_conn(void)
 
 static esp_err_t open_nvs(void);
 
-/* Every key of the SDK's NVS namespace except the ones devui_reset_keeps_key keeps: the clock floor (decision of
- * 14/10) and the trust orders' "trust.*" (F2 T10.3: a reset neither undoes the sequence nor moves the device back).
+/* The mark of the firmware's product (P89): the first 8 bytes of the SHA-256 of project_key ("" with none). The factory
+ * reset keeps it, as the key: another product's firmware flashed after a reset is still another product's. */
+#define DEVUI_ESP_PRODUCT_KEY "devui.pkey"
+
+/* Every key of the SDK's NVS namespace except the identity key (unless new_key), the product's mark and the ones
+ * devui_reset_keeps_key keeps: the clock floor (decision of
+ * 14/10), the reset the cloud has not confirmed and the trust orders' "trust.*" (F2 T10.3: a reset neither undoes the
+ * sequence nor moves the device back).
  * One key per pass, with the iterator released before the erase, so it never walks a page being changed; the
  * namespace holds a handful of keys, and the passes are capped. */
-static esp_err_t erase_all_but_kept(void)
+static esp_err_t erase_all_but_kept(bool new_key)
 {
     int pass;
     for (pass = 0; pass < 64; pass++) {
@@ -2710,7 +2716,8 @@ static esp_err_t erase_all_but_kept(void)
         bool found = false;
         esp_err_t r = nvs_entry_find_in_handle(s.nvs, NVS_TYPE_ANY, &it);
         while (r == ESP_OK) {
-            if (nvs_entry_info(it, &info) == ESP_OK && !devui_reset_keeps_key(info.key)) {
+            if (nvs_entry_info(it, &info) == ESP_OK && !devui_reset_keeps_key(info.key) &&
+                strcmp(info.key, DEVUI_ESP_PRODUCT_KEY) != 0 && (new_key || strcmp(info.key, "key") != 0)) {
                 found = true;
                 break;
             }
@@ -2731,17 +2738,24 @@ static esp_err_t erase_all_but_kept(void)
     return ESP_FAIL;
 }
 
-/* The key and the SDK's data (its NVS namespace: the key, the server's window, the pairing base, the owner and its
- * generation), but not
- * the clock floor, which stays in the NVS and in RAM: a reset device still refuses a certificate that ended before it
- * (decision of 14/10). */
-static devui_err_t erase_identity(void)
+static const devui_storage_t s_reset_storage = {.load = st_load, .store = st_store};
+
+/* What devui_reset_begin has to know of this build: the factory identity outlives DEVUI_RESET_NEW_KEY too. */
+#if CONFIG_DEVUI_FACTORY_ID
+#define DEVUI_ESP_RESET_HOW DEVUI_RESET_FIXED_ID
+#else
+#define DEVUI_ESP_RESET_HOW 0u
+#endif
+
+/* The SDK's data (its NVS namespace: the server's window, the pairing base, the owner and its generation), and the key
+ * only with DEVUI_RESET_NEW_KEY (devui_reset_begin): the identity outlives the reset (spec §6.4). The clock floor stays
+ * in the NVS and in RAM too: a reset device still refuses a certificate that ended before it (decision of 14/10). */
+static devui_err_t erase_data(devui_reset_t kind)
 {
-    esp_err_t r = open_nvs();
-    if (r != ESP_OK) {
-        return r;
+    esp_err_t r = erase_all_but_kept(kind == DEVUI_RESET_NEW_KEY);
+    if (r == ESP_OK && devui_reset_end(&s_reset_storage) != DEVUI_OK) {
+        r = ESP_FAIL; /* the next devui_start erases again (devui_reset_unfinished) */
     }
-    r = erase_all_but_kept();
     memset(s.d, 0, sizeof s.d);
     memset(s.pub, 0, sizeof s.pub);
     if (r == ESP_OK) {
@@ -2753,15 +2767,36 @@ static devui_err_t erase_identity(void)
         ESP_LOGW(TAG, "reset de fábrica: dados do SDK apagados; a chave de fábrica fica (%s); o piso de relógio fica",
                  key_where());
 #else
-        ESP_LOGW(TAG, "reset de fábrica: chave e dados do SDK apagados; o piso de relógio fica");
+        ESP_LOGW(TAG, "reset de fábrica: %s; o piso de relógio fica",
+                 kind == DEVUI_RESET_NEW_KEY ? "chave e dados do SDK apagados (identidade nova)"
+                                             : "dados do SDK apagados; a identidade (device_id) fica");
 #endif
+        if (kind == DEVUI_RESET_OWED) {
+            ESP_LOGW(TAG, "reset de fábrica: a nuvem confirma na próxima conexão; até lá ninguém abre a placa");
+        }
         emit(DEVUI_EV_UNPAIRED, 0, 0, false, 0);
     }
     return r;
 }
 
-/* The mark of the firmware's product (P89): the first 8 bytes of the SHA-256 of project_key ("" with none). */
-#define DEVUI_ESP_PRODUCT_KEY "devui.pkey"
+/* The erase of a factory reset with no SDK running (stopped, or never started) */
+static devui_err_t erase_stopped(void)
+{
+    esp_err_t r = open_nvs();
+    return r != ESP_OK ? r : erase_data(devui_reset_begin(&s_reset_storage, DEVUI_ESP_RESET_HOW));
+}
+
+/* A power cut in the middle of a factory reset (spec §6.4): it ends here, before the key is read. */
+static esp_err_t reset_resume(void)
+{
+    devui_reset_t kind = devui_reset_unfinished(&s_reset_storage);
+    if (kind == DEVUI_RESET_NONE) {
+        return ESP_OK;
+    }
+    ESP_LOGW(TAG, "reset de fábrica interrompido: termina agora");
+    return erase_data(kind);
+}
+
 static void product_mark(uint8_t out[8])
 {
     uint8_t h[32];
@@ -2806,15 +2841,26 @@ static void product_check(void)
         product_mark_store();
         return;
     }
+    /* `devui units register` reads the second (tools/devui_units.py, OTHER_PRODUCT): that identity is about to go */
+#if CONFIG_DEVUI_FACTORY_ID
+    ESP_LOGW(TAG, "firmware de outro produto: assim que a conexão abrir, a placa sai da conta e do produto antigos; a "
+                  "identidade de fábrica fica");
+#else
     ESP_LOGW(TAG, "firmware de outro produto: reset de fábrica assim que a conexão abrir (a placa sai da conta e do "
-                  "produto antigos e reinicia uma vez)");
+                  "produto antigos, e só então a identidade é trocada)");
+#endif
     s.product_reset = true;
 }
 
 /* The factory reset in the SDK's task (spec §6.4): UNPAIR if online, the close with 1000, and the erase only once that
- * close returned (or after DEVUI_ESP_CLOSE_WAIT_MS, if the closer is stuck). */
-static devui_err_t reset_in_task(void)
+ * close returned (or after DEVUI_ESP_CLOSE_WAIT_MS, if the closer is stuck). What it is (devui_reset_begin) goes to
+ * the NVS before all of it, so a power cut anywhere here is finished by the next start. how: DEVUI_RESET_PRODUCT, or 0;
+ * *kind says what it was. */
+static devui_err_t reset_in_task(uint8_t how, devui_reset_t *kind)
 {
+    *kind = devui_reset_begin(&s_reset_storage,
+                              (uint8_t)(how | DEVUI_ESP_RESET_HOW |
+                                        (s.running && s.conn->owner_unknown ? DEVUI_RESET_UNKNOWN : 0u)));
 #if CONFIG_DEVUI_LOCAL
     devui_esp_local_stop(); /* the tabs close before the password is erased with the rest */
 #endif
@@ -2846,7 +2892,7 @@ static devui_err_t reset_in_task(void)
         s.running = false;
         s.status = DEVUI_STATUS_STOPPED;
     }
-    return erase_identity();
+    return erase_data(*kind);
 }
 
 /* --- the simple database (P82, spec §13k; T17.3) ------------------------------------------------------------------ */
@@ -3094,7 +3140,8 @@ static devui_err_t run_call(uint8_t kind)
 {
     int rc;
     if (kind == EV_RESET) {
-        return reset_in_task();
+        devui_reset_t what;
+        return reset_in_task(0u, &what);
     }
     if (!s.running) {
         return ESP_ERR_INVALID_STATE;
@@ -3466,11 +3513,19 @@ static void handle(ev_t *e, uint32_t conn)
         break;
     case EV_PRODUCT_RESET:
         if (s.product_reset && s.running) {
+            devui_reset_t kind;
             s.product_reset = false;
             ESP_LOGW(TAG, "firmware de outro produto: reset de fábrica (UNPAIR assinado)");
-            if (reset_in_task() == ESP_OK) {
-                product_mark_store(); /* after the erase: the mark of the firmware that runs */
-                ESP_LOGW(TAG, "firmware de outro produto: reiniciando com identidade nova");
+            /* with an owner, only its data go: the key, and the old mark, stay until the cloud says it has no owner
+             * (the next connection, at READY), so a notice lost is told again. Then this runs again, and the key goes */
+            if (reset_in_task(DEVUI_RESET_PRODUCT, &kind) == ESP_OK) {
+                if (kind == DEVUI_RESET_NEW_KEY) {
+                    product_mark_store(); /* after the erase: the mark of the firmware that runs */
+                }
+                ESP_LOGW(TAG, "firmware de outro produto: reiniciando %s",
+                         kind != DEVUI_RESET_NEW_KEY ? "para confirmar a saída da conta antiga"
+                         : DEVUI_ESP_RESET_HOW != 0u ? "sem dono; a identidade de fábrica fica"
+                                                     : "com identidade nova");
                 esp_restart();
             }
             ESP_LOGE(TAG, "firmware de outro produto: o reset falhou; tenta de novo no próximo boot");
@@ -4033,6 +4088,10 @@ devui_err_t devui_start(const devui_config_t *cfg)
     if (r != ESP_OK) {
         return r;
     }
+    r = reset_resume(); /* a factory reset cut in the middle ends first */
+    if (r != ESP_OK) {
+        return r;
+    }
     product_check(); /* P89: the firmware of another product */
 #if CONFIG_DEVUI_TEST_HOOKS
     test_hooks_load();
@@ -4121,7 +4180,8 @@ devui_err_t devui_start(const devui_config_t *cfg)
     key_store(&s.cc.key_scheme, &s.cc.key_signals);
     ESP_LOGI(TAG, "KEY_STORE: esquema %u, sinais 0x%02x", (unsigned)s.cc.key_scheme, (unsigned)s.cc.key_signals);
     s.cc.project_key = s.cfg.project_key;
-    s.cc.provision_token = s.cfg.provision_token;
+    /* a board about to change its identity (P89) does not spend the account's token on the old one */
+    s.cc.provision_token = s.product_reset ? NULL : s.cfg.provision_token;
     s.cc.max_rx_frame = DEVUI_ESP_MAX_FRAME;
     s.cc.max_rx_msg = DEVUI_ESP_MAX_MSG;
     s.cc.session_window = DEVUI_ESP_SESSION_WINDOW;
@@ -4680,7 +4740,7 @@ devui_err_t devui_factory_reset(void)
     if (s.task != NULL && s.running) {
         return call_task(EV_RESET);
     }
-    return erase_identity(); /* stopped, or never started: nothing to tell the cloud */
+    return erase_stopped(); /* stopped, or never started: the cloud is told at the next connection */
 }
 
 devui_err_t devui_vault_psk_text(char *out, size_t size)

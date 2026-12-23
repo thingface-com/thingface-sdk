@@ -120,7 +120,7 @@ void controls_command(char *line)
         }
         return;
     }
-    if (strcmp(line, "devui-test-reset") == 0) { /* F1 T2.6: factory reset, then a boot with a new key */
+    if (strcmp(line, "devui-test-reset") == 0) { /* F1 T2.6: factory reset, then a boot with the same key */
         int64_t t0 = esp_timer_get_time();
         esp_err_t r = devui_factory_reset();
         ESP_LOGW(TAG, "comando: reset de fábrica (%s) em %lld ms, reiniciando", esp_err_to_name(r),

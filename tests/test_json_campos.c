@@ -118,6 +118,7 @@ static void test_string_hostile(void)
     CHECK(str("{\"nome\":\"\\ud83d\"}", "nome", out, sizeof out) == JC_BAD);    /* a lone high surrogate */
     CHECK(str("{\"nome\":\"\\ude00\"}", "nome", out, sizeof out) == JC_BAD);    /* a lone low one */
     CHECK(str("{\"nome\":\"\\ud83d\\u0041\"}", "nome", out, sizeof out) == JC_BAD);
+    CHECK(str("{\"nome\":\"\\ud83d/ude00\"}", "nome", out, sizeof out) == JC_BAD); /* the low half without its \\ */
     CHECK(str("{\"nome\":\"\\u00g0\"}", "nome", out, sizeof out) == JC_BAD);
     CHECK(str("{\"nome\":\"\\u00e\"}", "nome", out, sizeof out) == JC_BAD);
     CHECK(str("{\"nome\":\"\\x41\"}", "nome", out, sizeof out) == JC_BAD);
@@ -128,6 +129,8 @@ static void test_string_hostile(void)
     CHECK(str("{\"nome\":\"\xf4\x90\x80\x80\"}", "nome", out, sizeof out) == JC_BAD); /* past U+10FFFF */
     /* a control character escaped in another member's string is fine: only the value asked for is a name */
     CHECK(str("{\"x\":\"a\\nb\",\"nome\":\"ok\"}", "nome", out, sizeof out) == 2);
+    /* but a raw one there is no JSON at all: the document is refused, though the value asked for is fine */
+    CHECK(str("{\"x\":\"a\tb\",\"nome\":\"ok\"}", "nome", out, sizeof out) == JC_BAD);
     /* the value of another type */
     CHECK(str("{\"nome\":3}", "nome", out, sizeof out) == JC_BAD);
     CHECK(str("{\"nome\":null}", "nome", out, sizeof out) == JC_BAD);

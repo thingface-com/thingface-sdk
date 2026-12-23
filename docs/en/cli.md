@@ -1,11 +1,11 @@
-<!-- pt-BR: 02d9ac491c74ad23 -->
+<!-- pt-BR: a61d020b6a48379c -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # CLI reference
 
 The SDK's CLI, `tools/devui.py`, packs the interface (the `web/` folder), publishes and unpublishes the product's
-interface, writes the tables of the product's database, publishes and rolls out the product's firmware (OTA)
-and makes the signing key. It is Python 3 alone, with the
-standard library: nothing to install. Each command exits with a code, so a CI decides without reading the message.
+interface, writes the tables of the product's database, publishes and rolls out the product's firmware (OTA),
+pre-registers the board plugged in the cable and makes the signing key. It is Python 3 alone, with the
+standard library: nothing to install (but for `units`, which uses `pyserial`). Each command exits with a code, so a CI decides without reading the message.
 Its messages are in Portuguese.
 
 ```
@@ -16,6 +16,7 @@ python tools/devui.py tables push <tabelas.json> --project-key pk_... [options]
 python tools/devui.py tables get --project-key pk_... [options]
 python tools/devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [options]
 python tools/devui.py firmware releases|rollout|status|pause|resume|complete|advance ... --project-key pk_... [options]
+python tools/devui.py units register --port PORT --project-key pk_... [options]
 python tools/devui.py keygen <private key file>
 python tools/devui.py pubkey <private key file>
 ```
@@ -194,7 +195,8 @@ python tools/devui.py firmware pause|resume|complete|advance <rollout> --project
 one; at most 6 MB, the cloud's ceiling; whether it fits the OTA slot, the board says: the cloud only offers an image
 that fits the space it announces). The cloud checks the image's header and the chip, demands the security
 version at the product's floor or above, signs the envelope with the product's firmware key and keeps the next release
-(the 5 newest stay).
+(the product's 50 newest stay, within 3 GB of firmware per account; past either one, the oldest of the same product
+leave, and what still does not fit is refused; one in a rollout and the current version never leave).
 
 | `publish` option | What it does |
 |---|---|
@@ -250,10 +252,18 @@ board: before that, the cloud answers `409 pilot_required`, and the CLI says the
 (every page). The summary says the phase (`fase 2 de 3, até 6 placas`) and why it is paused: by hand, or by the
 automatic stop, with how many boards failed or reverted and the limit. `pause` only stops new offers (a download
 already taken goes to its end), `resume` resumes (after the automatic stop too: resuming accepts the failures so far,
-and the stop applies again to new ones), `complete` completes it, freeing the product for the next one, and `advance`
+and the stop applies again to new ones), `complete` completes it, freeing the product for the next one (see the current
+version, below), and `advance`
 opens the next phase by hand, without waiting for the minimum time or the confirmations, for when the boards of the
 open phase stay off (it goes in the product's log; in the last phase, or with no phases, the cloud answers
 `409 no_next_phase`).
+
+**The product's current version.** A rollout to the whole product that ends well stays in force: a board that arrives
+later, or that was off, gets the version when it connects, with no new rollout. `status` with no id says which one it is
+and whether it is suspended. `complete` makes the release the current one too, when at least one board confirmed it and
+the rollout did not stop because of failures: the connected boards the phases had not reached yet get it right away. With
+`--no-current`, it does not. Suspending, resuming and choosing another release are in the portal (Firmware, "Current
+version"). A board that has not connected for 7 days does not hold the completion nor the phase.
 
 Each command prints the cloud's JSON on the standard output, for the CI to read (the release's number, the rollout's
 id), and a summary on the standard error. Publishing and moving a rollout want a key created by an **administrator** of
@@ -273,6 +283,52 @@ the portal only, with the second factor.
 | 9 | the cloud is unavailable now |
 | 10 | the cloud takes no OIDC token |
 | 11 | **no permission on the product**: the key is a developer's (only the administrator publishes and starts a rollout), or the account is on the Grátis; nothing changed |
+
+## `devui units`
+
+Pre-registers in the product the board plugged in the cable, with nobody copying the `device_id` by hand. A
+pre-registered unit enters the product whatever account pairs it, also after a factory reset.
+
+```
+python tools/devui.py units register --port COMx --project-key pk_... --key-file ~/.devui-prereg-key --label "SN 0042"
+```
+
+The command restarts the board, reads the `identity ...` line the SDK writes on the serial at every boot, checks the
+`device_id` against the public key that came with it and sends both to the cloud. The board must be running the product's
+firmware, with the log at the INFO level. If it ever ran **another product's** firmware, erase the flash before writing
+this one: the old identity would still be changed. The command notices both cases and exits with 12, registering nothing:
+the board that says on the serial that it is about to change its identity, and the one running the firmware of a product
+other than `--project-key`'s. The latter needs the SDK 1.28.0 or later on the board: before it, the line does not say the
+product.
+
+| Option | What it does |
+|---|---|
+| `--port PORT` | the board's serial port (`COMx`, `/dev/ttyUSB0`); required |
+| `--project-key pk_...` | the product's `project_key`; required |
+| `--key-file FILE` | a file with the **pre-registration key** alone (`tfu_...`); `-` reads it from the standard input. Without it, the variable `DEVUI_PREREG_KEY`. It is created in the portal: **Desenvolvedor** > the product > **Chaves de pré-registro**, and the publication key does not do in its place |
+| `--label TEXT` | the unit's label in the portal, up to 64 characters (the serial number, for instance) |
+| `--no-reset` | does not restart the board: waits for you to press its reset button |
+| `--wait S` | seconds to wait for the board; default: 30 |
+| `--baud N` | the serial's speed; default: 115200 |
+| `--api URL`, `--timeout S` | as in the other commands |
+
+It is the only command that needs something beyond the standard library: `pyserial`, which the environments of the
+ESP-IDF and of esptool already bring (`python -m pip install pyserial` elsewhere). The `device_id` goes to the standard
+output, and the summary to the error output. The secret of the label's QR is not shown: make the QR in the portal, in the
+product's **Pré-registro**. Running it again on the same board changes nothing and exits with 0.
+
+| Code | What happened |
+|---|---|
+| 0 | pre-registered now, or already was |
+| 1 | an unexpected answer (403 of the edge, 404 of a wrong `--api`) |
+| 2 | wrong usage; nothing was sent |
+| 3 | no pre-registration key, or the text is not one; nothing was sent |
+| 4 | key refused: wrong, of another product, expired, revoked or the account suspended |
+| 5 | refused by the cloud, with the reason: the board already has an owner (accept it in the portal, in **Placas para reconhecer**), or the account's ceiling of units waiting; nothing changed |
+| 7 | too many requests now (429) |
+| 8 | network: no connection, TLS error or time out |
+| 9 | cloud unavailable now |
+| 12 | the board: the port does not open, `pyserial` is missing, no valid identity line came in time, the firmware is another product's, or the board is still about to change its identity; nothing was sent |
 
 ## `devui keygen` and `devui pubkey`
 
@@ -299,6 +355,7 @@ fingerprint and the public key of a key that already exists. The private key nev
 | Variable | Instead of |
 |---|---|
 | `DEVUI_PUBLISH_KEY` | `--key-file` |
+| `DEVUI_PREREG_KEY` | `--key-file` of `units register` |
 | `DEVUI_SIGN_KEY_FILE` | `publish`'s `--sign-key` |
 | `DEVUI_OIDC_TOKEN` | `--oidc-token-file` |
 | `DEVUI_OIDC_AUDIENCE` | `--oidc-audience` |

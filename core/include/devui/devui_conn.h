@@ -88,6 +88,11 @@ extern "C" {
  * They survive the factory reset, as the trust orders: a reset must not take the device back to a key the cloud
  * retired (devui_reset_keeps_key). */
 #define DEVUI_STORE_OWNER_KEYS_KEY "devui.okeys"
+/* The factory reset (spec §6.4): u8 flags (the erase begun, the notice the cloud has not confirmed, an owner whose
+ * generation never came), then the highest generation of the ownerships a reset ended (u32; 0: none). It survives the
+ * reset, which wrote it (devui_reset_begin), and the generation its confirmation too: that ownership never comes back. */
+#define DEVUI_STORE_RESET_KEY "devui.rst"
+#define DEVUI_RESET_STORE_LEN 5u
 #define DEVUI_OWNER_KEYS_STORE_MAX (4u + 2u * 65u)
 /* The account's preferences of the last PREFS accepted (T20.1 of the time zone, spec §13l.2, P83), for the local mode
  * and for a boot with no cloud: u8 length and the TIME_ZONE, the same for the POSIX_TZ, then for the LOCALE, 6 to
@@ -662,6 +667,15 @@ typedef struct devui_conn_s {
     uint8_t okeys[2][65];
     bool unown_kept;        /* P72 B: the last HELLO_ACK said OWNED = 0 with no UNOWN_SIG that verifies, and the device
                              * kept its owner: owned for what it does (no code), no session from the cloud meanwhile */
+    bool reset_owed;        /* a factory reset the cloud has not confirmed (DEVUI_STORE_RESET_KEY): no READY with the
+                             * owner that ended */
+    bool reset_limbo;       /* the cloud's last word was OWNED = 0, but not signed (owner keys): reset_owed stays */
+    uint32_t reset_gen;     /* the generation of that owner, kept after the cloud confirmed (0: no reset ended one): only
+                             * a generation above it is another owner (gen_ended) */
+    bool owner_unknown;     /* the cloud told of an owner whose generation the device does not have yet (PAIR RESULT 0,
+                             * or owner_unsigned): in DEVUI_STORE_RESET_KEY too, for a reset before it comes */
+    bool unpair_sent;       /* the connection is closing right after an UNPAIR: a transport whose close may drop what it
+                             * has not sent yet (the ESP8266's) waits for it to leave first */
     bool owner_stored;      /* the last change of owner (owner_set) reached the storage (P88: a limbo not stored
                              * never forgets the network) */
     bool forget_wifi;       /* P88: the HELLO_ACK being read asked to forget the network and the request was taken;
@@ -942,13 +956,16 @@ size_t devui_pair_line(char out[DEVUI_PAIR_LINE_MAX], const char *code, uint16_t
 /* The identity's contract line on the serial (the hub's proposal of 24/11/2026, recording through the portal, T48.2):
  * "identity <device_id> pk=<public key>", the device_id of 26 characters of base32 in lower case and the P-256 public
  * key of 65 bytes (uncompressed, 04 first) in 130 hex digits in lower case. The core writes it to the log
- * (DEVUI_LOG_INFO) at each start of the SDK, in devui_conn_init, after the key is read; it is no secret (the public key and its id). A port
+ * (DEVUI_LOG_INFO) at each start of the SDK, in devui_conn_init, after the key is read; it is no secret (the public key and its id).
+ * With a project_key in the firmware, " product=" follows, and 16 hex digits: the first 8 bytes of its SHA-256 (1.28.0:
+ * the CLI refuses the board of another product). Only at the end, so a reader of before finds what it looks for. A port
  * that prints the log with the tag "devui" gives "devui: identity ..."; the Arduino shell prints it like the pairing
  * code's line. The portal reads it from the USB before it writes a board (whose board it is) and after the factory wrote
  * one (the pre-registration) with `identity ([a-z2-7]{26}) pk=([0-9a-f]{130})`: changing it breaks the boards already
  * sold. The length, or 0 and "" with an id that is not 26 characters of base32 or a key that does not start with 04. */
-#define DEVUI_IDENTITY_LINE_MAX 170u /* "identity " 9 + 26 + " pk=" 4 + 130 and the NUL */
-size_t devui_identity_line(char out[DEVUI_IDENTITY_LINE_MAX], const char *device_id_b32, const uint8_t pubkey[65]);
+#define DEVUI_IDENTITY_LINE_MAX 195u /* "identity " 9 + 26 + " pk=" 4 + 130 + " product=" 9 + 16 and the NUL */
+size_t devui_identity_line(char out[DEVUI_IDENTITY_LINE_MAX], const char *device_id_b32, const uint8_t pubkey[65],
+                           const uint8_t product[8]); /* NULL: no project_key, no " product=" */
 /* A new code, with the DEVUI_PAIR_EV_CODE event, sent in PAIR CODE once the connection is ready in the limbo, and then
  * kept alive: renewed 10 s before it ends, sent again on a reconnection, and sent again after RETRY_AFTER_MS when the
  * cloud refuses it with 4429 (more than one CODE a minute). Offline it is born at once, so the app can show it (and its
@@ -967,14 +984,41 @@ int devui_conn_pair_confirm(devui_conn_t *c);
  * none; F3 T4.13, P75; if signing fails, logged, the UNPAIR goes without it),
  * then the close with 1000, and no more attempts; the account's preferences leave the RAM (P83). DEVUI_OK when UNPAIR
  * went out; DEVUI_ERR_STATE when not ready
- * (nothing was sent). The caller erases the key and the data only after this returns. */
+ * (nothing was sent). The caller erases the data only after this returns (devui_reset_begin says the order). */
 int devui_conn_unpair(devui_conn_t *c);
-/* The factory reset erases every key of the SDK's storage (the key, the window, the pairing base, the owner and its
- * generation) except the ones this says to keep: the clock floor, so a reset device still refuses a certificate that
- * ended before it (decision of 14/10), and what it keeps of the trust orders (DEVUI_STORE_TRUST_PREFIX), so a reset
- * neither undoes the sequence (an old order would apply again) nor moves the device back to an endpoint an order left
- * (F2 T10.3). */
+/* The factory reset erases every key of the SDK's storage (the window, the pairing base, the owner and its generation;
+ * the identity key, the port's to keep, only when devui_reset_begin says so) except the ones this says to keep: the
+ * clock floor, so a reset device still refuses a certificate that ended before it (decision of 14/10), what it keeps
+ * of the trust orders (DEVUI_STORE_TRUST_PREFIX), so a reset neither undoes the sequence (an old order would apply
+ * again) nor moves the device back to an endpoint an order left (F2 T10.3), and the reset the cloud has not confirmed
+ * (DEVUI_STORE_RESET_KEY). */
 bool devui_reset_keeps_key(const char *key);
+/* The factory reset keeps the identity key (so the device_id, and the maker's pre-registration of it, last the board's
+ * life), and works with no internet: the cloud, which still has the old owner, is told at the next connection, by an
+ * UNPAIR signed with the generation that ended, sent in place of READY at each connection until a HELLO_ACK says there
+ * is no owner (or another one, of a later generation: the cloud's only rise). Meanwhile the HELLO announces no session.
+ * After it too, a HELLO_ACK that brings back a generation up to that one gets the UNPAIR again. The port's order, with
+ * its storage:
+ *   1. devui_reset_begin: decides and writes DEVUI_STORE_RESET_KEY, before anything else;
+ *   2. devui_conn_unpair, when the SDK runs (online, the cloud hears it now);
+ *   3. erases every key but devui_reset_keeps_key's and its own (the identity key too, with DEVUI_RESET_NEW_KEY);
+ *   4. devui_reset_end.
+ * At each start, before it reads the key, devui_reset_unfinished: other than DEVUI_RESET_NONE, a power cut left 3
+ * undone, and the port does 3 and 4 again with what it answers. */
+typedef enum {
+    DEVUI_RESET_NONE = 0,    /* devui_reset_unfinished: no reset in the middle */
+    DEVUI_RESET_CLEAN = 1,   /* no owner to tell the cloud of: the key stays */
+    DEVUI_RESET_OWED = 2,    /* the key stays, and signs the notice at the next connection */
+    DEVUI_RESET_NEW_KEY = 3, /* the key goes too: another product's firmware, or an owner the notice cannot name */
+} devui_reset_t;
+/* how, bits: */
+#define DEVUI_RESET_PRODUCT 0x01u  /* another product's firmware (P89): a new key once no owner is left to tell */
+#define DEVUI_RESET_UNKNOWN 0x02u  /* devui_conn_t.owner_unknown: what the storage may not have kept */
+#define DEVUI_RESET_FIXED_ID 0x04u /* a factory identity: DEVUI_RESET_NEW_KEY does not change it, so the ownerships that
+                                    * ended are still this device_id's */
+devui_reset_t devui_reset_begin(const devui_storage_t *st, uint8_t how);
+devui_reset_t devui_reset_unfinished(const devui_storage_t *st);
+int devui_reset_end(const devui_storage_t *st);
 
 #if DEVUI_VAULT
 /* The vault mode (cfg.vault; F3 T8.2, P79). The PSK's text for the user (§4: 55 characters of Crockford base32 in 11

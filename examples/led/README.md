@@ -431,9 +431,9 @@ do porte em uso sai no log (`devui: gancho de teste: ...`), e o firmware avisa n
 
 Dois comandos da serial agem na hora, sem gravar nem reiniciar antes (F1 T2.6): `devui-test-press N` aperta o botão
 do pareamento N vezes (`devui_pair_confirm`, 300 ms entre os apertos), depois do `pareamento pelo botão` no log; e
-`devui-test-reset` faz o reset de fábrica (`UNPAIR` se online, fecha com 1000, apaga a chave e o resto do namespace do
-SDK, menos o piso de relógio), loga o resultado e quanto ele levou, e reinicia: a placa volta com outro `device_id` e o
-mesmo piso.
+`devui-test-reset` faz o reset de fábrica (`UNPAIR` se online, fecha com 1000, apaga o dono e os outros dados do SDK,
+menos a chave e o piso de relógio), loga o resultado e quanto ele levou, e reinicia: a placa volta com o mesmo
+`device_id` e o mesmo piso, e sem internet no reset avisa a nuvem na conexão seguinte.
 
 As variantes antigas viram chaves: `heap` = `heap=1`; `fragctl` = `heap=1 fragment=1`; `loop` = `loop=1 heap=1
 measure=1`; `frag24h` = `loop=1 loop_cycles=0 loop_online_s=300 heap=1`; `signdelay` = `measure=1 sign_delay=100`;

@@ -36,9 +36,10 @@ devui_posix_t *devui_posix_new(const devui_posix_config_t *cfg, const uint8_t *s
 void devui_posix_free(devui_posix_t *d);
 
 devui_conn_t *devui_posix_conn(devui_posix_t *d);
-/* The factory reset (spec §6.4): UNPAIR if ready, the close with 1000, and only then the key and the stored data go;
- * the device comes back new, with another key and device_id, stopped (devui_conn_start to connect again). DEVUI_OK, or
- * DEVUI_ERR if the new key was not made. *sent tells whether UNPAIR went out. */
+/* The factory reset (spec §6.4): UNPAIR if ready, the close with 1000, and only then the stored data go; the device comes
+ * back with the same key and device_id, stopped (devui_conn_start to connect again), and tells the cloud of the reset
+ * then, if it has not confirmed it. Another key only with an owner whose generation it never had (devui_reset_begin).
+ * DEVUI_OK, or DEVUI_ERR if that key was not made. *sent tells whether UNPAIR went out. */
 int devui_posix_factory_reset(devui_posix_t *d, bool *sent);
 const char *devui_posix_device_id(devui_posix_t *d);
 

@@ -264,6 +264,8 @@ if(Python3_FOUND)
     add_test(NAME pack COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_pack.py)
     # the publishing CLI (F2 T4.4): pack is the packer's, publish against a fake API of the standard library
     add_test(NAME devui_cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_cli.py)
+    # `devui units register`: the board's identity from a fake serial port, and the pre-registration in a fake API
+    add_test(NAME devui_units COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_units.py)
     # the named actions of the manifest (F3 B18 etapa 3): acoes.json in the packer, the CLI and devui_add_bundle
     add_test(NAME acoes COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
              ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_acoes.py)
@@ -419,6 +421,7 @@ if(CMAKE_CXX_COMPILER)
     # a NOR flash of the test with power cuts
     add_executable(test_store8266 arduino/test_store8266.cpp)
     target_include_directories(test_store8266 PRIVATE ${PROJECT_SOURCE_DIR}/arduino/src ${PROJECT_SOURCE_DIR}/core/include)
+    target_link_libraries(test_store8266 PRIVATE devui_core) # devui_reset_begin over the log
     set_target_properties(test_store8266 PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     target_compile_options(test_store8266 PRIVATE ${arduino_warnings})
     add_test(NAME store8266 COMMAND test_store8266)

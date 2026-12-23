@@ -9,7 +9,8 @@
  * The log: a header (magic), then records of 4 B (tag, length, CRC-16 of tag, length and data) and the data, padded to
  * 4 B; a value is its last record. A store appends (a NOR flash turns 1 into 0 without an erase) unless the value is
  * the same; a full sector is compacted (erased and written again with the last values, the magic last). A record cut
- * by a reset fails its CRC: the walk stops there, and the next store compacts.
+ * by a reset fails its CRC: the walk stops there, and the next store compacts. An empty value reads as none (what a
+ * factory reset appends: store_reset), and a compaction leaves it out.
  *
  * The one risk of a single sector: a reset in the middle of a compaction (the erase, ~50 ms) loses it all, and the
  * board makes a new key at the next start, a new identity. Two rules keep the compactions of a board with an owner,
@@ -19,7 +20,10 @@
  *   - RECONNECT_WINDOW_MS, which the core stores at every HELLO_ACK and the gateway may announce different at each one
  *     (fleet / rate, spec §10), is written only when it moved out of [stored / 2, stored * 5 / 4]: after a restart the
  *     first attempt spreads over at most twice the window, or 4/5 of it, instead of exactly it.
- * With both, a board with an owner writes nothing at a connection that changed nothing; the floor (a new gateway leaf)
+ * And the factory reset that keeps the identity appends instead of compacting (store_reset), as the core's notice of it
+ * (TAG_RESET) does even past half. A compaction of the limbo after it is still that risk, for a board whose product
+ * knows it by its device_id (pre-registered): cut in its ~50 ms, the board is a new one for the product.
+ * With both rules, a board with an owner writes nothing at a connection that changed nothing; the floor (a new gateway leaf)
  * and a change of owner are what remains. */
 
 #include <stddef.h>
@@ -41,7 +45,7 @@ struct StoreFlash {
 constexpr uint32_t ST_MAGIC = 0x31535742u; /* "BWS1" */
 constexpr uint32_t ST_SIZE = 4096u;
 constexpr uint32_t ST_CHUNK = 32u; /* the reads of a value, a piece at a time (aligned, on the stack) */
-constexpr uint8_t ST_TAGS = 17u;
+constexpr uint8_t ST_TAGS = 18u;
 /* the tags: what the port keeps under each key of the core (devui_conn.h) */
 constexpr uint8_t TAG_KEY = 1u;      /* the P-256 key, 32 B */
 constexpr uint8_t TAG_WINDOW = 2u;   /* DEVUI_STORE_WINDOW_KEY, u32 little-endian */
@@ -75,9 +79,14 @@ constexpr uint8_t TAG_FW_FLRING = 16u; /* DEVUI_OTA_KEY_FLRING, 37 B */
  * devui.pkey): the first 8 B of the SHA-256 of project_key ("" with none). The port's own, no key of the core. Added
  * after, as the others: a firmware before it reads it as cut by a reset and drops it at its next store, with what came
  * after it; such a firmware does not look at it anyway, and the next one with it only stores it again (product_check:
- * no mark, no reset). The factory reset drops it: the port stores the running firmware's right after. */
+ * no mark, no reset). The factory reset keeps it, as the key: another product's firmware flashed after a reset is still
+ * another product's; the port stores the new one once the key was changed. */
 constexpr uint8_t TAG_PKEY = 17u;
 constexpr uint8_t PRODUCT_MARK_LEN = 8u;
+/* DEVUI_STORE_RESET_KEY: the factory reset the cloud has not confirmed (devui_reset_begin, spec §6.4). Added after, as
+ * the others; written by the first reset only. A firmware before it (a board flashed back) drops it, and with it the
+ * notice: such a firmware does not tell the cloud of a reset with no internet either. */
+constexpr uint8_t TAG_RESET = 18u;
 constexpr uint8_t OWNER_OWNED = 2u;  /* DEVUI_STORE_OWNER_KEY's value with an owner (devui_conn.h) */
 static_assert(DEVUI_PAIR_BASE_MAX <= 252u && DEVUI_PAIR_BASE_MAX % 4u == 0u, "a record's length is one byte, padded");
 static_assert(DEVUI_OWNER_KEYS_STORE_MAX <= 252u, "a record's length is one byte");
@@ -91,7 +100,7 @@ inline uint8_t tag_max(uint8_t tag)
 {
     static const uint8_t MAX[ST_TAGS] = {32u, 4u, 1u, 4u, 16u, 8u, (uint8_t)DEVUI_PAIR_BASE_MAX,
                                          (uint8_t)DEVUI_OWNER_KEYS_STORE_MAX, 4u, 36u, 7u, 6u, 4u, 40u, 1u,
-                                         (uint8_t)DEVUI_OTA_LEN_FLRING, PRODUCT_MARK_LEN};
+                                         (uint8_t)DEVUI_OTA_LEN_FLRING, PRODUCT_MARK_LEN, (uint8_t)DEVUI_RESET_STORE_LEN};
     return tag >= 1u && tag <= ST_TAGS ? MAX[tag - 1u] : 0u;
 }
 
@@ -104,7 +113,8 @@ inline uint32_t padded(uint32_t len)
 constexpr uint32_t ST_IMAGE = 4u + (4u + 32u) + (4u + 4u) + (4u + 4u) + (4u + 4u) + (4u + 16u) + (4u + 8u) +
                                (4u + DEVUI_PAIR_BASE_MAX) + (4u + ((DEVUI_OWNER_KEYS_STORE_MAX + 3u) & ~3u)) +
                                (4u + 4u) + (4u + 36u) + (4u + 8u) + (4u + 8u) + (4u + 4u) + (4u + 40u) + (4u + 4u) +
-                               (4u + ((DEVUI_OTA_LEN_FLRING + 3u) & ~3u)) + (4u + PRODUCT_MARK_LEN);
+                               (4u + ((DEVUI_OTA_LEN_FLRING + 3u) & ~3u)) + (4u + PRODUCT_MARK_LEN) +
+                               (4u + ((DEVUI_RESET_STORE_LEN + 3u) & ~3u));
 
 struct Store {
     const StoreFlash *fl;
@@ -193,12 +203,12 @@ inline int store_find(Store &st, uint8_t tag, uint32_t *at)
     return len;
 }
 
-/* The last value of tag into buf: its length, -1 when none, -2 when it does not fit cap or the flash did not read. */
+/* The last value of tag into buf: its length, -1 when none (an empty one too), -2 when it does not fit cap or the flash did not read. */
 inline int store_get(Store &st, uint8_t tag, uint8_t *buf, size_t cap)
 {
     uint32_t at = 0, chunk[ST_CHUNK / 4];
     int len = st.open ? store_find(st, tag, &at) : -1;
-    if (len < 0) {
+    if (len <= 0) {
         return -1;
     }
     if ((size_t)len > cap) {
@@ -214,12 +224,13 @@ inline int store_get(Store &st, uint8_t tag, uint8_t *buf, size_t cap)
     return len;
 }
 
-/* Whether tag's last value is val. */
+/* Whether tag's last value is val (an empty one is the same as none). */
 inline bool store_same(Store &st, uint8_t tag, const uint8_t *val, uint8_t len)
 {
     uint32_t at = 0, chunk[ST_CHUNK / 4];
-    if (store_find(st, tag, &at) != len) {
-        return false;
+    int kept = store_find(st, tag, &at);
+    if (kept != len) {
+        return len == 0 && kept < 0;
     }
     for (uint32_t i = 0; i < len; i += ST_CHUNK) {
         uint32_t k = len - i < ST_CHUNK ? len - i : ST_CHUNK;
@@ -258,14 +269,16 @@ inline bool store_compact(Store &st, uint8_t tag, const uint8_t *val, uint8_t le
             continue;
         }
         if (t == tag) {
-            memcpy(img + used + 4, val, len);
-            used += seal(img + used, t, len);
+            if (len > 0) {
+                memcpy(img + used + 4, val, len);
+                used += seal(img + used, t, len);
+            }
             continue;
         }
         /* the last whole value (a walk stops at a cut record: what is before it is whole), read in place */
         uint32_t at = 0;
         int l = store_find(st, t, &at);
-        if (l >= 0) {
+        if (l > 0) {
             if (!st.fl->read(at, img + used + 4, padded((uint32_t)l))) {
                 return false;
             }
@@ -287,11 +300,52 @@ inline bool store_compact(Store &st, uint8_t tag, const uint8_t *val, uint8_t le
     return true;
 }
 
-/* What the factory reset keeps (devui_reset_keeps_key): the clock floor, the owner keys an OWNER_KEY brought and the
- * firmware update's state (the floor of security_version must never go back) */
-inline bool reset_keeps(uint8_t tag)
+/* What the factory reset keeps (devui_reset_keeps_key): the clock floor, the owner keys an OWNER_KEY brought, the
+ * firmware update's state (the floor of security_version must never go back) and the reset the cloud has not confirmed;
+ * and the port's own: the product's mark and, but for a new_key (DEVUI_RESET_NEW_KEY), the identity key */
+inline bool reset_keeps(uint8_t tag, bool new_key)
 {
-    return tag == TAG_FLOOR || tag == TAG_OKEYS || (tag >= TAG_FW_FLOOR && tag <= TAG_FW_FLRING);
+    return tag == TAG_FLOOR || tag == TAG_OKEYS || (tag >= TAG_FW_FLOOR && tag <= TAG_RESET) ||
+           (tag == TAG_KEY && !new_key);
+}
+
+inline bool reset_skips(uint8_t tag)
+{
+    return !reset_keeps(tag, false);
+}
+
+inline bool reset_skips_key(uint8_t tag)
+{
+    return !reset_keeps(tag, true);
+}
+
+/* The factory reset's erase. With the key staying, no compaction (above, the one risk): an empty value is appended for
+ * each value that goes, 4 B each, so a power cut never finds the sector without the key; only a log with no room, or
+ * with a record cut, is compacted. What went stays in the sector's bytes until the next compaction, as any old value
+ * does; with a new identity the compaction erases the old key for real. */
+inline bool store_reset(Store &st, bool new_key)
+{
+    if (!new_key) {
+        bool has[ST_TAGS + 1u] = {false};
+        uint32_t need = 0;
+        store_walk(st, [&](uint8_t t, uint8_t l, uint32_t) { has[t] = l > 0 && reset_skips(t); });
+        for (uint8_t t = 1; t <= ST_TAGS; t++) {
+            need += has[t] ? 4u : 0u;
+        }
+        bool ok = !st.dirty && st.end + need <= ST_SIZE;
+        for (uint8_t t = 1; t <= ST_TAGS && ok; t++) {
+            uint32_t rec = 0;
+            if (has[t]) {
+                seal((uint8_t *)&rec, t, 0);
+                ok = st.fl->write(st.end, &rec, 4);
+                st.end += ok ? 4u : 0u;
+            }
+        }
+        if (ok) {
+            return true;
+        }
+    }
+    return store_compact(st, 0, nullptr, 0, new_key ? reset_skips_key : reset_skips);
 }
 
 /* Whether the last HELLO_ACK said the board has an owner (TAG_OWNER) */
@@ -312,11 +366,14 @@ inline bool store_set(Store &st, uint8_t tag, const uint8_t *val, uint8_t len)
     }
     uint32_t need = 4 + padded(len);
     /* in the limbo, past half the sector: compacted now, while losing it costs no owner; never on the store that gives
-     * the board its owner (that one appends, and the board has an owner with about half of the sector free) */
-    bool early = st.end > ST_SIZE / 2 && !(tag == TAG_OWNER && len == 1 && val[0] == OWNER_OWNED) && !store_owned(st);
+     * the board its owner (that one appends, and the board has an owner with about half of the sector free), nor on the
+     * factory reset's (store_reset) */
+    bool early = st.end > ST_SIZE / 2 && tag != TAG_RESET && !(tag == TAG_OWNER && len == 1 && val[0] == OWNER_OWNED) && !store_owned(st);
     if (!st.dirty && !early && st.end + need <= ST_SIZE) {
         uint32_t rec[(4u + ST_VALUE_MAX) / 4u];
-        memcpy((uint8_t *)rec + 4, val, len);
+        if (len > 0) {
+            memcpy((uint8_t *)rec + 4, val, len);
+        }
         seal((uint8_t *)rec, tag, len);
         if (st.fl->write(st.end, rec, need)) {
             st.end += need;

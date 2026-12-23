@@ -9,6 +9,7 @@
  *   - the buffer of the port (MAX_RX_FRAME + 2 + 125) always holds what ws_next waits for;
  *   - the server's close answered with its code, none when it had none or one that may not go on the wire (RFC 6455
  *     §5.5.1, §7.4; decision 24 of 18/10);
+ *   - the close right after the notice of a factory reset (UNPAIR), inside the SDK's turn: when it may end;
  *   - the 101's Sec-WebSocket-Accept: RFC 6455's example, and a 101 without it, with another or with two refused
  *     (decision 24 of 18/10). */
 
@@ -376,6 +377,34 @@ void test_accept()
     CHECK(!ws_accept_ok(cases[0].head.c_str(), other));
 }
 
+/* The close that waits for the notice of a factory reset (UNPAIR) to arrive, a look at each turn of the SDK */
+void test_linger()
+{
+    constexpr uint32_t ACKED = 2000, LOST = 10000;
+    for (uint32_t t0 : {1000u, 0xFFFFFF00u}) { /* and with millis() turning over in the middle */
+        Linger l = {t0, 0, false};
+        /* not acknowledged: it waits, then it is lost */
+        CHECK(linger_look(&l, false, false, t0, ACKED, LOST) == LINGER_WAIT);
+        CHECK(linger_look(&l, false, false, t0 + 9999u, ACKED, LOST) == LINGER_WAIT);
+        CHECK(linger_look(&l, false, false, t0 + 10000u, ACKED, LOST) == LINGER_LOST);
+        /* the cloud closed before acknowledging it all: lost, at once */
+        l = {t0, 0, false};
+        CHECK(linger_look(&l, false, true, t0 + 5u, ACKED, LOST) == LINGER_LOST);
+        /* acknowledged: the cloud's own close ends it... */
+        l = {t0, 0, false};
+        CHECK(linger_look(&l, true, false, t0 + 300u, ACKED, LOST) == LINGER_WAIT);
+        CHECK(linger_look(&l, true, true, t0 + 350u, ACKED, LOST) == LINGER_DONE);
+        /* ... both in the same look too, */
+        l = {t0, 0, false};
+        CHECK(linger_look(&l, true, true, t0 + 300u, ACKED, LOST) == LINGER_DONE);
+        /* ... or 2 s from the acknowledgement, however late it came */
+        l = {t0, 0, false};
+        CHECK(linger_look(&l, true, false, t0 + 9900u, ACKED, LOST) == LINGER_WAIT);
+        CHECK(linger_look(&l, true, false, t0 + 11899u, ACKED, LOST) == LINGER_WAIT);
+        CHECK(linger_look(&l, true, false, t0 + 11900u, ACKED, LOST) == LINGER_DONE);
+    }
+}
+
 } // namespace
 
 int main()
@@ -384,6 +413,7 @@ int main()
     test_limit();
     test_refused();
     test_close_reply();
+    test_linger();
     test_accept();
     if (failures != 0) {
         std::fprintf(stderr, "%d failure(s)\n", failures);

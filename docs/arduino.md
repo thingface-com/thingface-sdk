@@ -34,7 +34,7 @@ O método é o nome da função C **sem o prefixo `devui_`, em camelCase**: `dev
 | `status()` | `devui_status` | parado, conectando ou online |
 | `pairBegin()` | `devui_pair_begin` | pede um código de pareamento |
 | `pairConfirm()` | `devui_pair_confirm` | confirma o pareamento pelo botão |
-| `factoryReset()` | `devui_factory_reset` | reset de fábrica: avisa a nuvem e apaga a chave |
+| `factoryReset()` | `devui_factory_reset` | reset de fábrica: avisa a nuvem e apaga o dono e os dados do SDK; o `device_id` fica |
 | `local()` | `devui_local` | o modo local ([Modo local](modo-local.md)) |
 | `localSecret(texto, tamanho)` | `devui_local_secret` | a senha local |
 | `localSecretRenew()` | `devui_local_secret_renew` | sorteia outra senha local |

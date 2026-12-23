@@ -7,6 +7,42 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.28.0 (23/12/2026), protocolo 1.2
+
+- **MUDANÇA DE COMPORTAMENTO: o reset de fábrica mantém o `device_id`** (ESP-IDF, Arduino-ESP32, ESP8266 e Rust). O
+  `devui_factory_reset` (`DevUI.factoryReset()`, `devui::factory_reset`) apaga o dono e os dados do SDK, mas não apaga
+  mais a chave: a placa volta ao limbo com a mesma identidade. Antes, cada reset criava um `device_id` novo, e a placa
+  que o fabricante tinha pré-registrado voltava como desconhecida, fora do produto e sem interface.
+  **Quem usava o reset para trocar de `device_id` precisa agora apagar a flash inteira** (`idf.py erase-flash`,
+  `python -m esptool erase-flash`, ou "Erase All Flash" no Arduino IDE).
+- **O reset sem internet chega à nuvem**: a placa guarda o aviso e o manda, assinado, na conexão seguinte. Até a nuvem
+  confirmar, ninguém abre a interface dela, nem o dono anterior. Um aviso perdido é repetido, e um reset
+  interrompido por um reinício do chip termina no boot seguinte. A falta de energia bem no meio da gravação (de 20 a
+  45 ms) ainda não foi medida. Um aviso antigo, copiado, não reseta o dono seguinte.
+- **Uma posse encerrada por reset nunca volta**: a placa guarda a maior geração de posse que um reset encerrou, também
+  depois da confirmação. Se a nuvem voltar a falar no dono antigo, a placa repete o aviso e não abre sessão.
+- **A chave só muda com o firmware de outro produto** (outra `project_key`, como desde a 1.22.0), agora depois que a
+  nuvem confirma que a placa saiu da conta antiga: com dono, a placa reinicia duas vezes, e não uma. Resta um caso: um
+  dono que a placa não consegue nomear à nuvem (guardado por um SDK de antes da geração da posse, pareado e resetado
+  antes de a conexão seguinte abrir, ou anunciado sem assinatura a um firmware com chave de posse) ainda troca a chave.
+- **O reset do mesmo produto não gasta outro token de provisionamento:** a nuvem lembra que aquela placa já o usou. Uma
+  placa resetada volta a uma conta pelo código de pareamento, e não sozinha pelo token.
+- **`devui units register`**: lê a identidade da placa ligada no cabo e a pré-registra no produto, com a chave de
+  pré-registro. Ninguém copia o `device_id` à mão ([Referência da CLI](cli.md#devui-units)). O comando recusa a placa com
+  o firmware de outro produto e a que ainda vai trocar de identidade por causa dele.
+- **A linha de identidade na serial diz o produto**: `devui: identity <device_id> pk=<pública> product=<marca>`, com os 8
+  primeiros bytes do SHA-256 do `project_key`, em hexa. O começo da linha é o mesmo, e quem já a lia continua lendo.
+- **ESP8266: o reset não apaga mais o setor do SDK** quando a identidade fica: a chave não sai mais da flash
+  durante o reset. O aviso do reset feito sem internet agora espera a nuvem recebê-lo antes de o socket fechar,
+  sem segurar o `loop()`.
+- **O `devui firmware` conhece a versão vigente do produto** (22/12): a implantação do produto inteiro que se conclui bem
+  segue valendo para a placa que chega depois. O `firmware status` diz qual é a vigente e se está suspensa, e o
+  `firmware complete` ganha o `--no-current`, para concluir sem torná-la vigente. O firmware das placas não muda
+  ([A linha de comando](cli.md)).
+- **Conserto: o binding Rust volta a compilar.** Da 1.22.0 à 1.27.0 o crate `devui` não compilava, porque um campo novo
+  do `devui_config_t` (`keep_on_product_change`) não era preenchido. Fica no padrão do C: a placa gravada com o firmware
+  de outro produto é resetada. Os crates do `examples/rust` com alerta de segurança também subiram.
+
 ## 1.27.0 (20/12/2026), protocolo 1.2
 
 - **A configuração de Wi-Fi da placa diz a versão da API dela**: o `GET /api/estado` do `devui_wifi` traz agora

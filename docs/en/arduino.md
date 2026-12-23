@@ -1,4 +1,4 @@
-<!-- pt-BR: b9b81fbe5c5b3f93 -->
+<!-- pt-BR: 2783202b0f346d10 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The Arduino library
 
@@ -36,7 +36,7 @@ The method is the C function's name **without the `devui_` prefix, in camelCase*
 | `status()` | `devui_status` | stopped, connecting or online |
 | `pairBegin()` | `devui_pair_begin` | asks for a pairing code |
 | `pairConfirm()` | `devui_pair_confirm` | confirms the pairing by the button |
-| `factoryReset()` | `devui_factory_reset` | factory reset: tells the cloud and erases the key |
+| `factoryReset()` | `devui_factory_reset` | factory reset: tells the cloud and erases the owner and the SDK's data; the `device_id` stays |
 | `local()` | `devui_local` | the local mode ([Local mode](modo-local.md)) |
 | `localSecret(text, size)` | `devui_local_secret` | the local password |
 | `localSecretRenew()` | `devui_local_secret_renew` | draws another local password |

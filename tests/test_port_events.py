@@ -12,7 +12,9 @@ preprocessor that keeps only the code of that build (an #if on anything else kee
 2. every EV_* that call_task / call_task_with queue is in the case group that runs run_call and gives call_done (the
    caller waits on it).
 The checks are also run against copies of the source with a case taken out, moved under another #if, or moved out of
-the run_call group: each must be refused (the control that the check finds what it looks for)."""
+the run_call group: each must be refused (the control that the check finds what it looks for).
+
+And the order of the factory reset in this port and in the ESP8266's (ResetOrder)."""
 
 import itertools
 import os
@@ -260,6 +262,55 @@ class PortEvents(unittest.TestCase):
         self.assertEqual(build(text, {"CONFIG_DEVUI_Y"}).split(), ["a", "c", "e", "f"])
         self.assertEqual(build(text, set()).split(), ["a", "d", "e", "f"])
         self.assertEqual(build("#if !CONFIG_DEVUI_X && CONFIG_DEVUI_Y\ng\n#endif\n", {"CONFIG_DEVUI_Y"}).split(), ["g"])
+
+
+class ResetOrder(unittest.TestCase):
+    """The order the factory reset asks of the two boards' ports (devui_conn.h, devui_reset_begin; spec §6.4): what it is
+    goes to the storage before the UNPAIR and the erase; the start ends one that was cut before it looks at the product
+    and at the key; and the mark of another product's firmware is stored only once the key was changed."""
+
+    ESP8266 = os.path.join(ROOT, "arduino", "src", "devui_esp8266.cpp")
+
+    def body(self, src, name):
+        m = re.search(r"^[\w ]*\b%s\([^;{]*\)\s*\{" % name, src, re.M)
+        self.assertIsNotNone(m, name)
+        b0, b1 = block(src, m.start())
+        return src[b0:b1]
+
+    def in_order(self, text, *names):
+        at = [text.find(x) for x in names]
+        self.assertNotIn(-1, at, names)
+        self.assertEqual(at, sorted(at), names)
+
+    def test_the_order(self):
+        for path, run in ((PORT, "reset_in_task"), (self.ESP8266, "factory_reset")):
+            with self.subTest(os.path.basename(path)), open(path, encoding="utf-8") as f:
+                src = strip_comments(f.read())
+                self.in_order(self.body(src, "devui_start"), "reset_resume()", "product_check()", "load_or_create_key()")
+                self.in_order(self.body(src, run), "devui_reset_begin(", "devui_conn_unpair(", "return erase_data(*kind)")
+                self.in_order(self.body(src, "erase_data"), "kind == DEVUI_RESET_NEW_KEY", "devui_reset_end(",
+                              "DEVUI_EV_UNPAIRED")
+                other = src[src.index("%s(DEVUI_RESET_PRODUCT" % run):]
+                self.in_order(other, "== DEVUI_RESET_NEW_KEY", "product_mark")
+
+    def test_the_notice_leaves_before_the_socket_goes(self):
+        """The UNPAIR of a reset made offline goes in the SDK's own turn, right before the close (devui_conn.c,
+        reset_hello_ack). On the ESP8266 the close of that turn hands the socket to a phase of its own instead of
+        dropping it, and reads no frame there; on the ESP32 the closer waits for the cloud's close (its timeout)."""
+        with open(self.ESP8266, encoding="utf-8") as f:
+            src = strip_comments(f.read())
+        close = self.body(src, "t_close")
+        self.in_order(close, "unpair_sent", "OP_LINGER", "return;", "drop_socket()")
+        self.assertRegex(close, r"unpair_sent\s*&&\s*!s\.in_call")
+        turn = self.body(src, "linger_turn")
+        self.in_order(turn, "tx_pump()", "linger_look(", "drop_socket()", "report_closed(")
+        self.assertNotRegex(turn, r"ws_process|devui_conn_on_message|on_readable|\bdelay\(")
+        self.assertRegex(self.body(src, "step"), r"OP_LINGER\)\s*\{\s*linger_turn\(\)")
+        with open(PORT, encoding="utf-8") as f:
+            src = strip_comments(f.read())
+        self.assertNotIn("esp_websocket_client_destroy", self.body(src, "t_close"))
+        closer = self.body(src, "closer_task")
+        self.in_order(closer, "esp_websocket_client_close", "esp_websocket_client_destroy")
 
 
 if __name__ == "__main__":

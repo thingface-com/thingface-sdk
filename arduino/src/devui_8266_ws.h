@@ -223,6 +223,35 @@ inline bool ws_accept_ok(const char *head, const char *expected)
     return found == 1 && ok;
 }
 
+/* The close right after the notice of a factory reset (UNPAIR), in the SDK's own turn: the socket goes only once the
+ * cloud's TCP acknowledged all that was sent, and lets the cloud close first (its frames are read and thrown away: a
+ * close with bytes not read is a RST). linger_look says, at each turn, whether it may end. */
+struct Linger {
+    uint32_t since;    /* when the close was asked for (millis) */
+    uint32_t acked_at; /* when all of it was acknowledged */
+    bool acked;
+};
+
+enum LingerEnd : uint8_t {
+    LINGER_WAIT = 0,
+    LINGER_DONE, /* the cloud has the notice */
+    LINGER_LOST, /* it may not have it: the core tells it again at the next connection */
+};
+
+/* acked: nothing waits to be sent or acknowledged; peer_closed: the cloud closed its side, or the connection broke.
+ * After the acknowledgement the cloud has close_ms to close; without one, the connection is given up after lost_ms. */
+inline uint8_t linger_look(Linger *l, bool acked, bool peer_closed, uint32_t now, uint32_t close_ms, uint32_t lost_ms)
+{
+    if (acked && !l->acked) {
+        l->acked = true;
+        l->acked_at = now;
+    }
+    if (l->acked) {
+        return peer_closed || now - l->acked_at >= close_ms ? LINGER_DONE : LINGER_WAIT;
+    }
+    return peer_closed || now - l->since >= lost_ms ? LINGER_LOST : LINGER_WAIT;
+}
+
 } // namespace devui8266
 
 #endif /* DEVUI_8266_WS_H */

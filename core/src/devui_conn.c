@@ -379,7 +379,9 @@ static bool hello_tlvs(devui_conn_t *c, uint8_t *p, size_t cap, size_t *used, bo
     ok = ok && put_u32(p, cap, used, DEVUI_TLV_MAX_RX_MSG, k->max_rx_msg);
     ok = ok && put_u32(p, cap, used, DEVUI_TLV_SESSION_WINDOW, k->session_window);
     ok = ok && put_u32(p, cap, used, DEVUI_TLV_MAX_TX_MSG, k->max_tx_msg);
-    ok = ok && put_u8(p, cap, used, DEVUI_TLV_MAX_SESSIONS, k->max_sessions);
+    ok = ok && put_u8(p, cap, used, DEVUI_TLV_MAX_SESSIONS,
+                       /* none while the cloud may still have the owner a reset ended (reset_hello_ack) */
+                       c->reset_owed && !c->reset_limbo ? 0u : k->max_sessions);
     if (ok) { /* the app's bits, and the API sessions, another device's (F3 B18, A12 and D2), the signed UNPAIR (F3
                * T4.13, P75) and the account's preferences (P83, §13l.1) always: not in the 1.0 mode, as a 1.0 device */
         uint32_t sdk = DEVUI_OPT_API_SESSIONS | DEVUI_OPT_DEVICE_SESSIONS | DEVUI_OPT_UNPAIR_SIGNED | DEVUI_OPT_PREFS;
@@ -2607,9 +2609,10 @@ static bool pair_code_ok(const uint8_t *s)
     return true;
 }
 
-size_t devui_identity_line(char out[DEVUI_IDENTITY_LINE_MAX], const char *device_id_b32, const uint8_t pubkey[65])
+size_t devui_identity_line(char out[DEVUI_IDENTITY_LINE_MAX], const char *device_id_b32, const uint8_t pubkey[65],
+                           const uint8_t product[8])
 {
-    static const char head[] = "identity ", mid[] = " pk=", hex[] = "0123456789abcdef";
+    static const char head[] = "identity ", mid[] = " pk=", tail[] = " product=", hex[] = "0123456789abcdef";
     size_t n = 0, i;
     out[0] = '\0';
     if (device_id_b32 == NULL || pubkey == NULL || pubkey[0] != 0x04u) {
@@ -2633,6 +2636,14 @@ size_t devui_identity_line(char out[DEVUI_IDENTITY_LINE_MAX], const char *device
     for (i = 0; i < 65u; i++) {
         out[n++] = hex[pubkey[i] >> 4];
         out[n++] = hex[pubkey[i] & 15u];
+    }
+    if (product != NULL) {
+        memcpy(out + n, tail, sizeof tail - 1u);
+        n += sizeof tail - 1u;
+        for (i = 0; i < 8u; i++) {
+            out[n++] = hex[product[i] >> 4];
+            out[n++] = hex[product[i] & 15u];
+        }
     }
     out[n] = '\0';
     return n;
@@ -3083,6 +3094,25 @@ static void log_owner_ignored(const devui_conn_t *c, const char *why, uint32_t g
     log_owner_num(c, DEVUI_LOG_WARN, why, gen);
 }
 
+/* How far ahead of the cloud's clock a generation may be and still be one an honest cloud gave (gen_ended), s */
+#define RESET_GEN_AHEAD_S 86400u
+
+/* Whether gen is of an ownership a factory reset ended (spec §6.4): up to the one it kept, since the cloud's only rise
+ * (max(the last one + 1, its seconds since 1970)). Not only the very one: a reset of B's ownership is also the end of
+ * A's, before it, whose OWNER_SIG a gateway may still have. Without owner keys anyone who is the gateway can say any
+ * generation, and one no honest cloud gives (more than a day ahead of the clock of this connection's CHALLENGE), kept by
+ * a reset, would shut every later owner out: then only that very one is ended. With them, only a signed one is ever
+ * kept, and the clock, which is not signed, says nothing. */
+static bool gen_ended(const devui_conn_t *c, uint32_t gen)
+{
+    uint64_t s;
+    if (gen == 0u || gen >= c->reset_gen || owner_keys_on(c) || !c->server_known) {
+        return gen != 0u && gen <= c->reset_gen;
+    }
+    s = (now_ms(c) + c->server_offset) / 1000u;
+    return s < 1700000000u || c->reset_gen <= s + RESET_GEN_AHEAD_S; /* before 2023: no clock at all */
+}
+
 /* A generation from the cloud, with an owner: the event when it differs from the one stored (by equality, never by
  * order: one that comes back with a restored backup is a real change, back to the old owner), and the new one stored
  * only after the event's callback returned, so a device that goes down inside it hears of it again at the next
@@ -3095,6 +3125,10 @@ static bool owner_gen_seen(devui_conn_t *c, uint32_t gen, bool frame, const uint
     size_t n;
     if (gen == c->owner_gen) {
         return true; /* the same generation: nothing, neither event nor ERROR */
+    }
+    if (gen_ended(c, gen)) {
+        log_owner_ignored(c, DEVUI_STR("owner ignored (a factory reset ended it): generation "), gen);
+        return false; /* the owner a reset ended, told again (a copy): never back */
     }
     /* with the build's owner keys, only a generation signed by the cloud's api counts (F3 T4.6, spec §13c.7) */
     keys = owner_keys(c, &n);
@@ -3148,6 +3182,8 @@ static bool owner_gen_hello_ack(devui_conn_t *c, const uint8_t *payload, size_t 
     return false;
 }
 
+static void owner_unknown_set(devui_conn_t *c, bool unknown); /* below, with the factory reset */
+
 /* The owner this HELLO_ACK says, after its generation (owner_gen_hello_ack, whose result is gen_ok). The limbo, or an
  * owner the device already has, as the cloud says. Out of the limbo (or with none stored), with the build's owner keys
  * (F3 T4.6, answer 25 of 26/10: the change of owner through the limbo needs the OWNER_SIG too), only by a generation
@@ -3168,6 +3204,7 @@ static void owner_take(devui_conn_t *c, bool gen_ok)
                               "signed generation"));
         }
         c->owner_unsigned = true;
+        owner_unknown_set(c, true); /* for a reset after a reboot, before the next HELLO_ACK */
         return;
     }
     c->owner_unsigned = false;
@@ -3414,7 +3451,8 @@ static void pair_on_frame(devui_conn_t *c, const uint8_t *payload, size_t len)
     } else { /* RESULT */
         uint8_t r = tlv_get_in(DEVUI_T_PAIR, payload, len, DEVUI_TLV_PAIR_RESULT, &t) ? t.value[0] : 0xFFu;
         if (r == 0) {
-            /* the owner comes with the HELLO_ACK after the GOAWAY (P35) */
+            /* the owner comes with the HELLO_ACK after the GOAWAY (P35); a reset before it already has one to leave */
+            owner_unknown_set(c, true);
             c->pair_active = false; /* paired: the code was used */
             c->pair_code[0] = '\0';
             pair_forget(c);
@@ -3638,6 +3676,152 @@ static void prefs_drop(devui_conn_t *c)
     }
 }
 
+/* DEVUI_STORE_RESET_KEY's flags */
+#define RESET_ERASING 0x01u /* the erase began, and its end was not written */
+#define RESET_OWED 0x02u    /* the cloud has not confirmed the end of the generation beside it */
+#define RESET_NEW_KEY 0x04u /* with RESET_ERASING: the identity key goes with the rest */
+#define RESET_UNKNOWN 0x08u /* there is an owner, of a generation the device does not have (owner_unknown) */
+#define RESET_FIXED_ID 0x10u /* with RESET_NEW_KEY: the device_id stays all the same (DEVUI_RESET_FIXED_ID) */
+
+static uint8_t reset_load(const devui_storage_t *st, uint32_t *gen)
+{
+    uint8_t b[DEVUI_RESET_STORE_LEN];
+    size_t len = sizeof b;
+    *gen = 0u;
+    if (st->load == NULL || st->load(st->ctx, DEVUI_STORE_RESET_KEY, b, &len) != DEVUI_OK || len != sizeof b) {
+        return 0u;
+    }
+    *gen = devui_get_u32(b + 1);
+    return *gen != 0u ? b[0] : (uint8_t)(b[0] & (uint8_t)~RESET_OWED);
+}
+
+static int reset_store(const devui_storage_t *st, uint8_t flags, uint32_t gen)
+{
+    uint8_t b[DEVUI_RESET_STORE_LEN];
+    b[0] = flags;
+    devui_put_u32(b + 1, gen);
+    return st->store != NULL ? st->store(st->ctx, DEVUI_STORE_RESET_KEY, b, sizeof b) : DEVUI_ERR;
+}
+
+/* What the RAM says of it, to the storage, when it changed. */
+static bool reset_keep(devui_conn_t *c)
+{
+    return reset_store(&c->hal.storage,
+                       (uint8_t)((c->reset_owed ? RESET_OWED : 0u) | (c->owner_unknown ? RESET_UNKNOWN : 0u)),
+                       c->reset_gen) == DEVUI_OK;
+}
+
+/* The cloud told of an owner whose generation the device does not have (PAIR RESULT 0, a pairing unsigned), or brought
+ * it, or has no owner. Written once each: a connection that changes nothing writes nothing. */
+static void owner_unknown_set(devui_conn_t *c, bool unknown)
+{
+    if (c->owner_unknown == unknown || c->cfg.proto_1_0) {
+        return;
+    }
+    c->owner_unknown = unknown;
+    if (!reset_keep(c) && unknown) {
+        log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("the new owner was not noted (a factory reset after a reboot, before the "
+                                             "next connection, would miss it)"));
+    }
+}
+
+/* The cloud confirmed the reset, or has another owner: nothing is owed, and the generation that ended stays. Not stored,
+ * the next boot asks again. */
+static void reset_settled(devui_conn_t *c)
+{
+    c->reset_owed = false;
+    c->reset_limbo = false;
+    if (!reset_keep(c)) {
+        log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("factory reset: its end was not stored (told again after a reboot)"));
+    }
+}
+
+/* The HELLO_ACK of a device whose factory reset ended an ownership (spec §6.4), before anything of it is taken. While
+ * the cloud has not confirmed it:
+ *   - OWNED = 0: confirmed, and the limbo goes on as any other. With the build's owner keys, a word not signed
+ *     (UNOWN_SIG over the generation that ended, or a later one) gives the limbo too, but the notice stays: a gateway
+ *     that forges it never brings the old owner back at the next HELLO_ACK;
+ *   - OWNED = 1 with a later generation (signed, with the owner keys): the ownership that ended is over there, and the
+ *     new owner is not reset (its generation is not one this device may sign). The connection whose HELLO announced
+ *     no session ends, and the next one is this owner's;
+ *   - OWNED = 1 with that generation or an earlier one (gen_ended), none, or one that does not verify: the UNPAIR, and
+ *     the close with 1000. No READY, no session: nobody opens the device until the cloud says it has no owner. The next
+ *     attempt comes with the normal backoff.
+ * Once confirmed, only a generation that ended does the same (the confirmation was wrong, a backup restored, a signature
+ * replayed); one later, or none, is an owner as any other. The UNPAIR is signed with the generation the cloud has, when
+ * it is one that ended (the api checks it against the record's: with a later one it would refuse the notice for ever),
+ * and never with one that did not end: a copy of it would reset that owner.
+ * True: the connection is closing, and nothing else of this HELLO_ACK counts. */
+static bool reset_hello_ack(devui_conn_t *c, const uint8_t *payload, size_t len)
+{
+    devui_tlv_t t, s;
+    const uint8_t (*keys)[65] = NULL;
+    size_t n = 0, used;
+    uint32_t gen = 0u, ended = c->reset_gen;
+    if (ended == 0u) {
+        return false; /* no reset ever ended an ownership here */
+    }
+    if (owner_keys_on(c)) {
+        keys = owner_keys(c, &n);
+    }
+    if (!tlv_get_in(DEVUI_T_HELLO_ACK, payload, len, DEVUI_TLV_OWNED, &t) || t.value[0] == 0u) {
+        if (!c->reset_owed) {
+            return false; /* the limbo, as any other */
+        }
+        if (keys != NULL &&
+            devui_owner_unown_check(&c->hal.crypto, keys, n, c->device_id, c->reset_gen,
+                                    tlv_get_in(DEVUI_T_HELLO_ACK, payload, len, DEVUI_TLV_UNOWN_SIG, &s)
+                                        ? s.value
+                                        : NULL) != DEVUI_OWNER_OK) {
+            c->reset_limbo = true;
+            log_msg(c, DEVUI_LOG_INFO, DEVUI_STR("factory reset: the cloud has no owner for this device (not signed)"));
+            return false;
+        }
+        log_msg(c, DEVUI_LOG_INFO, DEVUI_STR("factory reset confirmed: the cloud has no owner for this device"));
+        reset_settled(c);
+        return false;
+    }
+    if (tlv_get_in(DEVUI_T_HELLO_ACK, payload, len, DEVUI_TLV_OWNER_GEN, &t)) {
+        gen = devui_get_u32(t.value);
+    }
+    if (gen_ended(c, gen)) {
+        ended = gen;
+    } else if (!c->reset_owed) {
+        return false; /* another owner, whose generation goes through the checks of any other */
+    } else if (gen != 0u) {
+        devui_owner_verdict_t v = DEVUI_OWNER_OK;
+        if (keys != NULL) {
+            v = devui_owner_check(&c->hal.crypto, keys, n, c->device_id, 0u, false, gen,
+                                  tlv_get_in(DEVUI_T_HELLO_ACK, payload, len, DEVUI_TLV_OWNER_SIG, &s) ? s.value : NULL);
+        }
+        if (v != DEVUI_OWNER_UNSIGNED && v != DEVUI_OWNER_KEY && v != DEVUI_OWNER_SIGNATURE) {
+            bool again = !c->reset_limbo; /* this connection's HELLO announced no session */
+            log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("factory reset: the device has another owner in the cloud, not reset"));
+            reset_settled(c);
+            if (again) {
+                c->closing = true;
+                c->hal.transport.close(c->hal.transport.ctx, DEVUI_CODE_NORMAL);
+            }
+            return again;
+        }
+    }
+    c->reset_limbo = false; /* the cloud has the owner that ended (again): the next HELLO asks for no session */
+    used = devui_unpair_payload(&c->hal.crypto, c->device_id, ended, c->txbuf + DEVUI_HDR_SIZE);
+    if (used == 0u) {
+        log_msg(c, DEVUI_LOG_ERROR, DEVUI_STR("factory reset: the notice was not signed; tried again"));
+    } else {
+        log_msg(c, DEVUI_LOG_INFO, DEVUI_STR("factory reset: the cloud is told (signed UNPAIR); nobody opens this "
+                                             "device until it confirms"));
+        c->unpair_sent = send_ctl(c, DEVUI_T_UNPAIR, 0, DEVUI_SESSION_CONN, ++c->tx_id, used) == DEVUI_OK &&
+                         !tx_held(c); /* one the transport refused goes with the close: told at the next connection */
+    }
+    if (!c->closing) { /* send_ctl may have closed it, with no room */
+        c->closing = true;
+        c->hal.transport.close(c->hal.transport.ctx, DEVUI_CODE_NORMAL);
+    }
+    return true;
+}
+
 static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
 {
     devui_tlv_t t;
@@ -3674,6 +3858,9 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
         if (c->state != DEVUI_CONN_WAIT_HELLO_ACK) {
             c->hal.transport.close(c->hal.transport.ctx, DEVUI_CODE_BAD_FRAME);
             return;
+        }
+        if (reset_hello_ack(c, o->data, o->len)) {
+            return; /* a reset the cloud still has to take: told, and closing */
         }
         c->unown_kept = unown_kept(c, o->data, o->len); /* before anything of it is taken (P72 B) */
         c->forget_wifi = forget_wifi_taken(c, was, o->data, o->len); /* before its generation is erased (P88) */
@@ -3737,7 +3924,11 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
         /* before READY: the app erases the old owner's data before ONLINE; the owner after its generation. An
          * OWNED = 0 with no UNOWN_SIG that verifies takes nothing: the owner and its generation stay (P72 B) */
         if (!c->unown_kept) {
-            owner_take(c, owner_gen_hello_ack(c, o->data, o->len));
+            bool gen_ok = owner_gen_hello_ack(c, o->data, o->len);
+            owner_take(c, gen_ok);
+            if (gen_ok || !c->params.owned) {
+                owner_unknown_set(c, false); /* after both are stored: a cut in between leaves it */
+            }
         }
 #if DEVUI_TRUST_ORDERS
         if (c->trust_on) {
@@ -3894,7 +4085,8 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
         if (tlv_get_in(h->type, o->data, o->len, DEVUI_TLV_OWNER_GEN, &t)) {
             devui_tlv_t s;
             bool signed_ = tlv_get_in(h->type, o->data, o->len, DEVUI_TLV_OWNER_SIG, &s);
-            if (owner_gen_seen(c, devui_get_u32(t.value), true, signed_ ? s.value : NULL) && c->owner_unsigned) {
+            bool seen = owner_gen_seen(c, devui_get_u32(t.value), true, signed_ ? s.value : NULL);
+            if (seen && c->owner_unsigned) {
                 /* an unsigned pairing (owner_take) that now has a generation that verifies: the owner is taken here,
                  * as the next HELLO_ACK would (F3 T4.6, answer 25 of 26/10). Being a frame, OWNER_CHANGED came first
                  * (owner_gen_seen): the owner changed while the device served the unsigned one, whose data goes */
@@ -3904,6 +4096,9 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
                 if (was == OWNER_LIMBO) {
                     pair_emit(c, DEVUI_PAIR_EV_PAIRED, 0);
                 }
+            }
+            if (seen) {
+                owner_unknown_set(c, false);
             }
         }
         return;
@@ -4147,8 +4342,8 @@ int devui_conn_vault_reset(devui_conn_t *c, bool new_psk)
 void devui_conn_on_message(devui_conn_t *c, const uint8_t *buf, size_t len)
 {
     devui_rx_out_t o;
-    if (c->state < DEVUI_CONN_WAIT_CHALLENGE) {
-        return;
+    if (c->state < DEVUI_CONN_WAIT_CHALLENGE || (c->closing && c->state == DEVUI_CONN_WAIT_HELLO_ACK)) {
+        return; /* closing before READY (reset_hello_ack): what was on the way is nobody's */
     }
     /* every DATA frame of the cloud gives its room back, whatever becomes of it: a piece kept for reassembly, or a
      * frame refused (4404, 4413, 4400), would otherwise shrink the session's window for good (spec §8) */
@@ -4328,7 +4523,11 @@ int devui_conn_init(devui_conn_t *c, const devui_hal_t *hal, const devui_conn_co
     {
         /* the identity's contract line, at each start (devui_identity_line): the portal reads it from the USB */
         char line[DEVUI_IDENTITY_LINE_MAX];
-        if (devui_identity_line(line, c->device_id_b32, c->pubkey) > 0u) {
+        uint8_t ph[32];
+        const char *pk = cfg->project_key;
+        bool product = pk != NULL && pk[0] != '\0' &&
+                       hal->crypto.sha256(hal->crypto.ctx, (const uint8_t *)pk, strlen(pk), ph) == DEVUI_OK;
+        if (devui_identity_line(line, c->device_id_b32, c->pubkey, product ? ph : NULL) > 0u) {
             log_msg(c, DEVUI_LOG_INFO, line);
         }
     }
@@ -4385,6 +4584,18 @@ int devui_conn_init(devui_conn_t *c, const devui_hal_t *hal, const devui_conn_co
      * generation" for a forged HELLO_ACK out of the limbo, taken with no OWNER_SIG (F3 T4.6, answer 25 of 26/10) */
     if (c->owner == OWNER_LIMBO) {
         c->owner_gen = 0u;
+    }
+    /* a factory reset the cloud has not confirmed: what the storage may still have of the owner that ended (a write cut
+     * in between) is none */
+    if (!cfg->proto_1_0) {
+        uint8_t r = reset_load(&hal->storage, &c->reset_gen);
+        c->owner_unknown = (r & RESET_UNKNOWN) != 0u;
+        if ((r & RESET_OWED) != 0u) {
+            c->reset_owed = true;
+            c->owner = OWNER_NONE;
+            c->owner_gen = 0u;
+            log_msg(c, DEVUI_LOG_INFO, DEVUI_STR("factory reset: the cloud has not confirmed it yet"));
+        }
     }
     /* the owner keys an OWNER_KEY brought (P72 A1): with a sequence above 0, in place of the build's; a value of
      * another size is none (never half a key) */
@@ -4546,14 +4757,17 @@ int devui_conn_unpair(devui_conn_t *c)
         if (rc == DEVUI_OK && tx_held(c)) {
             rc = DEVUI_ERR; /* kept, not on the wire: the close below drops it (a port that waits never gets here) */
         }
+        c->unpair_sent = rc == DEVUI_OK;
     }
     c->pair_active = false;
     c->pair_code[0] = '\0';
     pair_forget(c); /* the factory reset: no code of this identity comes back with the next one */
     prefs_forget(c); /* nor the owner's preferences (§13l.2): the port erases their key with the others */
     c->owner_unsigned = false;
+    c->owner_unknown = false; /* devui_reset_begin, before this, had it */
     c->button_open = false;
     devui_conn_stop(c); /* then the close with 1000 */
+    c->unpair_sent = false;
     return rc;
 }
 
@@ -4562,8 +4776,74 @@ bool devui_reset_keeps_key(const char *key)
     /* and the vault's PSK (on a label, maybe) and static key (P79 §4); its access list goes */
     return strcmp(key, DEVUI_STORE_FLOOR_KEY) == 0 || strcmp(key, DEVUI_STORE_OWNER_KEYS_KEY) == 0 ||
            strncmp(key, DEVUI_STORE_TRUST_PREFIX, sizeof DEVUI_STORE_TRUST_PREFIX - 1) == 0 ||
+           strcmp(key, DEVUI_STORE_RESET_KEY) == 0 || /* the reset the cloud has not confirmed */
            strcmp(key, "devui.vpsk") == 0 || strcmp(key, "devui.vkey") == 0 ||
            strncmp(key, DEVUI_STORE_FW_PREFIX, sizeof DEVUI_STORE_FW_PREFIX - 1) == 0; /* the OTA's (P87) */
+}
+
+static devui_reset_t reset_kind(uint8_t flags)
+{
+    return (flags & RESET_NEW_KEY) != 0u ? DEVUI_RESET_NEW_KEY
+           : (flags & RESET_OWED) != 0u  ? DEVUI_RESET_OWED
+                                         : DEVUI_RESET_CLEAN;
+}
+
+/* The generation beside the flags is the one the notice is signed with, and what is left of it afterwards: the highest
+ * that ended. Only a new identity forgets it: nothing that ended is of that device_id. */
+devui_reset_t devui_reset_begin(const devui_storage_t *st, uint8_t how)
+{
+    uint8_t owner = OWNER_NONE, g[4], kept, flags = RESET_ERASING;
+    uint32_t gen, owner_gen = 0u;
+    size_t ol = sizeof owner, gl = sizeof g;
+    kept = reset_load(st, &gen);
+    if (st->load != NULL && st->load(st->ctx, DEVUI_STORE_OWNER_KEY, &owner, &ol) != DEVUI_OK) {
+        owner = OWNER_NONE;
+    }
+    if (st->load != NULL && st->load(st->ctx, DEVUI_STORE_OWNER_GEN_KEY, g, &gl) == DEVUI_OK && gl == sizeof g) {
+        owner_gen = devui_get_u32(g);
+    }
+    if (owner_gen != 0u && (kept & RESET_ERASING) == 0u) {
+        gen = owner_gen; /* above the one kept: no other is ever taken (gen_ended) */
+    }
+    if ((kept & RESET_ERASING) != 0u) {
+        flags |= kept & (RESET_NEW_KEY | RESET_OWED); /* cut in the middle: it ends as it began */
+    } else if ((kept & RESET_UNKNOWN) != 0u || (how & DEVUI_RESET_UNKNOWN) != 0u ||
+               (owner == OWNER_OWNED && owner_gen == 0u)) {
+        flags |= RESET_NEW_KEY; /* no generation to sign: that owner stays with the old identity */
+    } else if (owner_gen != 0u) { /* and with the limbo beside it, a write cut in between: the cloud knows */
+        flags |= RESET_OWED;
+    } else if ((how & DEVUI_RESET_PRODUCT) != 0u) {
+        flags |= RESET_NEW_KEY; /* no owner left to tell */
+    } else if ((kept & RESET_OWED) != 0u) {
+        flags |= RESET_OWED; /* a second reset before the cloud confirmed the first: the same notice */
+    }
+    if ((flags & RESET_NEW_KEY) != 0u && (how & DEVUI_RESET_FIXED_ID) != 0u) {
+        flags |= RESET_FIXED_ID;
+    }
+    if (reset_store(st, flags, gen) != DEVUI_OK && (flags & RESET_OWED) != 0u) {
+        return DEVUI_RESET_NEW_KEY; /* the notice would be lost, and the old owner back: another identity instead */
+    }
+    return reset_kind(flags);
+}
+
+devui_reset_t devui_reset_unfinished(const devui_storage_t *st)
+{
+    uint32_t gen;
+    uint8_t flags = reset_load(st, &gen);
+    return (flags & RESET_ERASING) != 0u ? reset_kind(flags) : DEVUI_RESET_NONE;
+}
+
+int devui_reset_end(const devui_storage_t *st)
+{
+    uint32_t gen;
+    uint8_t flags = reset_load(st, &gen);
+    if ((flags & RESET_ERASING) == 0u) {
+        return DEVUI_OK;
+    }
+    if ((flags & RESET_NEW_KEY) != 0u) {
+        return reset_store(st, 0u, (flags & RESET_FIXED_ID) != 0u ? gen : 0u);
+    }
+    return reset_store(st, flags & RESET_OWED, gen);
 }
 
 int64_t devui_floor_next(int64_t floor, int64_t not_before, int64_t int_not_after)
@@ -4614,6 +4894,7 @@ void devui_conn_on_open(devui_conn_t *c)
     c->uplink_in_flight = 0;
     c->goaway_at = 0;
     c->closing = false;
+    c->unpair_sent = false;
 #if DEVUI_TRUST_ORDERS
     c->trust_quick = false;
 #endif

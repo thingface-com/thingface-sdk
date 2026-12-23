@@ -66,7 +66,7 @@ log (ela sai como `<senha>`). Os cenários: `celular` (a segunda placa entra na 
 conectividade, lista as redes e manda a rede escolhida pela página), `serial` (a rede pela serial da placa, pelo
 `DevUIWifi.join`, o mesmo teste da página, sem celular), `senha-errada` (primeiro a errada, depois a certa) e
 `rede-inexistente` (uma rede que não existe: "não respondeu" em ~30 s). Cada rodada começa do zero (`ZERAR`: sem Wi-Fi
-e com identidade nova, sem dono) e confere:
+e sem dono) e confere:
 
 - a placa: a rede dela abre sozinha; TRYING, CONNECTED (o IP), JOINED (a nuvem) e CLOSED, nessa ordem; sem
   `NO_INTERNET`;

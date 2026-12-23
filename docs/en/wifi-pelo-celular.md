@@ -1,4 +1,4 @@
-<!-- pt-BR: 744d0a9b2b23dbaa -->
+<!-- pt-BR: 0dd1f5988c7bc2c5 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Wi-Fi from the phone
 
@@ -151,8 +151,8 @@ board that was off at the unlink gets the request when it connects again.
 
 The request comes signed by the cloud, as the unlink itself, and counts once, when the board goes to "no owner": after
 that, the new network a person gives stays. A board without the module, or with an SDK before 1.21.0, does not announce
-it, and the portal does not even show the option. The board's own factory reset (`devui_factory_reset`) stays as it is:
-the network stays with the app.
+it, and the portal does not even show the option. The board's own factory reset (`devui_factory_reset`) touches neither
+the network, which stays with the app, nor the `device_id`.
 
 ## The board's network
 

@@ -64,6 +64,8 @@ struct devui_posix {
     bool has_gen;
     uint8_t store_code[16]; /* the pairing code and its end (DEVUI_STORE_PAIR_CODE_KEY, F2 T12.8) */
     bool has_code;
+    uint8_t store_rst[DEVUI_RESET_STORE_LEN]; /* the reset the cloud has not confirmed (DEVUI_STORE_RESET_KEY) */
+    bool has_rst;
     devui_hal_t hal; /* kept for the factory reset, which starts the connection again with a new key */
     devui_conn_config_t cc;
     devui_conn_events_t ev;
@@ -96,10 +98,18 @@ static void l_write(void *ctx, devui_log_level_t level, const char *msg)
 }
 
 /* The core's keys: the server's window (devui.win), the pairing base (devui.pairbase), the owner (devui.owner), its
- * generation (devui.ogen) and the pairing code (devui.paircode). */
+ * generation (devui.ogen), the pairing code (devui.paircode) and the reset the cloud has not confirmed (devui.rst). */
 static int s_load(void *ctx, const char *key, void *buf, size_t *len)
 {
     devui_posix_t *d = (devui_posix_t *)ctx;
+    if (strcmp(key, DEVUI_STORE_RESET_KEY) == 0) {
+        if (!d->has_rst || *len < sizeof d->store_rst) {
+            return DEVUI_ERR_NOT_FOUND;
+        }
+        memcpy(buf, d->store_rst, sizeof d->store_rst);
+        *len = sizeof d->store_rst;
+        return DEVUI_OK;
+    }
     if (strcmp(key, DEVUI_STORE_PAIR_CODE_KEY) == 0) {
         if (!d->has_code || *len < sizeof d->store_code) {
             return DEVUI_ERR_NOT_FOUND;
@@ -143,6 +153,11 @@ static int s_load(void *ctx, const char *key, void *buf, size_t *len)
 static int s_store(void *ctx, const char *key, const void *buf, size_t len)
 {
     devui_posix_t *d = (devui_posix_t *)ctx;
+    if (strcmp(key, DEVUI_STORE_RESET_KEY) == 0 && len == sizeof d->store_rst) {
+        memcpy(d->store_rst, buf, len);
+        d->has_rst = true;
+        return DEVUI_OK;
+    }
     if (strcmp(key, DEVUI_STORE_PAIR_CODE_KEY) == 0 && len == sizeof d->store_code) {
         memcpy(d->store_code, buf, len);
         d->has_code = true;
@@ -488,6 +503,24 @@ static int t_send(void *ctx, const uint8_t *frame, size_t len)
     return DEVUI_OK;
 }
 
+/* The close right after an UNPAIR (the core's unpair_sent): close() with bytes the program did not read sends a RST,
+ * which drops what the cloud's end has not read yet, the UNPAIR with it. So the end of our side first, and what comes is
+ * read and thrown away until the cloud closes its own, UNPAIR_CLOSE_MS at most. */
+#define UNPAIR_CLOSE_MS 2000u
+static void drain_unpair(devui_posix_t *d)
+{
+    uint64_t until = mono_ms() + UNPAIR_CLOSE_MS, now;
+    uint8_t b[256];
+    SSL_shutdown(d->ssl);
+    (void)shutdown(d->fd, SHUT_WR);
+    while ((now = mono_ms()) < until) {
+        struct pollfd p = {d->fd, POLLIN, 0};
+        if (poll(&p, 1, (int)(until - now)) <= 0 || recv(d->fd, b, sizeof b, 0) <= 0) {
+            break;
+        }
+    }
+}
+
 static void t_close(void *ctx, uint16_t code)
 {
     devui_posix_t *d = (devui_posix_t *)ctx;
@@ -499,6 +532,9 @@ static void t_close(void *ctx, uint16_t code)
         c[0] = (uint8_t)(code >> 8);
         c[1] = (uint8_t)(code & 0xFFu);
         (void)ws_send(d, 0x8, c, 2);
+        if (d->conn.unpair_sent) {
+            drain_unpair(d);
+        }
     }
     drop_socket(d);
     d->pending_closed = true;
@@ -767,17 +803,18 @@ devui_conn_t *devui_posix_conn(devui_posix_t *d)
 
 int devui_posix_factory_reset(devui_posix_t *d, bool *sent)
 {
-    EVP_PKEY *key;
+    devui_reset_t kind = devui_reset_begin(&d->hal.storage, d->conn.owner_unknown ? DEVUI_RESET_UNKNOWN : 0u);
     *sent = devui_conn_unpair(&d->conn) == DEVUI_OK; /* the close with 1000 went with it, synchronously (t_close) */
-    key = make_key(NULL);
-    if (key == NULL) {
-        return DEVUI_ERR;
-    }
-    /* only now the key and the data go: a new device, with another id (spec §6.4) */
-    EVP_PKEY_free(d->key);
-    d->key = key;
-    if (!read_pub(d)) {
-        return DEVUI_ERR;
+    if (kind == DEVUI_RESET_NEW_KEY) { /* else the same device, with the same id (spec §6.4) */
+        EVP_PKEY *key = make_key(NULL);
+        if (key == NULL) {
+            return DEVUI_ERR;
+        }
+        EVP_PKEY_free(d->key);
+        d->key = key;
+        if (!read_pub(d)) {
+            return DEVUI_ERR;
+        }
     }
     d->has_win = false; /* everything but a clock floor, which the POSIX port does not keep (decision of 14/10) */
     d->has_base = false;
@@ -785,6 +822,7 @@ int devui_posix_factory_reset(devui_posix_t *d, bool *sent)
     d->has_owner = false;
     d->has_gen = false;
     d->has_code = false;
+    (void)devui_reset_end(&d->hal.storage); /* in the memory: it never fails */
     d->pending_closed = false;
     d->cc.conn_seq_base = d->conn.conn_seq; /* a request of before the reset never matches a connection after it */
     devui_conn_deinit(&d->conn);

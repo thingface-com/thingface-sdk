@@ -149,11 +149,13 @@ extern "C" void devui_arduino_pair_line(const char *line); /* DevUI.cpp: the pai
 #define P_TX_NEED(len) ((len) + 2u * (DEVUI_HDR_SIZE + 8u))
 #define P_SEND_WAIT_MS 10000u /* as the ESP-IDF port's DEVUI_ESP_SEND_WAIT_MS */
 #define P_CLOSE_WAIT_MS 500u  /* the close frame's wait, before the socket goes */
-/* The factory reset's close (may_wait): after the close frame left the staging, the wait for the cloud's acks of all
- * that lwIP holds, before the socket goes. Without it the UNPAIR could still be in lwIP's queue (a young connection's
- * small window) when tcp_close ran, and a tcp_close with received bytes not read yet is a RST, which drops that queue:
- * on 20/12/2026, on a test ESP8266, the reset of the board flashed with another product's firmware, which comes
- * right after the HELLO_ACK, reached the cloud 1 time in 5 (5 in 5 when the info log slowed the board) */
+/* The close after the factory reset's UNPAIR: in the app's call (may_wait), after the close frame left the staging, the
+ * wait for the cloud's acks of all that lwIP holds, before the socket goes; in the SDK's own turn (the reset made
+ * offline, told at the next connection), no wait inside the turn: the phase OP_LINGER looks at it at each one, and this
+ * is what the cloud has, after its acks, to close first. Without it the UNPAIR could still be in lwIP's queue (a young
+ * connection's small window) when tcp_close ran, and a tcp_close with received bytes not read yet is a RST, which drops
+ * that queue: on 20/12/2026, on a test ESP8266, the reset of the board flashed with another product's firmware, which
+ * comes right after the HELLO_ACK, reached the cloud 1 time in 5 (5 in 5 when the info log slowed the board) */
 #define P_CLOSE_ACK_MS 2000u
 /* Another product's firmware (product_reset_now): after the factory reset, the restart waits this long, so lwIP sends
  * the FIN or the RST it holds */
@@ -626,8 +628,8 @@ typedef struct {
     uint8_t kind; /* DEVUI_SESSION_BROWSER, DEVUI_SESSION_API or DEVUI_SESSION_DEVICE (F3 B18) */
 } sess_slot_t;
 
-/* The phases of an opening (open_step) */
-enum : uint8_t { OP_NONE = 0, OP_DNS, OP_TCP, OP_TLS, OP_WAIT_101 };
+/* The phases of an opening (open_step), and the close that waits for the UNPAIR to arrive (linger_turn) */
+enum : uint8_t { OP_NONE = 0, OP_DNS, OP_TCP, OP_TLS, OP_WAIT_101, OP_LINGER };
 
 /* WiFiClient with the two things the port needs that it keeps protected: a client over a pcb the port connects itself
  * (lwIP's tcp_connect, looked at a turn at a time; WiFiClient::connect waits up to its timeout in the SDK's thread), and
@@ -659,8 +661,9 @@ struct Transport {
     BearSSL::X509List *ta;
     bool thunk; /* holds a reference to the second stack */
     bool open;  /* the WebSocket is up */
-    uint8_t phase;     /* an opening in progress (OP_TLS, OP_WAIT_101), or OP_NONE */
+    uint8_t phase;     /* an opening in progress (OP_TLS, OP_WAIT_101), OP_LINGER, or OP_NONE */
     uint32_t deadline; /* the opening's */
+    devui8266::Linger linger; /* OP_LINGER's */
     uint32_t last_rx_ms, last_ping_ms;
     uint8_t *txs;            /* the way out's staging (P_TXSTAGE B, heap, while connected) */
     size_t txs_len;
@@ -851,6 +854,7 @@ const char K_FW_DOING[] PROGMEM = DEVUI_OTA_KEY_DOING;
 const char K_FW_PEND[] PROGMEM = DEVUI_OTA_KEY_PEND;
 const char K_FW_NORB[] PROGMEM = DEVUI_OTA_KEY_NORB;
 const char K_FW_FLRING[] PROGMEM = DEVUI_OTA_KEY_FLRING;
+const char K_RESET[] PROGMEM = DEVUI_STORE_RESET_KEY;
 
 /* the core's keys and their tags (devui_8266_store.h) */
 const StoreKey KEYS[] PROGMEM = {
@@ -861,9 +865,10 @@ const StoreKey KEYS[] PROGMEM = {
     {K_FW_FLOOR, devui8266::TAG_FW_FLOOR}, {K_FW_RUN, devui8266::TAG_FW_RUN}, {K_FW_LAST, devui8266::TAG_FW_LAST},
     {K_FW_BRAKE, devui8266::TAG_FW_BRAKE}, {K_FW_DOING, devui8266::TAG_FW_DOING}, {K_FW_PEND, devui8266::TAG_FW_PEND},
     {K_FW_NORB, devui8266::TAG_FW_NORB},   {K_FW_FLRING, devui8266::TAG_FW_FLRING},
+    {K_RESET, devui8266::TAG_RESET},
 };
-static_assert(devui8266::ST_TAGS == 17u && sizeof KEYS / sizeof KEYS[0] == devui8266::ST_TAGS - 1u &&
-                  devui8266::TAG_PKEY == devui8266::ST_TAGS,
+static_assert(devui8266::ST_TAGS == 18u && sizeof KEYS / sizeof KEYS[0] == devui8266::ST_TAGS - 1u &&
+                  devui8266::TAG_PKEY == 17u,
               "a key of the core or of the OTA for each tag of devui_8266_store.h, but the port's own TAG_PKEY");
 static_assert(DEVUI_OTA_LEN_RUN == 36u && DEVUI_OTA_LEN_PEND == 40u && DEVUI_OTA_LEN_LAST == 7u &&
                   DEVUI_OTA_LEN_BRAKE == 6u && DEVUI_OTA_LEN_FLOOR == 4u && DEVUI_OTA_LEN_DOING == 4u &&
@@ -965,13 +970,6 @@ int s_store(void *ctx, const char *key, const void *buf, size_t len)
     }
     /* store_put: the window only when it moved enough (devui_8266_store.h) */
     return devui8266::store_put(st, k.tag, (const uint8_t *)buf, (uint8_t)len) ? DEVUI_OK : DEVUI_ERR;
-}
-
-bool reset_skips(uint8_t tag)
-{
-    /* devui_reset_keeps_key: the clock floor, the owner keys an OWNER_KEY brought and the firmware update's state stay
-     * (no trust orders here) */
-    return !devui8266::reset_keeps(tag);
 }
 
 /* --- crypto ------------------------------------------------------------------------------------------------------------- */
@@ -1426,7 +1424,8 @@ void drop_socket()
  * it again at a later turn, in order (devui_conn_tx_room as soon as the staging moves); while it keeps one, the frames
  * received wait (ws_process). Before, the frame waited for room inside the SDK's turn, up to P_SEND_WAIT_MS, holding
  * loop() (7.7 s for a stall of 6 s, measured on 18/10). Only the factory reset's UNPAIR still waits (an app's call that
- * promises it, as on the ESP32: may_wait). Staged bytes that make no progress for P_SEND_WAIT_MS end the connection
+ * promises it, as on the ESP32: may_wait); the one the core sends by itself, after a reset made offline, waits a turn
+ * at a time (OP_LINGER). Staged bytes that make no progress for P_SEND_WAIT_MS end the connection
  * (DEVUI_OFFLINE_SEND_STALLED), as the ESP-IDF port's send that stalls: the deadline of a network that does not come
  * back is the same as before. */
 
@@ -2033,6 +2032,20 @@ void t_close(void *ctx, uint16_t code)
 {
     (void)ctx;
     why(DEVUI_OFFLINE_DEVICE, code);
+    if (s.tr != nullptr && s.tr->open && s.conn->unpair_sent && !s.in_call) {
+        /* the notice of a reset made offline, in the SDK's turn: the socket stays until the cloud has it (linger_turn),
+         * with nothing more read from it, and only then the core hears of the close */
+        Transport *t = s.tr;
+        uint8_t c[2] = {(uint8_t)(code >> 8), (uint8_t)(code & 0xFFu)};
+        (void)ws_send(0x8, c, 2); /* with no room for it, no close frame */
+        (void)tx_pump();
+        t->open = false;
+        t->rlen = 0;
+        t->ws = devui8266::WsRx{};
+        t->linger = devui8266::Linger{millis(), 0, false};
+        t->phase = OP_LINGER;
+        return;
+    }
     if (s.tr != nullptr && s.tr->open) {
         uint8_t c[2] = {(uint8_t)(code >> 8), (uint8_t)(code & 0xFFu)};
         /* the close frame, best effort: it goes to lwIP now, as far as there is room, and the socket goes (tcp_close
@@ -2067,6 +2080,34 @@ void report_closed(uint16_t code)
         net_wait_on(); /* it never reached the server: a network failure, which an IP coming back cuts short */
     }
     devui_conn_on_closed(s.conn, code);
+}
+
+/* OP_LINGER, a look a turn: what is staged goes on, what the cloud still sends is thrown away as it came (never opened:
+ * no frame is treated, no session exists), and the socket goes when linger_look says so. */
+void linger_turn()
+{
+    Transport *t = s.tr;
+    uint8_t b[64];
+    (void)tx_pump();
+    for (int i = 0; i < 32 && t->tcp.available() > 0; i++) {
+        if (t->tcp.read(b, sizeof b) <= 0) {
+            break;
+        }
+    }
+    uint8_t end = devui8266::linger_look(&t->linger, tx_empty() && t->tcp.availableForWrite() == TCP_SND_BUF,
+                                         !t->tcp.connected(), millis(), P_CLOSE_ACK_MS, P_SEND_WAIT_MS);
+    if (end == devui8266::LINGER_WAIT) {
+        return;
+    }
+    if (end == devui8266::LINGER_LOST) {
+        /* the cloud closes as soon as it has the UNPAIR: its close often comes before its last ack is seen here */
+        LOGI("reset de fábrica: UNPAIR enviado, e a conexão fechou antes da confirmação; a placa confere na próxima");
+    }
+    MEASURE("medida: UNPAIR %s, confirmado em %d ms, socket fechado em %u ms",
+            end == devui8266::LINGER_DONE ? "entregue" : "perdido",
+            t->linger.acked ? (int)(t->linger.acked_at - t->linger.since) : -1, (unsigned)(millis() - t->linger.since));
+    drop_socket();
+    report_closed(0);
 }
 
 bool ws_fail(uint16_t code, uint8_t why_code)
@@ -2580,7 +2621,9 @@ void step()
 {
     Transport *t = s.tr;
     link_watch();
-    if (t->phase != OP_NONE) {
+    if (t->phase == OP_LINGER) {
+        linger_turn(); /* the notice of a reset, on its way: nothing else runs on this socket */
+    } else if (t->phase != OP_NONE) {
         open_turn(); /* the opening, a step a turn: the sketch's loop() runs between them */
     }
     if (t->open) {
@@ -2698,7 +2741,7 @@ void product_check()
         break;
     case devui8266::MARK_RESET:
         LOGW("firmware de outro produto: reset de fábrica assim que a conexão abrir (a placa sai da conta e do "
-             "produto antigos e reinicia uma vez)");
+             "produto antigos, e só então a identidade é trocada)");
         s.product_reset = true;
         break;
     case devui8266::MARK_FAILED:
@@ -2709,23 +2752,32 @@ void product_check()
     }
 }
 
+devui_err_t factory_reset(uint8_t how, devui_reset_t *kind);
+
 /* Another product's firmware, the connection open (poll, at the end of a turn, out of the core's callbacks): the
- * factory reset (the signed UNPAIR takes the board out of the old account and product), this firmware's mark, and a
- * restart with a new identity. A reset that failed leaves the old mark: the next boot tries again. */
+ * factory reset (the signed UNPAIR takes the board out of the old account and product) and a restart. With an owner,
+ * only its data go: the key, and the old mark, stay until the cloud says it has no owner (the next connection), so a
+ * notice lost is told again; then this runs again, the key goes, this firmware's mark is stored, and the board restarts
+ * with a new identity. A reset that failed leaves the old mark: the next boot tries again. */
 void product_reset_now()
 {
     uint8_t mark[devui8266::PRODUCT_MARK_LEN];
     s.product_reset = false;
     LOGW("firmware de outro produto: reset de fábrica (UNPAIR assinado)");
-    if (devui_factory_reset() != ESP_OK) {
+    devui_reset_t kind = DEVUI_RESET_NONE;
+    if (factory_reset(DEVUI_RESET_PRODUCT, &kind) != ESP_OK) {
         LOGE("firmware de outro produto: o reset falhou; tenta de novo no próximo boot");
         return;
     }
-    product_mark(mark);
-    if (!store_set(devui8266::TAG_PKEY, mark, sizeof mark)) {
-        LOGW("a marca do produto do firmware não foi gravada");
+    if (kind == DEVUI_RESET_NEW_KEY) {
+        product_mark(mark);
+        if (!store_set(devui8266::TAG_PKEY, mark, sizeof mark)) {
+            LOGW("a marca do produto do firmware não foi gravada");
+        }
+        LOGW("firmware de outro produto: reiniciando com identidade nova");
+    } else {
+        LOGW("firmware de outro produto: reiniciando para confirmar a saída da conta antiga");
     }
-    LOGW("firmware de outro produto: reiniciando com identidade nova");
     for (uint32_t t0 = millis(); millis() - t0 < P_RESTART_FLUSH_MS;) {
         delay(10); /* the system's turn: lwIP sends what it holds (P_RESTART_FLUSH_MS) */
     }
@@ -2757,15 +2809,19 @@ devui_start_reason_t start_reason()
     return r != nullptr && r->reason == REASON_DEFAULT_RST ? DEVUI_START_POWER_ON : DEVUI_START_DELIBERATE;
 }
 
-/* Every value of the SDK but the clock floor and the owner keys of an OWNER_KEY (devui_reset_keeps_key), and the key in
- * the RAM. */
-devui_err_t erase_identity()
+const devui_storage_t RESET_STORAGE = {s_load, s_store, nullptr};
+
+/* Every value of the SDK but the identity key, the product's mark and devui_reset_keeps_key's (devui8266::reset_keeps; no
+ * trust orders here); the key goes only with DEVUI_RESET_NEW_KEY (devui_reset_begin): the identity outlives the reset
+ * (spec §6.4). The key in the RAM goes: devui_start reads it again. */
+devui_err_t erase_data(devui_reset_t kind)
 {
     if (!store_open()) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if (!devui8266::store_compact(st, 0, nullptr, 0, reset_skips)) {
-        return ESP_FAIL;
+    if (!devui8266::store_reset(st, kind == DEVUI_RESET_NEW_KEY) ||
+        devui_reset_end(&RESET_STORAGE) != DEVUI_OK) {
+        return ESP_FAIL; /* the next devui_start erases again (devui_reset_unfinished) */
     }
     memset(s.d, 0, sizeof s.d);
     memset(s.pub, 0, sizeof s.pub);
@@ -2775,9 +2831,53 @@ devui_err_t erase_identity()
         s.conn->has_prefs = false;
     }
     tz_restore();
-    LOGW("reset de fábrica: chave e dados do SDK apagados; o piso de relógio fica");
+    LOGW("reset de fábrica: %S; o piso de relógio fica",
+         kind == DEVUI_RESET_NEW_KEY ? PSTR("chave e dados do SDK apagados (identidade nova)")
+                                     : PSTR("dados do SDK apagados; a identidade (device_id) fica"));
+    if (kind == DEVUI_RESET_OWED) {
+        LOGW("reset de fábrica: a nuvem confirma na próxima conexão; até lá ninguém abre a placa");
+    }
     emit(DEVUI_EV_UNPAIRED, 0, 0, false, 0);
     return ESP_OK;
+}
+
+/* A power cut in the middle of a factory reset (spec §6.4): it ends here, before the key is read. */
+devui_err_t reset_resume()
+{
+    devui_reset_t kind = devui_reset_unfinished(&RESET_STORAGE);
+    if (kind == DEVUI_RESET_NONE) {
+        return ESP_OK;
+    }
+    LOGW("reset de fábrica interrompido: termina agora");
+    return erase_data(kind);
+}
+
+/* What the reset is (devui_reset_begin) goes to the flash before all of it: a power cut anywhere here is finished by the
+ * next devui_start. how: DEVUI_RESET_PRODUCT, or 0; *kind says what it was. */
+devui_err_t factory_reset(uint8_t how, devui_reset_t *kind)
+{
+    InCall busy;
+    if (!store_open()) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    *kind = devui_reset_begin(&RESET_STORAGE,
+                              (uint8_t)(how | (s.running && s.conn->owner_unknown ? DEVUI_RESET_UNKNOWN : 0u)));
+    if (s.running) {
+        why(DEVUI_OFFLINE_STOPPED, 0);
+        s.may_wait = true; /* the UNPAIR, and what the core held before it, wait for room (P_SEND_WAIT_MS at most) */
+        bool sent = devui_conn_unpair(s.conn) == DEVUI_OK; /* t_close: the close frame with 1000 */
+        s.may_wait = false;
+        db_stop();
+        fetch_stop();
+        drop_socket();
+        LOGI("reset de fábrica: %S", sent ? PSTR("UNPAIR enviado, conexão fechada com 1000") : PSTR("offline, sem UNPAIR"));
+        s.close_pending = false;
+        s.stop_asked = false;
+        s.reported_gen = s.gen;
+        s.running = false;
+        s.status = DEVUI_STATUS_STOPPED;
+    }
+    return erase_data(*kind);
 }
 
 /* Room in the way out for an app's message of len bytes, plus the margin of the frames from the cloud; when there is
@@ -3077,6 +3177,10 @@ devui_err_t devui_start(const devui_config_t *cfg)
              (unsigned)(uint32_t)FS_end, (unsigned)(uint32_t)EEPROM_start);
         return ESP_ERR_NOT_SUPPORTED;
     }
+    r = reset_resume(); /* a factory reset cut in the middle ends first */
+    if (r != ESP_OK) {
+        return r;
+    }
     product_check(); /* the firmware of another product (1.24.0) */
     if (!s.key_ready) {
         r = load_or_create_key();
@@ -3164,7 +3268,8 @@ devui_err_t devui_start(const devui_config_t *cfg)
     in->cc.key_scheme = DEVUI_KEY_STORE_NVS;
     in->cc.key_signals = 0;
     in->cc.project_key = s.cfg.project_key;
-    in->cc.provision_token = s.cfg.provision_token;
+    /* a board about to change its identity (product_reset_now) does not spend the account's token on the old one */
+    in->cc.provision_token = s.product_reset ? nullptr : s.cfg.provision_token;
     in->cc.max_rx_frame = P_MAX_RX_FRAME;
     in->cc.max_rx_msg = P_MAX_RX_MSG;
     in->cc.session_window = P_SESSION_WINDOW;
@@ -3354,29 +3459,15 @@ devui_err_t devui_pair_confirm(void)
 }
 
 /* Spec §6.4: with the SDK running and online, UNPAIR goes to the cloud and the connection closes with 1000 (both sent
- * here, before this returns), and only then the key and the SDK's data are erased; offline or stopped, at once. */
+ * here, before this returns), and only then the SDK's data are erased; offline or stopped, at once, and the cloud is told
+ * at the next connection. */
 devui_err_t devui_factory_reset(void)
 {
+    devui_reset_t kind;
     if (from_sys()) {
         return ESP_ERR_INVALID_STATE;
     }
-    InCall busy;
-    if (s.running) {
-        why(DEVUI_OFFLINE_STOPPED, 0);
-        s.may_wait = true; /* the UNPAIR, and what the core held before it, wait for room (P_SEND_WAIT_MS at most) */
-        bool sent = devui_conn_unpair(s.conn) == DEVUI_OK; /* t_close: the close frame with 1000 */
-        s.may_wait = false;
-        db_stop();
-        fetch_stop();
-        drop_socket();
-        LOGI("reset de fábrica: %S", sent ? PSTR("UNPAIR enviado, conexão fechada com 1000") : PSTR("offline, sem UNPAIR"));
-        s.close_pending = false;
-        s.stop_asked = false;
-        s.reported_gen = s.gen;
-        s.running = false;
-        s.status = DEVUI_STATUS_STOPPED;
-    }
-    return erase_identity();
+    return factory_reset(0u, &kind);
 }
 
 devui_err_t devui_local(void)

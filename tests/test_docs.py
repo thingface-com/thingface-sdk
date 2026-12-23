@@ -49,6 +49,13 @@ class Repo(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(devui_docs.problems(ROOT), [])
 
+    def test_a_run_of_macros_shares_the_comment_above_its_first_to_the_end(self):
+        # the third of a run, like the second, still has the comment: the second, with none of its own, keeps the run
+        text = "/* opening */\n\n/* the comment of a run */\n#define DEVUI_A 1\n#define DEVUI_B 2\n#define DEVUI_C 3\n"
+        _overview, syms = devui_docs.parse_header(text)
+        self.assertEqual([(s.name, s.doc) for s in syms],
+                         [(n, "the comment of a run") for n in ("DEVUI_A", "DEVUI_B", "DEVUI_C")])
+
     def test_every_public_symbol_is_in_the_reference(self):
         _overview, syms = devui_docs.parse_header(read(os.path.join(ROOT, devui_docs.HEADER)))
         ref = read(os.path.join(ROOT, "docs", "referencia", "devui-h.md"))

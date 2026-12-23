@@ -68,6 +68,10 @@ static struct {
     int prefs_store_fail;
     int prefs_events;
     int prefs_drops; /* the prefs event with NULL: erased by the limbo */
+    uint8_t store_rst[DEVUI_RESET_STORE_LEN]; /* devui.rst: the reset the cloud has not confirmed */
+    int has_rst;
+    int rst_stores;
+    int rst_store_fail;
     devui_prefs_frame_t prefs_ev;
     int close_after; /* f.n_sent when the last close came */
     char log[4096];
@@ -172,6 +176,14 @@ static int s_load(void *ctx, const char *key, void *buf, size_t *len)
         *len = f.prefs_len;
         return DEVUI_OK;
     }
+    if (strcmp(key, DEVUI_STORE_RESET_KEY) == 0) {
+        if (!f.has_rst || *len < sizeof f.store_rst) {
+            return DEVUI_ERR_NOT_FOUND;
+        }
+        memcpy(buf, f.store_rst, sizeof f.store_rst);
+        *len = sizeof f.store_rst;
+        return DEVUI_OK;
+    }
     if (strcmp(key, DEVUI_STORE_OWNER_KEYS_KEY) == 0) {
         if (f.okeys_len == 0 || *len < f.okeys_len) {
             return DEVUI_ERR_NOT_FOUND;
@@ -231,6 +243,15 @@ static int s_store(void *ctx, const char *key, const void *buf, size_t len)
         memcpy(f.store_prefs, buf, len);
         f.prefs_len = len;
         f.prefs_stores++;
+        return DEVUI_OK;
+    }
+    if (strcmp(key, DEVUI_STORE_RESET_KEY) == 0) {
+        if (f.rst_store_fail || len != sizeof f.store_rst) {
+            return DEVUI_ERR;
+        }
+        memcpy(f.store_rst, buf, len);
+        f.has_rst = 1;
+        f.rst_stores++;
         return DEVUI_OK;
     }
     if (strcmp(key, DEVUI_STORE_OWNER_KEYS_KEY) == 0) {
@@ -1753,8 +1774,7 @@ static void test_manifest_names_the_container(void)
     setup();
     cfg.bundle = bundle, cfg.bundle_size = sizeof bundle, cfg.manifest = m, cfg.manifest_size = n;
     CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
-    CHECK(strncmp(f.log, "identity ", 9) == 0 && strchr(f.log, '\n') == f.log + DEVUI_IDENTITY_LINE_MAX - 1u
-          && f.log[DEVUI_IDENTITY_LINE_MAX] == '\0');
+    CHECK(strncmp(f.log, "identity ", 9) == 0 && strchr(f.log, '\n') == f.log + strlen(f.log) - 1u);
     devui_conn_deinit(c);
 
     /* one digit of the hash edited: refused at init, with the reason in the log */
@@ -3397,6 +3417,7 @@ static void test_reset_keeps_floor(void)
     CHECK(!devui_reset_keeps_key(DEVUI_STORE_OWNER_KEY));
     CHECK(devui_reset_keeps_key(DEVUI_STORE_OWNER_KEYS_KEY)); /* P72 A1: never back to a key the cloud retired */
     CHECK(!devui_reset_keeps_key(DEVUI_STORE_OWNER_GEN_KEY));
+    CHECK(devui_reset_keeps_key(DEVUI_STORE_RESET_KEY)); /* the reset the cloud has not confirmed yet */
     CHECK(!devui_reset_keeps_key("floor2") && !devui_reset_keeps_key("flo") && !devui_reset_keeps_key(""));
 }
 
@@ -6150,23 +6171,32 @@ static void test_identity_contract_line(void)
         pub[i] = (uint8_t)(i == 0 ? 0x04u : i * 7u);
     }
     memset(line, 'x', sizeof line);
-    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedzi", pub) == DEVUI_IDENTITY_LINE_MAX - 1u);
+    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedzi", pub, NULL) == 169u);
     CHECK(strncmp(line, "identity dvvwiyo3j5oblrmmwe5sftedzi pk=04070e15", 47) == 0 && strlen(line) == 169u);
+    /* the product's mark after all of it: what a reader of before looks for is the same */
+    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedzi", pub, (const uint8_t *)"\x01\x23\x45\x67\x89\xab\xcd\xef") ==
+          DEVUI_IDENTITY_LINE_MAX - 1u);
+    CHECK(strcmp(line + 169, " product=0123456789abcdef") == 0);
     /* no line with an id out of the alphabet, short, long, or a key that is not uncompressed */
-    CHECK(devui_identity_line(line, "DVVWIYO3J5OBLRMMWE5SFTEDZI", pub) == 0 && line[0] == '\0');
-    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedz", pub) == 0);
-    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedzia", pub) == 0);
-    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedz1", pub) == 0);
+    CHECK(devui_identity_line(line, "DVVWIYO3J5OBLRMMWE5SFTEDZI", pub, NULL) == 0 && line[0] == '\0');
+    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedz", pub, NULL) == 0);
+    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedzia", pub, NULL) == 0);
+    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedz1", pub, NULL) == 0);
     pub[0] = 0x02u;
-    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedzi", pub) == 0);
-    CHECK(devui_identity_line(line, NULL, pub) == 0 && devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedzi", NULL) == 0);
+    CHECK(devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedzi", pub, NULL) == 0);
+    CHECK(devui_identity_line(line, NULL, pub, NULL) == 0 && devui_identity_line(line, "dvvwiyo3j5oblrmmwe5sftedzi", NULL, NULL) == 0);
 
     /* the core writes it once, in devui_conn_init, with this board's id and key */
     setup();
     CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
     CHECK(log_count("identity ") == 1);
     snprintf(want, sizeof want, "identity %s pk=", c->device_id_b32);
-    CHECK(strstr(f.log, want) != NULL);
+    CHECK(strstr(f.log, want) != NULL && strstr(f.log, " product=") == NULL); /* no project_key in this firmware */
+    devui_conn_deinit(c);
+    setup();
+    cfg.project_key = "abc";
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    CHECK(strstr(f.log, " product=ba7816bf8f01cfea\n") != NULL); /* the first 8 bytes of SHA-256("abc") */
     devui_conn_deinit(c);
     free(c);
 }
@@ -6866,6 +6896,515 @@ static bool kept_are(const devui_conn_t *c, const char *tz, const char *px, cons
     return devui_conn_get_prefs(c, &p) && prefs_are(&p, tz, px, lc);
 }
 
+/* --- the reset the cloud has not confirmed (spec §6.4) ------------------------------------------------------------- */
+
+/* What a port erases at a factory reset, but the key and what devui_reset_keeps_key keeps. */
+static void erase_as_port(void)
+{
+    f.has_store = f.has_base = f.has_owner = f.has_gen = f.has_code = 0;
+    f.prefs_len = 0;
+}
+
+/* The factory reset as a port does it, the key kept, then the next boot. */
+static devui_reset_t reset_offline(devui_conn_t *c)
+{
+    devui_reset_t r = devui_reset_begin(&hal.storage, 0);
+    (void)devui_conn_unpair(c);
+    erase_as_port();
+    CHECK(devui_reset_end(&hal.storage) == DEVUI_OK);
+    reboot(c);
+    return r;
+}
+
+/* The UNPAIR at sent[i] is signed over generation gen */
+static bool unpair_of(const devui_conn_t *c, int i, uint32_t gen)
+{
+    uint8_t m[DEVUI_UNPAIR_GEN_MSG_LEN], h[32];
+    devui_tlv_t t;
+    devui_unpair_message_gen(m, c->device_id, gen);
+    test_sha256(m, sizeof m, h);
+    return sent_hdr(i).type == DEVUI_T_UNPAIR && sent_tlv(i, DEVUI_TLV_SIGNATURE, &t) && t.len == 64 &&
+           memcmp(t.value, h, 32) == 0;
+}
+
+/* The reset with no internet: the next connection's first frame after the HELLO_ACK is the UNPAIR signed with the
+ * generation that ended; no READY, no session, no PAIRED while the cloud says that owner; again at each connection (the
+ * notice lost, the power cut), until a HELLO_ACK says there is none. Then the limbo, ready to pair, and the next owner
+ * is one as any other. */
+static void test_reset_owed(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    devui_tlv_t t;
+    int i;
+    setup();
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, true, 100u);
+    devui_conn_on_closed(c, 0); /* the network goes */
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED);
+    CHECK(c->reset_owed && c->reset_gen == 100u && c->owner == 0 && c->owner_gen == 0u);
+    for (i = 0; i < 3; i++) {
+        f.n_sent = 0;
+        f.closes = 0;
+        f.n_states = 0;
+        connect_to_ack(c);
+        /* the HELLO asks for no session: the cloud opens none meanwhile */
+        CHECK(f.n_sent == 1 && sent_tlv(0, DEVUI_TLV_MAX_SESSIONS, &t) && t.value[0] == 0);
+        f.n_sent = 0;
+        {
+            uint8_t g[4];
+            devui_put_u32(g, 100u);
+            feed_hello_ack_gen(c, 2, true, i == 1 ? NULL : g, 4); /* the second with no OWNER_GEN: the same */
+        }
+        CHECK(c->state == DEVUI_CONN_WAIT_HELLO_ACK && f.n_sent == 1 && unpair_of(c, 0, 100u));
+        CHECK(f.closes == 1 && f.last_close == DEVUI_CODE_NORMAL && f.close_after == 1);
+        open_session(c, 1, 3); /* what the cloud had on the way: nothing */
+        CHECK(f.n_sent == 1 && f.closes == 1 && c->state == DEVUI_CONN_WAIT_HELLO_ACK);
+        CHECK(!f.has_owner && !f.has_gen && f.pair_counts[DEVUI_PAIR_EV_PAIRED] == 0);
+        if (i == 0) {
+            devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+            CHECK(c->state == DEVUI_CONN_WAIT_RETRY && c->deadline - f.now <= 4000u); /* soon: it only asks again */
+        } else {
+            reboot(c); /* the power cut at once: the next boot repeats */
+            CHECK(c->reset_owed);
+        }
+    }
+    /* the cloud took it: no owner */
+    connect_gen(c, false, 0u);
+    CHECK(c->state == DEVUI_CONN_READY && !c->reset_owed && c->owner == 1);
+    reboot(c);
+    CHECK(!c->reset_owed);
+    f.n_sent = 0;
+    connect_to_ack(c);
+    CHECK(sent_tlv(0, DEVUI_TLV_MAX_SESSIONS, &t) && t.value[0] == 4); /* as any device */
+    feed_hello_ack_gen(c, 2, false, NULL, 0);
+    devui_conn_on_closed(c, 0);
+    f.n_sent = 0;
+    connect_gen(c, true, 200u);
+    CHECK(c->state == DEVUI_CONN_READY && f.pair_counts[DEVUI_PAIR_EV_PAIRED] == 1 && f.store_gen == 200u);
+    CHECK(f.n_sent == 1); /* the HELLO alone: the next owner is never reset */
+    devui_conn_deinit(c);
+    free(c);
+}
+
+/* Another ownership in the cloud (the owner changed with the device off): the one that ended is over, and the new one
+ * is not reset. The connection that announced no session ends, and the next one is the new owner's. */
+static void test_reset_owed_other_owner(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    setup();
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, true, 100u);
+    devui_conn_on_closed(c, 0);
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED);
+    f.n_sent = f.closes = 0;
+    connect_gen(c, true, 200u);
+    CHECK(f.n_sent == 1 && f.closes == 1 && !c->reset_owed); /* the HELLO, no UNPAIR */
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    f.closes = 0;
+    connect_gen(c, true, 200u);
+    CHECK(c->state == DEVUI_CONN_READY && f.closes == 0 && c->owner == 2 && f.store_gen == 200u);
+    reboot(c);
+    CHECK(!c->reset_owed);
+    devui_conn_deinit(c);
+    free(c);
+}
+
+/* With the build's owner keys, only a signed word ends the wait: a gateway that forges OWNED = 0, or another
+ * generation, never brings the old owner back. The limbo unsigned is the limbo (it pairs), and the notice stays kept. */
+static void test_reset_owed_signed(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    devui_tlv_t t;
+    uint8_t sig[76];
+    setup();
+    hal.crypto.verify = c_verify_fake;
+    cfg.owner_keys = owner_keys_t;
+    cfg.n_owner_keys = 2;
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_to_ack(c);
+    owner_sig_of(c, owner_keys_t[0], 100u, sig);
+    feed_hello_ack_sig(c, 100u, sig);
+    CHECK(c->owner_gen == 100u);
+    devui_conn_on_closed(c, 0);
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED);
+    /* another generation, unsigned: the notice again */
+    connect_to_ack(c);
+    f.n_sent = 0;
+    feed_hello_ack_sig(c, 200u, NULL);
+    CHECK(c->state != DEVUI_CONN_READY && f.n_sent == 1 && unpair_of(c, 0, 100u) && c->reset_owed);
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    /* OWNED = 0 unsigned: the limbo, with a code; the notice stays */
+    connect_to_ack(c);
+    feed_hello_ack_unown(c, NULL);
+    CHECK(c->state == DEVUI_CONN_READY && c->reset_owed && devui_conn_pair_begin(c) == DEVUI_OK);
+    devui_conn_on_closed(c, 0);
+    /* and the old owner's own signature, replayed after it: never taken */
+    connect_to_ack(c);
+    f.n_sent = 0;
+    owner_sig_of(c, owner_keys_t[0], 100u, sig);
+    feed_hello_ack_sig(c, 100u, sig);
+    CHECK(c->state != DEVUI_CONN_READY && f.n_sent == 1 && unpair_of(c, 0, 100u));
+    CHECK(f.pair_counts[DEVUI_PAIR_EV_PAIRED] == 0);
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    /* the cloud has the old owner again: the next HELLO asks for no session, as before that limbo */
+    f.n_sent = 0;
+    connect_to_ack(c);
+    CHECK(sent_tlv(0, DEVUI_TLV_MAX_SESSIONS, &t) && t.value[0] == 0);
+    feed_hello_ack_unown(c, NULL);
+    devui_conn_on_closed(c, 0);
+    /* a new owner, signed, after the limbo: taken on this very connection */
+    connect_to_ack(c);
+    owner_sig_of(c, owner_keys_t[0], 200u, sig);
+    feed_hello_ack_sig(c, 200u, sig);
+    CHECK(c->state == DEVUI_CONN_READY && !c->reset_owed && c->owner_gen == 200u);
+    CHECK(f.pair_counts[DEVUI_PAIR_EV_PAIRED] == 1);
+    /* reset again, and the end signed: confirmed at once */
+    devui_conn_on_closed(c, 0);
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED && c->reset_gen == 200u);
+    connect_to_ack(c);
+    unown_sig_of(c, owner_keys_t[0], 200u, sig);
+    feed_hello_ack_unown(c, sig);
+    CHECK(c->state == DEVUI_CONN_READY && !c->reset_owed);
+    devui_conn_deinit(c);
+    free(c);
+}
+
+/* This HELLO_ACK is of an ownership a reset ended: the UNPAIR signed with it, the close, no READY, nothing taken. */
+static bool told_again(const devui_conn_t *c, uint32_t gen)
+{
+    return c->state != DEVUI_CONN_READY && f.n_sent == 1 && unpair_of(c, 0, gen) &&
+           f.last_close == DEVUI_CODE_NORMAL && f.pair_counts[DEVUI_PAIR_EV_PAIRED] == 0;
+}
+
+/* The generation a reset ended stays ended after the cloud confirmed it, across boots and other owners: a cloud that
+ * says it again (its memory of the limbo was wrong, or a restored backup) hears the UNPAIR again. Only a generation
+ * above it is an owner, and an owner with none (its generation was not written) is one too: nobody new is kept out. */
+static void test_reset_floor(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    devui_tlv_t t;
+    int stores;
+    setup();
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, true, 100u);
+    devui_conn_on_closed(c, 0);
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED);
+    connect_gen(c, false, 0u); /* no owner: confirmed, and wrong */
+    CHECK(c->state == DEVUI_CONN_READY);
+    devui_conn_on_closed(c, 0);
+    reboot(c);
+    stores = f.rst_stores;
+    connect_to_ack(c);
+    f.n_sent = 0;
+    {
+        uint8_t g[4];
+        devui_put_u32(g, 100u);
+        feed_hello_ack_gen(c, 2, true, g, 4);
+    }
+    CHECK(told_again(c, 100u));
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    connect_to_ack(c);
+    f.n_sent = 0;
+    {
+        uint8_t g[4];
+        devui_put_u32(g, 60u); /* an earlier one: signed with the one the cloud has, or it would refuse the UNPAIR */
+        feed_hello_ack_gen(c, 2, true, g, 4);
+    }
+    CHECK(told_again(c, 60u));
+    CHECK(f.rst_stores == stores); /* nothing written: it says so at each connection */
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    /* the next owner, and the ended ones again on its connection: ignored */
+    connect_gen(c, true, 200u);
+    CHECK(c->state == DEVUI_CONN_READY && c->owner_gen == 200u && f.pair_counts[DEVUI_PAIR_EV_PAIRED] == 1);
+    f.owner_events = 0;
+    feed_owner_changed(c, 0, 3, 100u);
+    feed_owner_changed(c, 0, 4, 60u);
+    CHECK(c->owner_gen == 200u && f.owner_events == 0);
+    feed_owner_changed(c, 0, 5, 150u); /* above the floor, below this one (a restored backup): a change, as always */
+    CHECK(c->owner_gen == 150u && f.owner_events == 1);
+    devui_conn_on_closed(c, 0);
+    /* unlinked by the cloud, and paired again: the floor is the reset's only */
+    connect_gen(c, false, 0u);
+    devui_conn_on_closed(c, 0);
+    connect_gen(c, true, 201u);
+    CHECK(c->state == DEVUI_CONN_READY && c->owner_gen == 201u);
+    devui_conn_on_closed(c, 0);
+    /* another reset, and the first owner of all: still ended, also while this one waits */
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED);
+    connect_to_ack(c);
+    f.n_sent = 0;
+    {
+        uint8_t g[4];
+        devui_put_u32(g, 100u);
+        feed_hello_ack_gen(c, 2, true, g, 4);
+    }
+    CHECK(told_again(c, 100u) && c->reset_owed);
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    connect_gen(c, false, 0u);
+    CHECK(!c->reset_owed);
+    devui_conn_on_closed(c, 0);
+    /* a reset in the limbo keeps the floor */
+    CHECK(reset_offline(c) == DEVUI_RESET_CLEAN);
+    connect_to_ack(c);
+    CHECK(sent_tlv(f.n_sent - 1, DEVUI_TLV_MAX_SESSIONS, &t) && t.value[0] == 4);
+    f.n_sent = 0;
+    {
+        uint8_t g[4];
+        devui_put_u32(g, 201u);
+        feed_hello_ack_gen(c, 2, true, g, 4);
+    }
+    CHECK(told_again(c, 201u));
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    /* an owner the cloud has with no generation */
+    connect_gen(c, true, 0u);
+    CHECK(c->state == DEVUI_CONN_READY && c->owner == 2);
+    devui_conn_deinit(c);
+    free(c);
+}
+
+/* With the build's owner keys: the old owner's own signature, replayed after the reset of another one, or after the
+ * signed end of its own. */
+static void test_reset_floor_signed(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    uint8_t a[76], b[76], sig[76];
+    setup();
+    hal.crypto.verify = c_verify_fake;
+    cfg.owner_keys = owner_keys_t;
+    cfg.n_owner_keys = 2;
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    owner_sig_of(c, owner_keys_t[0], 100u, a);
+    owner_sig_of(c, owner_keys_t[0], 200u, b);
+    connect_to_ack(c);
+    feed_hello_ack_sig(c, 100u, a);
+    devui_conn_on_closed(c, 0);
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED);
+    connect_to_ack(c);
+    feed_hello_ack_sig(c, 200u, b); /* another owner: taken on the next connection */
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    connect_to_ack(c);
+    feed_hello_ack_sig(c, 200u, b);
+    CHECK(c->state == DEVUI_CONN_READY && c->owner_gen == 200u);
+    devui_conn_on_closed(c, 0);
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED && c->reset_gen == 200u);
+    connect_to_ack(c);
+    f.n_sent = 0;
+    feed_hello_ack_sig(c, 100u, a); /* the first owner's, replayed: not "another owner" */
+    CHECK(told_again(c, 100u) && c->reset_owed);
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    connect_to_ack(c);
+    unown_sig_of(c, owner_keys_t[0], 200u, sig);
+    feed_hello_ack_unown(c, sig); /* the end signed: confirmed */
+    CHECK(c->state == DEVUI_CONN_READY && !c->reset_owed);
+    devui_conn_on_closed(c, 0);
+    reboot(c);
+    connect_to_ack(c);
+    f.n_sent = 0;
+    feed_hello_ack_sig(c, 200u, b);
+    CHECK(told_again(c, 200u));
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    owner_sig_of(c, owner_keys_t[0], 201u, sig);
+    connect_to_ack(c);
+    feed_hello_ack_sig(c, 201u, sig);
+    CHECK(c->state == DEVUI_CONN_READY && c->owner_gen == 201u && f.pair_counts[DEVUI_PAIR_EV_PAIRED] == 1);
+    devui_conn_deinit(c);
+    free(c);
+}
+
+/* A floor no honest cloud gave (far ahead of its clock): only that very generation is ended, or no owner would ever
+ * pass again. With owner keys it cannot be one: only a signed generation is taken. */
+static void test_reset_floor_ahead_of_the_clock(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    const uint32_t legit = (uint32_t)(1791900000000ull / 1000u);
+    setup();
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, true, 0xFFFFFFFFu);
+    devui_conn_on_closed(c, 0);
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED);
+    connect_gen(c, false, 0u);
+    devui_conn_on_closed(c, 0);
+    connect_gen(c, true, legit);
+    CHECK(c->state == DEVUI_CONN_READY && c->owner_gen == legit);
+    devui_conn_on_closed(c, 0);
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED && c->reset_gen == legit); /* and the next reset puts the floor right */
+    devui_conn_deinit(c);
+    free(c);
+}
+
+/* An owner the device was told of, whose generation it never got: the flash knows it before the HELLO_ACK that would
+ * bring it, so a reset after a reboot, or with the network down, still changes the identity instead of leaving that
+ * owner in the cloud. Written once, and gone once the generation comes or the cloud has no owner. */
+static void test_reset_unknown_owner(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    uint8_t sig[76];
+    int stores, i;
+    /* the pairing told (PAIR RESULT 0), and the network goes before the next HELLO_ACK */
+    setup();
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, false, 0u);
+    feed_pair_result(c, 3, 0);
+    devui_conn_on_closed(c, 0);
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_NEW_KEY); /* offline, in the same boot */
+    setup();
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, false, 0u);
+    feed_pair_result(c, 3, 0);
+    devui_conn_on_closed(c, 0);
+    reboot(c);
+    connect_gen(c, true, 100u); /* its generation came: known from here on */
+    CHECK(c->state == DEVUI_CONN_READY && f.pair_counts[DEVUI_PAIR_EV_PAIRED] == 1);
+    stores = f.rst_stores;
+    for (i = 0; i < 3; i++) { /* no write at a connection that changed nothing */
+        devui_conn_on_closed(c, 0);
+        connect_gen(c, true, 100u);
+    }
+    CHECK(f.rst_stores == stores);
+    devui_conn_on_closed(c, 0);
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED);
+    devui_conn_deinit(c);
+    /* the pairing undone before the HELLO_ACK: no owner */
+    setup();
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, false, 0u);
+    feed_pair_result(c, 3, 1); /* one that was not done marks nothing */
+    CHECK(!f.has_rst);
+    feed_pair_result(c, 4, 0);
+    devui_conn_on_closed(c, 0);
+    connect_gen(c, false, 0u);
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_CLEAN);
+    devui_conn_deinit(c);
+    /* with owner keys, OWNED = 1 with no signature that verifies: the RAM alone knew it */
+    setup();
+    hal.crypto.verify = c_verify_fake;
+    cfg.owner_keys = owner_keys_t;
+    cfg.n_owner_keys = 2;
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_to_ack(c);
+    feed_hello_ack_sig(c, 100u, NULL);
+    CHECK(c->state == DEVUI_CONN_READY && c->owner_unsigned);
+    stores = f.rst_stores;
+    devui_conn_on_closed(c, 0);
+    connect_to_ack(c);
+    feed_hello_ack_sig(c, 100u, NULL);
+    CHECK(f.rst_stores == stores);
+    devui_conn_on_closed(c, 0);
+    reboot(c);
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_NEW_KEY); /* before any HELLO_ACK, or never started */
+    setup();
+    hal.crypto.verify = c_verify_fake;
+    cfg.owner_keys = owner_keys_t;
+    cfg.n_owner_keys = 2;
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_to_ack(c);
+    feed_hello_ack_sig(c, 100u, NULL);
+    owner_sig_of(c, owner_keys_t[0], 100u, sig);
+    feed_owner_changed_sig(c, 3, 100u, sig); /* the signature on the same connection */
+    CHECK(c->owner == 2 && c->owner_gen == 100u);
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_OWED);
+    devui_conn_deinit(c);
+    /* a write cut between the generation and the owner: the generation names it */
+    setup();
+    f.has_owner = 1;
+    f.store_owner = 1;
+    f.has_gen = 1;
+    f.store_gen = 9u;
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_OWED);
+    free(c);
+}
+
+/* What devui_reset_begin decides, and the power cut in the middle of the erase. */
+static void test_reset_begin(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    setup(); /* new, or in the limbo: nothing to tell, and the key stays */
+    CHECK(devui_reset_unfinished(&hal.storage) == DEVUI_RESET_NONE);
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_CLEAN);
+    CHECK(devui_reset_unfinished(&hal.storage) == DEVUI_RESET_CLEAN);
+    CHECK(devui_reset_end(&hal.storage) == DEVUI_OK && devui_reset_unfinished(&hal.storage) == DEVUI_RESET_NONE);
+    f.has_owner = 1;
+    f.store_owner = 1;
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_CLEAN);
+    CHECK(devui_reset_end(&hal.storage) == DEVUI_OK);
+    /* an owner with a generation: owed; cut in the middle of the erase (the owner gone), the next boot knows it */
+    f.store_owner = 2;
+    f.has_gen = 1;
+    f.store_gen = 7u;
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_OWED);
+    f.has_owner = 0;
+    CHECK(devui_reset_unfinished(&hal.storage) == DEVUI_RESET_OWED);
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_OWED); /* a second reset meanwhile: the same notice */
+    erase_as_port();
+    CHECK(devui_reset_end(&hal.storage) == DEVUI_OK && devui_reset_unfinished(&hal.storage) == DEVUI_RESET_NONE);
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_OWED); /* and one before the cloud confirmed */
+    CHECK(devui_reset_end(&hal.storage) == DEVUI_OK);
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK && c->reset_owed && c->reset_gen == 7u);
+    devui_conn_deinit(c);
+    /* cut before the erase began: the owner still in the storage is not one */
+    f.has_owner = 1;
+    f.store_owner = 2;
+    f.has_gen = 1;
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK && c->owner == 0 && c->owner_gen == 0u);
+    devui_conn_deinit(c);
+    /* another product's firmware: owed first (the key signs the notice), then, with no owner, a new key */
+    CHECK(devui_reset_begin(&hal.storage, DEVUI_RESET_PRODUCT) == DEVUI_RESET_OWED);
+    erase_as_port();
+    CHECK(devui_reset_end(&hal.storage) == DEVUI_OK);
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, false, 0u);
+    devui_conn_deinit(c);
+    CHECK(devui_reset_begin(&hal.storage, DEVUI_RESET_PRODUCT) == DEVUI_RESET_NEW_KEY);
+    CHECK(devui_reset_unfinished(&hal.storage) == DEVUI_RESET_NEW_KEY);
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_NEW_KEY); /* cut there, a plain reset ends it the same */
+    CHECK(devui_reset_end(&hal.storage) == DEVUI_OK);
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK && !c->reset_owed);
+    devui_conn_deinit(c);
+    /* an owner the notice cannot name (no generation kept, or a pairing never signed), or a storage that does not keep
+     * the notice: the key goes, as before, so that owner never comes back */
+    setup();
+    f.has_owner = 1;
+    f.store_owner = 2;
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_NEW_KEY);
+    setup();
+    CHECK(devui_reset_begin(&hal.storage, DEVUI_RESET_UNKNOWN) == DEVUI_RESET_NEW_KEY);
+    setup();
+    f.has_owner = 1;
+    f.store_owner = 2;
+    f.has_gen = 1;
+    f.store_gen = 7u;
+    f.rst_store_fail = 1;
+    CHECK(devui_reset_begin(&hal.storage, 0) == DEVUI_RESET_NEW_KEY);
+    free(c);
+}
+
+/* The UNPAIR of a reset online, and its reconnection before the cloud marked it: the notice again, then the limbo. */
+static void test_reset_owed_online(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    setup();
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    connect_gen(c, true, 100u);
+    f.n_sent = 0;
+    CHECK(reset_offline(c) == DEVUI_RESET_OWED);
+    CHECK(f.n_sent == 1 && unpair_of(c, 0, 100u));
+    connect_to_ack(c);
+    f.n_sent = 0;
+    f.sign_fail = 1; /* a signature that fails: nothing unsigned goes, and the next connection tries again */
+    {
+        uint8_t g[4];
+        devui_put_u32(g, 100u);
+        feed_hello_ack_gen(c, 2, true, g, 4);
+    }
+    CHECK(f.n_sent == 0 && c->state != DEVUI_CONN_READY && c->reset_owed);
+    f.sign_fail = 0;
+    devui_conn_on_closed(c, DEVUI_CODE_NORMAL);
+    connect_gen(c, false, 0u);
+    CHECK(c->state == DEVUI_CONN_READY && !c->reset_owed);
+    devui_conn_deinit(c);
+    free(c);
+}
+
 /* The PREFS frame (§13l.2): accepted, kept in the RAM and in the storage and told; the same three again, nothing;
  * refused with 4400 (a POSIX_TZ out of the grammar, a TIME_ZONE or a LOCALE out of their rules, one missing, on a
  * session other than 0, in the limbo), nothing kept, nothing told, and the earlier ones stay; a store that fails holds
@@ -7268,6 +7807,15 @@ int main(void)
     test_unknown_logged_and_1_0_mode();
     test_jitter_without_guard();
     test_reset_keeps_floor();
+    test_reset_owed();
+    test_reset_owed_other_owner();
+    test_reset_owed_signed();
+    test_reset_floor();
+    test_reset_floor_signed();
+    test_reset_floor_ahead_of_the_clock();
+    test_reset_unknown_owner();
+    test_reset_begin();
+    test_reset_owed_online();
     test_floor_next();
     test_leaf_expired();
     test_clock_needs_set();

@@ -5,14 +5,17 @@
  *   - the log: values back after a "reboot", the last one wins, the same value never written again;
  *   - a record cut by a power cut is ignored and the next store compacts, keeping every whole value;
  *   - a compaction cut after its erase loses the sector (the residual risk of one sector, said here as it is);
- *   - the factory reset keeps the floor only (and, as the port's reset_skips, the owner keys of an OWNER_KEY);
+ *   - the factory reset (store_reset) keeps the identity key, the product's mark, the floor and the owner keys of an
+ *     OWNER_KEY (the key goes only with a new identity), and, cut at any step, it ends at the next boot with the notice
+ *     to the cloud still to send (devui_reset_begin, spec §6.4); cut at any byte, the key is still there: it appends
+ *     empty values instead of compacting, and an empty value reads as none;
  *   - the owner keys of an OWNER_KEY (P72 A1), a tag added after boards were written: none on an older log, 134 B back
  *     after a reboot and a compaction with every tag at its longest;
  *   - the rules that keep the compactions of an owned board rare: the limbo compacts past half, the store that gives
  *     the owner never compacts early, the window is written only when it moved enough;
  *   - the mark of the firmware's product (1.24.0, TAG_PKEY): stored at the first boot with none, nothing at the same,
  *     a reset asked (and nothing written) at another, stored as it is with keep_on_product_change; the factory reset
- *     drops it; a log of before (no tag 17) only stores it, the values before it whole;
+ *     keeps it; a log of before (no tag 17) only stores it, the values before it whole;
  *   - a board's life (pairing codes in the limbo, then connections with a window that moves with the fleet, a new
  *     gateway leaf every 60 days): the compactions with an owner, and the writes per connection, printed. */
 
@@ -21,6 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 using namespace devui8266;
 
@@ -207,7 +211,7 @@ void test_cut_compaction()
     CHECK(key_is(st, KEY));
 }
 
-/* the factory reset: everything but the floor */
+/* a compaction that skips: everything but the floor */
 void test_factory_reset()
 {
     Store st = boot();
@@ -382,13 +386,6 @@ void test_life()
     }
 }
 
-/* the port's reset_skips (devui_esp8266.cpp): the floor, the owner keys of an OWNER_KEY (P72 A1) and the firmware
- * update's state (T43.2) stay */
-bool port_reset_skips(uint8_t tag)
-{
-    return !reset_keeps(tag);
-}
-
 /* the owner keys an OWNER_KEY brought (F3 T4.10, P72 A1): the tag 8, added after boards were written */
 void test_owner_keys()
 {
@@ -440,10 +437,10 @@ void test_owner_keys()
     CHECK(store_get(st, TAG_OKEYS, b, sizeof b) == (int)sizeof k && std::memcmp(b, k, sizeof k) == 0);
     CHECK(get_u32(st, TAG_OGEN, &v) == 4 && v == 9u);
     CHECK(store_get(st, TAG_PAIRBASE, base, sizeof base) == (int)sizeof base);
-    /* the port's factory reset: the floor and the owner keys stay, the identity and the owner go */
-    CHECK(store_compact(st, 0, nullptr, 0, port_reset_skips));
+    /* the port's factory reset: the identity, the floor and the owner keys stay, the owner goes */
+    CHECK(store_reset(st, false));
     st = boot();
-    CHECK(store_get(st, TAG_KEY, nullptr, 0) == -1);
+    CHECK(key_is(st, KEY));
     CHECK(store_get(st, TAG_OWNER, b, 1) == -1 && store_get(st, TAG_OGEN, b, 4) == -1);
     CHECK(store_get(st, TAG_OKEYS, b, sizeof b) == (int)sizeof k && std::memcmp(b, k, sizeof k) == 0);
     uint8_t f8[8];
@@ -483,6 +480,8 @@ void test_fw_tags()
     CHECK(put_u32(st, TAG_OGEN, 3u));
     uint8_t pk[PRODUCT_MARK_LEN] = {'p', 'k', 'e', 'y', 1, 2, 3, 4}, pkb[PRODUCT_MARK_LEN];
     CHECK(store_set(st, TAG_PKEY, pk, sizeof pk)); /* the product's mark (1.24.0) */
+    uint8_t rst[DEVUI_RESET_STORE_LEN] = {2, 9, 8, 7, 6};
+    CHECK(tag_max(TAG_RESET) == sizeof rst && store_set(st, TAG_RESET, rst, sizeof rst));
     uint8_t g[4] = {4, 0, 0, 0};
     CHECK(store_compact(st, TAG_OGEN, g, 4, nullptr));
     st = boot();
@@ -492,8 +491,8 @@ void test_fw_tags()
         std::memset(v, t.tag, sizeof v);
         CHECK(store_get(st, t.tag, b, sizeof b) == t.len && std::memcmp(b, v, t.len) == 0);
     }
-    /* the factory reset: the identity goes, the OTA's state stays */
-    CHECK(store_compact(st, 0, nullptr, 0, port_reset_skips));
+    /* the factory reset with a new identity (another product's firmware): the key goes, the OTA's state stays */
+    CHECK(store_reset(st, true));
     st = boot();
     CHECK(store_get(st, TAG_KEY, nullptr, 0) == -1);
     for (auto &t : fw) {
@@ -537,7 +536,7 @@ void test_product_mark()
     const uint8_t A[PRODUCT_MARK_LEN] = {0xA1, 2, 3, 4, 5, 6, 7, 8}, B[PRODUCT_MARK_LEN] = {0xB2, 2, 3, 4, 5, 6, 7, 8};
     uint8_t b[PRODUCT_MARK_LEN];
     Store st;
-    CHECK(tag_max(TAG_PKEY) == PRODUCT_MARK_LEN && TAG_PKEY == ST_TAGS);
+    CHECK(tag_max(TAG_PKEY) == PRODUCT_MARK_LEN && TAG_PKEY == 17u);
     /* a log of before (an SDK without the mark, with an owner): the first boot stores it, and only it */
     fresh(st, OWNER_OWNED);
     CHECK(put_u32(st, TAG_OGEN, 5u));
@@ -565,17 +564,20 @@ void test_product_mark()
     CHECK(product_check(st, B, false) == MARK_RESET); /* a reset that never came: asked again at the next boot */
     CHECK(store_get(st, TAG_PKEY, b, sizeof b) == (int)PRODUCT_MARK_LEN && std::memcmp(b, A, sizeof b) == 0);
     CHECK(key_is(st, KEY) && store_owned(st));
-    /* the port's reset: the factory reset drops the mark with the identity, then the running firmware's is stored */
-    CHECK(store_compact(st, 0, nullptr, 0, port_reset_skips));
+    /* the port's first reset, with the owner still to leave the cloud: the key and the old mark stay, so every boot
+     * until the cloud confirms asks again; the control is the same firmware as before the reset, which asks nothing */
+    CHECK(store_reset(st, false));
     st = boot();
-    CHECK(store_get(st, TAG_PKEY, b, sizeof b) == -1 && store_get(st, TAG_KEY, nullptr, 0) == -1);
+    CHECK(key_is(st, KEY) && !store_owned(st));
+    CHECK(product_check(st, B, false) == MARK_RESET && product_check(st, A, false) == MARK_SAME);
+    /* the second, once confirmed: the key goes, then the running firmware's mark is stored */
+    CHECK(store_reset(st, true));
+    st = boot();
+    CHECK(store_get(st, TAG_KEY, nullptr, 0) == -1);
+    CHECK(product_check(st, B, false) == MARK_RESET); /* a power cut here: another new key, never the old one */
     CHECK(store_set(st, TAG_PKEY, B, sizeof B));
     st = boot();
     CHECK(product_check(st, B, false) == MARK_SAME);
-    /* a power cut between the erase and the new mark: no mark, the next boot only stores it (no second reset) */
-    CHECK(store_compact(st, 0, nullptr, 0, port_reset_skips));
-    st = boot();
-    CHECK(product_check(st, B, false) == MARK_STORED);
     /* keep_on_product_change: the new mark as it is, the identity and the owner stay */
     fresh(st, OWNER_OWNED);
     CHECK(product_check(st, A, true) == MARK_STORED);
@@ -598,6 +600,142 @@ void test_product_mark()
     CHECK(store_get(st, TAG_PKEY, b, sizeof b) == (int)PRODUCT_MARK_LEN && std::memcmp(b, A, sizeof b) == 0);
 }
 
+/* The core's storage over the log, as the port's s_load and s_store */
+Store *core_st;
+
+uint8_t core_tag(const char *key)
+{
+    return std::strcmp(key, DEVUI_STORE_RESET_KEY) == 0       ? TAG_RESET
+           : std::strcmp(key, DEVUI_STORE_OWNER_KEY) == 0     ? TAG_OWNER
+           : std::strcmp(key, DEVUI_STORE_OWNER_GEN_KEY) == 0 ? TAG_OGEN
+                                                              : 0u;
+}
+
+int core_load(void *, const char *key, void *buf, size_t *len)
+{
+    int n = store_get(*core_st, core_tag(key), (uint8_t *)buf, *len);
+    if (n < 0) {
+        return DEVUI_ERR_NOT_FOUND;
+    }
+    *len = (size_t)n;
+    return DEVUI_OK;
+}
+
+int core_store(void *, const char *key, const void *buf, size_t len)
+{
+    return store_put(*core_st, core_tag(key), (const uint8_t *)buf, (uint8_t)len) ? DEVUI_OK : DEVUI_ERR;
+}
+
+/* The factory reset over the log (spec §6.4), in the port's order, with the power cut after each step: the identity
+ * stays, the owner never comes back, and the notice to the cloud waits for the next connection. */
+void test_reset_owed()
+{
+    const devui_storage_t cs = {core_load, core_store, nullptr};
+    Store st;
+    uint32_t v = 0;
+    uint8_t r[DEVUI_RESET_STORE_LEN];
+    core_st = &st;
+    for (int cut = 0; cut < 3; cut++) {
+        fresh(st, OWNER_OWNED);
+        CHECK(put_u32(st, TAG_OGEN, 1792888046u));
+        CHECK(devui_reset_begin(&cs, 0u) == DEVUI_RESET_OWED);
+        if (cut > 0) {
+            CHECK(store_reset(st, false));
+        }
+        if (cut > 1) {
+            CHECK(devui_reset_end(&cs) == DEVUI_OK);
+        }
+        st = boot(); /* the power cut */
+        CHECK(devui_reset_unfinished(&cs) == (cut < 2 ? DEVUI_RESET_OWED : DEVUI_RESET_NONE));
+        if (cut < 2) { /* devui_start, before it reads the key */
+            CHECK(store_reset(st, false));
+            CHECK(devui_reset_end(&cs) == DEVUI_OK);
+            st = boot();
+        }
+        CHECK(devui_reset_unfinished(&cs) == DEVUI_RESET_NONE);
+        CHECK(key_is(st, KEY) && !store_owned(st) && get_u32(st, TAG_OGEN, &v) == -1);
+        CHECK(store_get(st, TAG_RESET, r, sizeof r) == (int)sizeof r && devui_get_u32(r + 1) == 1792888046u);
+    }
+    /* a new identity: nothing of the notice is left for it */
+    CHECK(devui_reset_begin(&cs, DEVUI_RESET_PRODUCT) == DEVUI_RESET_NEW_KEY);
+    st = boot();
+    CHECK(devui_reset_unfinished(&cs) == DEVUI_RESET_NEW_KEY);
+    CHECK(store_reset(st, true));
+    CHECK(devui_reset_end(&cs) == DEVUI_OK);
+    st = boot();
+    CHECK(store_get(st, TAG_KEY, nullptr, 0) == -1 && devui_reset_unfinished(&cs) == DEVUI_RESET_NONE);
+    CHECK(store_get(st, TAG_RESET, r, sizeof r) == (int)sizeof r && r[0] == 0 && devui_get_u32(r + 1) == 0u);
+}
+
+/* The factory reset that keeps the identity, with the power cut at each byte it writes: the key is never lost, and the
+ * reset either never began (the owner is still there) or ends at the next boot. It compacts only with no room. */
+void test_reset_cut_anywhere()
+{
+    const devui_storage_t cs = {core_load, core_store, nullptr};
+    uint8_t floor[8] = {1, 2, 3, 4, 5, 6, 7, 8}, base[40], r[DEVUI_RESET_STORE_LEN];
+    Store st;
+    core_st = &st;
+    std::memset(base, 'u', sizeof base);
+    for (uint32_t fill : {0u, ST_SIZE / 2u + 200u}) { /* and with the log past half, where the limbo compacts */
+        unsigned not_begun = 0, resumed = 0;
+        bool whole = false;
+        for (long cut = 0; !whole; cut++) {
+            fresh(st, OWNER_OWNED);
+            CHECK(store_set(st, TAG_FLOOR, floor, 8) && store_set(st, TAG_PAIRBASE, base, sizeof base) && code(st, 7));
+            for (uint32_t g = 1; st.end < fill; g++) {
+                CHECK(put_u32(st, TAG_OGEN, g));
+            }
+            CHECK(put_u32(st, TAG_OGEN, 1792888046u) && put_u32(st, TAG_WINDOW, 30000u));
+            unsigned e = erases;
+            budget = cut;
+            bool ok = devui_reset_begin(&cs, 0u) == DEVUI_RESET_OWED && store_reset(st, false) &&
+                      devui_reset_end(&cs) == DEVUI_OK;
+            whole = ok && !power_off;
+            if (whole) {
+                CHECK(erases == e); /* nothing was erased: no moment without the key */
+            }
+            st = boot();
+            CHECK(key_is(st, KEY));
+            if (store_owned(st) && devui_reset_unfinished(&cs) == DEVUI_RESET_NONE) {
+                CHECK(!whole);
+                not_begun++;
+                continue;
+            }
+            if (devui_reset_unfinished(&cs) != DEVUI_RESET_NONE) {
+                resumed++;
+                CHECK(store_reset(st, false) && devui_reset_end(&cs) == DEVUI_OK);
+                st = boot();
+            }
+            CHECK(devui_reset_unfinished(&cs) == DEVUI_RESET_NONE && key_is(st, KEY) && !store_owned(st));
+            for (uint8_t tag : {TAG_OWNER, TAG_OGEN, TAG_PAIRCODE, TAG_PAIRBASE, TAG_WINDOW}) {
+                CHECK(store_get(st, tag, base, sizeof base) == -1);
+            }
+            std::memset(base, 'u', sizeof base);
+            CHECK(store_get(st, TAG_RESET, r, sizeof r) == (int)sizeof r && devui_get_u32(r + 1) == 1792888046u);
+            uint8_t f[8];
+            CHECK(store_get(st, TAG_FLOOR, f, sizeof f) == 8 && std::memcmp(f, floor, 8) == 0);
+        }
+        CHECK(not_begun > 0 && resumed > 0); /* the cuts reached both */
+    }
+    /* the empty values: gone at a compaction, and one stored where there is none writes nothing */
+    unsigned w = writes;
+    CHECK(store_set(st, TAG_OGEN, nullptr, 0) && writes == w);
+    uint8_t g[4] = {1, 0, 0, 0};
+    CHECK(store_compact(st, TAG_WINDOW, g, 4, nullptr));
+    st = boot();
+    CHECK(key_is(st, KEY) && !st.dirty);
+    CHECK(st.end == 4u + (4u + 32u) + (4u + 4u) + (4u + 8u) + (4u + 8u)); /* key, window, floor, reset */
+    /* no room for them: it compacts, as before */
+    fresh(st, OWNER_OWNED);
+    for (uint32_t g2 = 1; st.end + 8u <= ST_SIZE; g2++) {
+        CHECK(put_u32(st, TAG_OGEN, g2));
+    }
+    unsigned e = erases;
+    CHECK(store_reset(st, false) && erases == e + 1u);
+    st = boot();
+    CHECK(key_is(st, KEY) && !store_owned(st));
+}
+
 } // namespace
 
 int main()
@@ -609,6 +747,8 @@ int main()
     test_owner_keys();
     test_fw_tags();
     test_product_mark();
+    test_reset_owed();
+    test_reset_cut_anywhere();
     test_limbo_compacts_at_half();
     test_window();
     test_life();

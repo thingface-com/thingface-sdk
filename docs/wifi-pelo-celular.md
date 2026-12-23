@@ -147,8 +147,8 @@ A placa desligada no desvínculo recebe o pedido quando volta a conectar.
 
 O pedido vem assinado pela nuvem, como o próprio desvínculo, e só vale uma vez, na passagem da placa para "sem dono":
 depois disso, a rede nova que a pessoa der fica. A placa sem o módulo, ou com um SDK anterior à 1.21.0, não anuncia,
-e o portal nem mostra a opção. O reset de fábrica pela própria placa (`devui_factory_reset`) segue como está: a rede
-fica com o app.
+e o portal nem mostra a opção. O reset de fábrica pela própria placa (`devui_factory_reset`) não mexe na rede,
+que fica com o app, nem no `device_id`.
 
 ## A rede da placa
 

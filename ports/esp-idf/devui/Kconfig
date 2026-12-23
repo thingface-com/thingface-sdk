@@ -131,13 +131,13 @@ menu "devui (ThingFace SDK)"
             (trust/staging, decision of 16/10); in the test or self-host build, none (the handler of TRUST_ORDER,
             before the F2, then refuses every order). The release build always takes the pinned production ones.
     config DEVUI_FACTORY_ID
-        bool "Factory identity: a key that survives the factory reset (F3 T5.1; off: the key in the devui NVS)"
+        bool "Factory identity: a key the manufacturer provisions (F3 T5.1; off: the key in the devui NVS)"
         default n
         help
-            Off (the default), the device's P-256 key lives in the SDK's NVS partition devui, and
-            devui_factory_reset() erases it: the device comes back with another device_id (scope §8.2, item 3).
-            On, the key is the factory's (scope §6.11, §8.2 item 6, D15): devui_factory_reset() keeps it, and the
-            device comes back with the same device_id. Where it lives, by chip (below). The SDK never burns an eFuse
+            Off (the default), the device's P-256 key is born on the board and lives in the SDK's NVS partition
+            devui: devui_factory_reset() keeps it (scope §8.2, item 3), and it goes when the whole flash is erased
+            or when another product's firmware is flashed.
+            On, the key is the factory's (scope §6.11, §8.2 item 6, D15) and stays in both cases. Where it lives, by chip (below). The SDK never burns an eFuse
             nor turns on flash encryption: the manufacturer does (scope §6.12). With the factory's eFuse missing, the
             key is never born and devui_start fails (ESP_ERR_NOT_FOUND), so a unit off the line is never mistaken
             for one with a factory identity. The partition table needs the partitions of

@@ -393,7 +393,8 @@ com a pasta do build.
 - **A identidade na serial.** A 1.9.0 escreve no boot a linha `devui: identity <device_id> pk=<pública>`. O portal a
   lê antes de regravar, para conferir que a placa ligada é a do cliente, e depois de a fábrica gravar, para o
   pré-registro com o QR da etiqueta. Sem ela (um firmware de antes da 1.9.0), o portal lê a identidade da partição
-  `devui` da flash; e, se não der, grava com um aviso.
+  `devui` da flash; e, se não der, grava com um aviso. Desde a 1.28.0 a linha termina em ` product=<marca>` (os 8
+  primeiros bytes do SHA-256 do `project_key`, em hexa).
   A linha é um INFO da tag `devui`: um app que abaixa o log (`CONFIG_LOG_DEFAULT_LEVEL_WARN`, ou
   `esp_log_level_set("devui", ESP_LOG_WARN)`) não a mostra, e o pré-registro da fábrica fica sem ela; deixe a tag
   `devui` em INFO. No Arduino ela sai sempre.
