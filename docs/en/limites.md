@@ -1,4 +1,4 @@
-<!-- pt-BR: ae816966fcbd6228 -->
+<!-- pt-BR: 61927a4c2d626430 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Limits and measured numbers
 
@@ -27,6 +27,9 @@ The business events (`devui_audit`, since 26/10) have a text of up to **128 B** 
 
 On the ESP8266, the "8266" profile lowers these limits: messages of up to 1 KB both ways, up to 4 tabs and no signed
 trust orders ([The SDK on the ESP8266](esp8266.md), in Portuguese).
+
+On a computer, the largest message received is 64 KB, and the largest sent, 16 KB, which is what the cloud takes at once
+([The SDK on a computer](sdk-de-computador.md)).
 
 ## The interface and the data
 

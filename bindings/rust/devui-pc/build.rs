@@ -1,0 +1,86 @@
+// Builds the C of the SDK (the core and ports/pc, from this same repository) against the OpenSSL 3 that openssl-sys found,
+// after the check of the binding's mark, as the ESP32's crate does (F1 T3.1): src/sys.rs says which headers it was
+// generated from, and the build stops when they changed since.
+
+use std::path::{Path, PathBuf};
+
+include!("../mark.rs");
+
+fn main() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = manifest.join("../../..");
+    let sys = manifest.join("src/sys.rs");
+    println!("cargo:rerun-if-changed={}", sys.display());
+    for h in PC_MARK_HEADERS {
+        println!("cargo:rerun-if-changed={}", root.join(h).display());
+    }
+    let generated = std::fs::read_to_string(&sys).unwrap_or_else(|e| panic!("{}: {e}", sys.display()));
+    let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
+    match check_mark_of(&PC_MARK_HEADERS, &generated, &read) {
+        Ok((version, _)) => {
+            println!("cargo:sdk_root={}", root.canonicalize().unwrap_or_else(|_| root.clone()).display());
+            println!("cargo:sdk_version={version}");
+        }
+        Err(e) => {
+            eprintln!(
+                "devui-pc: {} is stale: {e}.\nRegenerate it: cargo run --manifest-path bindings/rust/gen/Cargo.toml",
+                sys.display()
+            );
+            std::process::exit(1);
+        }
+    }
+    compile(&root);
+}
+
+fn compile(root: &Path) {
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    let mut b = cc::Build::new();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root.join("core/src"))
+        .expect("core/src of the SDK")
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "c"))
+        // the firmware update is the board's (devui_ota)
+        .filter(|p| !p.ends_with("devui_fw.c") && !p.ends_with("devui_ota_engine.c"))
+        .collect();
+    files.sort();
+    let pc = root.join("ports/pc/src");
+    for f in ["devui.c", "wire.c", "crypto.c", "page.c", "store.c", if windows { "os_win.c" } else { "os_posix.c" }] {
+        files.push(pc.join(f));
+    }
+    b.include(root.join("ports/pc/include")).include(&pc).include(root.join("core/include"));
+    b.include(root.join("ports/esp-idf/devui")).include(root.join("ports/esp-idf/devui_file/include"));
+    if let Some(inc) = std::env::var_os("DEP_OPENSSL_INCLUDE") {
+        for p in std::env::split_paths(&inc) {
+            b.include(p);
+        }
+    }
+    // the same room as CMakeLists.txt gives the library
+    b.define("DEVUI_CONN_TXQ", "272000u").define("DEVUI_CONN_TXBUF", "8192u");
+    b.define("DEVUI_LOCAL_TABS_MAX", "8u").define("DEVUI_DB_PERSIST_MAX", "65536u");
+    if std::env::var_os("CARGO_FEATURE_VENDORED").is_some() {
+        b.define("DEVUI_PC_OWN_OPENSSL", None); // the program's alone: the system's openssl.cnf is for the system's
+    }
+    b.flag_if_supported("-std=c99").warnings(false);
+    // devui_file: the board's own code, over the names of ports/pc/src/file; apart, so only it sees them
+    let mut f = b.clone();
+    f.include(pc.join("file"));
+    let filed = root.join("ports/esp-idf/devui_file");
+    f.file(pc.join("file/file_shim.c")).file(filed.join("devui_file.c")).file(filed.join("devui_file_parse.c"));
+    for p in &files {
+        println!("cargo:rerun-if-changed={}", p.display());
+        b.file(p);
+    }
+    for d in ["ports/pc", "core", "ports/esp-idf/devui_file"] {
+        println!("cargo:rerun-if-changed={}", root.join(d).display());
+    }
+    // one archive: the two halves call each other
+    for o in f.compile_intermediates() {
+        b.object(o);
+    }
+    b.compile("devui_pc");
+    if windows {
+        for l in ["ws2_32", "crypt32", "advapi32", "user32"] {
+            println!("cargo:rustc-link-lib={l}");
+        }
+    }
+}

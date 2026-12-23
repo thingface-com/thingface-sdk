@@ -18,7 +18,7 @@ The reference keeps the comments' English (the API reference is in English, D2, 
 
 Written by hand: docs/quickstart.md, docs/confirmacao.md, docs/ui-na-csp.md, docs/compatibilidade.md, docs/limites.md,
 docs/changelog.md, docs/migracao-da-tabela.md, docs/banco-de-dados.md, docs/preferencias.md, docs/modo-local.md,
-docs/arduino.md, docs/cli.md, docs/esp8266.md, docs/api-de-dispositivos.md, docs/ota.md and the examples'
+docs/arduino.md, docs/cli.md, docs/sdk-de-computador.md, docs/esp8266.md, docs/api-de-dispositivos.md, docs/ota.md and the examples'
 README.md; the guides of EN_TITLES have their English version in docs/en/ (below), whose links are written from docs/, as the site renders them. The site puts them all
 under DIR/pt-BR/<major>.<minor>/ (one tree per version of the SDK, the language in the path: DP6, docs.thingface.com),
 each example with its README and its source, and DIR/index.html points to the current tree. A link to a file of the
@@ -578,7 +578,7 @@ def examples(root):
 def examples_md(root):
     out = [GENERATED.format(src="`examples/*/README.md` e `arduino/examples/`"), "", "# Exemplos", "",
            "Cada exemplo compila no ESP-IDF 5.5.5 (`idf.py`, a partir da pasta dele) ou no Arduino (a biblioteca "
-           "`ThingFace`, core 3.3). O que cada um faz, como compilar e o que olhar na placa estão no `README.md` "
+           "`ThingFace`, core 3.3); o do computador, no Linux e no Windows. O que cada um faz, como compilar e o que olhar na placa estão no `README.md` "
            "dele. Os exemplos da F2 (Olá, Formulário e Painel ao vivo) existem nos dois, com a mesma página e as "
            "mesmas mensagens.", "", "| Exemplo | ESP-IDF | Arduino | O que mostra |", "|---|---|---|---|"]
     for _n, title, summary, idf, ard in examples(root):
@@ -819,6 +819,7 @@ def pages(root):
            ("docs/modo-local.md", "modo-local.html", "Modo local: a interface na rede local"),
            ("docs/wifi-pelo-celular.md", "wifi-pelo-celular.html", "Wi-Fi pelo celular"),
            ("docs/requisicoes-pela-nuvem.md", "requisicoes-pela-nuvem.html", "Requisições pela nuvem"),
+           ("docs/sdk-de-computador.md", "sdk-de-computador.html", "O SDK no computador (Linux e Windows)"),
            ("docs/arduino.md", "arduino.html", "A biblioteca Arduino"),
            ("docs/cli.md", "cli.html", "Referência da CLI")]
     out = [(src, page, title, md(src)) for src, page, title in out]
@@ -924,6 +925,7 @@ EN_TITLES = {"docs/quickstart.md": "From zero to the LED on the page",
              "docs/modo-local.md": "Local mode: the interface on the local network",
              "docs/wifi-pelo-celular.md": "Wi-Fi from the phone",
              "docs/requisicoes-pela-nuvem.md": "Requests through the cloud",
+             "docs/sdk-de-computador.md": "The SDK on a computer (Linux and Windows)",
              "docs/arduino.md": "The Arduino library",
              "docs/cli.md": "CLI reference"}
 EN_MARK = re.compile(r"\A<!-- pt-BR: ([0-9a-f]{16}) -->\n")

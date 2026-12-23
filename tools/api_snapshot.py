@@ -70,6 +70,21 @@ OTA_RUST = [
     (os.path.join(ROOT, "bindings", "rust", "devui-ota", "src", "model.rs"), ""),
 ]
 OTA_RUST_PHOTO = "devui-ota-rust-v1.txt"
+# The SDK on a computer (1.29.0; ports/pc), with photos of its own: its headers and its crate, whose modules come partly
+# from the crates of the board
+PC_HEADERS = [os.path.join(ROOT, "ports", "pc", "include", "devui.h"),
+              os.path.join(ROOT, "ports", "esp-idf", "devui_file", "include", "devui_file.h")]
+PC_PHOTO = "devui-pc-v1.txt"
+_PC = os.path.join(ROOT, "bindings", "rust", "devui-pc", "src")
+PC_RUST = [
+    (os.path.join(_PC, "lib.rs"), ""),
+    (os.path.join(_PC, "db.rs"), "db::"),
+    (os.path.join(ROOT, "bindings", "rust", "devui", "src", "db", "model.rs"), "db::", "const db::QUEUE_FLASH_MAX"),  # the crate has its own value
+    (os.path.join(_PC, "fetch.rs"), "fetch::"),
+    (os.path.join(_PC, "file.rs"), "file::"),
+    (os.path.join(ROOT, "bindings", "rust", "devui-file", "src", "model.rs"), "file::"),
+]
+PC_RUST_PHOTO = "devui-pc-rust-v1.txt"
 # #if branches that are not the public API: their content is left out of the photo
 PRIVATE_CONDS = {"CONFIG_DEVUI_TEST_HOOKS"}
 
@@ -512,7 +527,7 @@ def rust_items(text):
     for head in impls:
         hdr, body = body_of(head)
         hdr = squash(hdr)
-        m = re.fullmatch(r"impl(?:<.*?>)? (?:(.+?) for )?(\w+)(?:<.*>)?", hdr)
+        m = re.fullmatch(r"impl(?:<.*?>)? (?:(.+?) for )?([\w:]+)(?:<.*>)?", hdr)
         if not m:
             raise ParseError(f"impl que a ferramenta não entende: {hdr!r}")
         trait, ty = m.groups()
@@ -558,10 +573,10 @@ def prefixed(items, structs, p):
 def rust_files(files):
     """The items of several Rust files, each under its path, and their structs."""
     items, structs = [], {}
-    for path, p in files:
+    for path, p, *out in files:  # out: the items that do not leave the file
         with open(path, encoding="utf-8") as fh:
             i, s = prefixed(*rust_items(fh.read()), p)
-        items += i
+        items += [x for x in i if x[0] not in out]
         structs.update(s)
     return items, structs
 
@@ -653,6 +668,12 @@ def sources(args):
     mr, ms = rust_files(RUST_MODULES)
     r, structs = r + mr, {**structs, **ms}
     o, ostructs = rust_files(OTA_RUST)
+    pc = []
+    for path in PC_HEADERS:
+        with open(path, encoding="utf-8") as fh:  # DEVUI_API: how a function leaves the library
+            text = re.sub(r"^DEVUI_API ", "", fh.read(), flags=re.M)
+        pc += [(f"{os.path.basename(path)}: {k}", t) for k, t in c_items(text)]
+    pr, prstructs = rust_files(PC_RUST)
     with open(args.arduino, encoding="utf-8") as fh:
         a = arduino_items(fh.read())
     with open(args.arduino_c, encoding="utf-8") as fh:
@@ -660,6 +681,8 @@ def sources(args):
     return [("devui.h and devui_bundle.h", C_PHOTO, c, None),
             ("the Rust binding, bindings/rust/devui", RUST_PHOTO, r, structs),
             ("the Rust crate of the OTA, bindings/rust/devui-ota", OTA_RUST_PHOTO, o, ostructs),
+            ("the SDK on a computer, ports/pc/include/devui.h and devui_file.h", PC_PHOTO, pc, None),
+            ("the Rust crate for a computer, bindings/rust/devui-pc", PC_RUST_PHOTO, pr, prstructs),
             ("the Arduino shell, arduino/src/DevUI.h and devui_arduino.h", ARDUINO_PHOTO, a, None)]
 
 

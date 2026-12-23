@@ -142,7 +142,7 @@ bool devui_order_parse(const devui_crypto_t *crypto, const uint8_t *obj, size_t 
     uint8_t last = 0, mask = 0;
 
     memset(o, 0, sizeof *o);
-    memset(val, 0, sizeof val);
+    memset((void *)val, 0, sizeof val); /* the cast: MSVC takes an array of pointers to const as const (C4090) */
     memset(vlen, 0, sizeof vlen);
     if (len < 7 || len > DEVUI_ORDER_MAX || memcmp(obj, "DVO", 3) != 0 || obj[3] != 1u) {
         return false;

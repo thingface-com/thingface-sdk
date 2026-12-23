@@ -26,6 +26,9 @@ nuvem, que não grava o evento).
 No ESP8266, o perfil "8266" baixa esses limites: mensagens de até 1 KB nos dois sentidos, até 4 abas e sem ordens
 de confiança assinadas ([O SDK no ESP8266](esp8266.md)).
 
+Num computador, a maior mensagem recebida é de 64 KB, e a maior enviada, de 16 KB, que é o que a nuvem recebe de uma vez
+([O SDK no computador](sdk-de-computador.md)).
+
 ## A interface e os dados
 
 - **Bundle:** a interface vem do firmware ou da publicação do produto. A do firmware (a pasta `web/` empacotada) sobe

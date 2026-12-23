@@ -1,4 +1,4 @@
-<!-- pt-BR: 5bbd60b749a940a4 -->
+<!-- pt-BR: 46367d8e0731fbd9 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Compatibility: SDK, protocol and lib
 
@@ -110,5 +110,8 @@ library](arduino.md)). A break needs a v2, served beside the v1. The exception, 
 `kind` field of `Event::SessionOpen` and of `SessionInfo` in the Rust binding, which asks for `..` from code that
 destructures those types ([What changed](changelog.md)). In the page, a `switch` over an error code, a close reason, a
 state or a role keeps a `default`, because a new version may add values.
+
+The computer's SDK (`ports/pc/include/devui.h` and the `devui-pc` crate) speaks the same 1.2 and makes the same promise since
+its first version, 1.29.0 ([The SDK on a computer](sdk-de-computador.md#compatibility)).
 
 The whole rule is in the protocol's specification, `devui.1`.

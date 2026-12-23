@@ -3692,7 +3692,7 @@ static uint8_t reset_load(const devui_storage_t *st, uint32_t *gen)
         return 0u;
     }
     *gen = devui_get_u32(b + 1);
-    return *gen != 0u ? b[0] : (uint8_t)(b[0] & (uint8_t)~RESET_OWED);
+    return *gen != 0u ? b[0] : (uint8_t)(b[0] & (0xFFu ^ RESET_OWED));
 }
 
 static int reset_store(const devui_storage_t *st, uint8_t flags, uint32_t gen)

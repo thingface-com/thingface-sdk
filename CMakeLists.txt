@@ -83,6 +83,66 @@ if(DEVUI_BUILD_POSIX)
     endif()
 endif()
 
+# The SDK on a computer, Linux and Windows (ports/pc; the hub's 2026-12-22-sdk-de-computador-tarefas.md), with OpenSSL 3.
+if(WIN32 AND DEVUI_TOP_LEVEL)
+    find_package(OpenSSL 3.0 QUIET)
+endif()
+option(DEVUI_BUILD_PC "Build the SDK for a computer" ${OPENSSL_FOUND})
+if(DEVUI_BUILD_PC)
+    find_package(OpenSSL 3.0 REQUIRED)
+    find_package(Threads REQUIRED)
+    # the core with a computer's room: a send queue of two of the largest messages, and frames of 8 KB
+    get_target_property(devui_core_files devui_core SOURCES)
+    # the firmware update is the board's (devui_ota)
+    list(REMOVE_ITEM devui_core_files core/src/devui_fw.c core/src/devui_ota_engine.c)
+    # devui_file: the board's own code, over ports/pc/src/file (the names of the ESP-IDF it uses)
+    set_source_files_properties(ports/esp-idf/devui_file/devui_file.c PROPERTIES INCLUDE_DIRECTORIES
+                                ${PROJECT_SOURCE_DIR}/ports/pc/src/file)
+    function(devui_pc_library name kind)
+        add_library(${name} ${kind} ${devui_core_files} ports/pc/src/devui.c ports/pc/src/wire.c ports/pc/src/crypto.c
+                    ports/pc/src/page.c ports/pc/src/store.c ports/pc/src/file/file_shim.c
+                    ports/esp-idf/devui_file/devui_file.c ports/esp-idf/devui_file/devui_file_parse.c
+                    $<IF:$<BOOL:${WIN32}>,ports/pc/src/os_win.c,ports/pc/src/os_posix.c>)
+        target_compile_definitions(${name} PRIVATE DEVUI_CONN_TXQ=272000u DEVUI_CONN_TXBUF=8192u DEVUI_LOCAL_TABS_MAX=8u
+                                   DEVUI_DB_PERSIST_MAX=65536u)
+        target_include_directories(${name} PUBLIC ports/pc/include ports/esp-idf/devui_file/include
+                                   PRIVATE ports/pc/src core/include ports/esp-idf/devui) # devui_why.h, the rule of there
+        target_compile_options(${name} PRIVATE ${DEVUI_WARNINGS})
+    endfunction()
+    set(devui_pc_system OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+    if(WIN32)
+        list(APPEND devui_pc_system ws2_32 crypt32)
+    endif()
+    devui_pc_library(devui_pc STATIC)
+    target_link_libraries(devui_pc PUBLIC ${devui_pc_system})
+    # libdevui.so and devui.dll: only the functions of ports/pc/package/exports.txt leave it (tests/test_pc_api.py keeps the
+    # list whole), so the OpenSSL inside never meets the program's own
+    option(DEVUI_PC_SHARED "Build the shared library of the SDK for a computer" OFF)
+    if(DEVUI_PC_SHARED)
+        file(STRINGS core/include/devui/devui_version.h devui_v REGEX "^#define DEVUI_VERSION_(MAJOR|MINOR|PATCH) ")
+        string(REGEX REPLACE "[^0-9;]" "" devui_v "${devui_v}")
+        string(REPLACE ";" "." devui_v "${devui_v}")
+        file(STRINGS ports/pc/package/exports.txt devui_exports)
+        devui_pc_library(devui_shared SHARED)
+        target_link_libraries(devui_shared PRIVATE ${devui_pc_system})
+        target_compile_definitions(devui_shared PRIVATE DEVUI_PC_OWN_OPENSSL)
+        set_target_properties(devui_shared PROPERTIES OUTPUT_NAME devui VERSION ${devui_v} SOVERSION 1)
+        if(WIN32)
+            string(REPLACE ";" "\n    " devui_exports "${devui_exports}")
+            file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/devui.def "LIBRARY devui\nEXPORTS\n    ${devui_exports}\n")
+            target_sources(devui_shared PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/devui.def)
+        else()
+            string(REPLACE ";" "; " devui_exports "${devui_exports}")
+            file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/devui.map "DEVUI_1 { global: ${devui_exports}; local: *; };\n")
+            target_link_options(devui_shared PRIVATE -Wl,--version-script=${CMAKE_CURRENT_BINARY_DIR}/devui.map
+                                -Wl,-z,defs -Wl,-z,relro -Wl,-z,now)
+        endif()
+    endif()
+    if(DEVUI_BUILD_TESTS)
+        add_subdirectory(tests/pc)
+    endif()
+endif()
+
 # libFuzzer target (T1.6); clang only. The core gets the same instrumentation, so coverage reaches it.
 option(DEVUI_BUILD_FUZZ "Build the libFuzzer targets (clang)" OFF)
 if(DEVUI_BUILD_FUZZ)

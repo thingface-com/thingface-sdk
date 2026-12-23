@@ -24,6 +24,8 @@ barato ao único que diz "feito". O exemplo [Olá](exemplos.md) tem um botão pa
 ## O que um erro quer dizer
 
 - **`TIMEOUT` não prova que nada foi feito.** O pedido pode ter sido aplicado e a resposta ter se perdido numa queda.
+  Ou pode ser aplicado depois: uma placa que perde a energia ou o Wi-Fi sem fechar a conexão ainda aparece "Online" por
+  75 a 105 s, e nesse intervalo os comandos dão `TIMEOUT`. Se ela volta logo, pode executar o que ficou no caminho.
   Por isso a página mostra o **estado** da placa, e não o eco do que mandou: depois de uma queda, o estado que a placa
   manda ao reabrir a sessão diz o que vale.
 - **Expirado (4408):** uma mensagem esperou mais de 10 s na fila do relay, ou o dispositivo a leu com mais de 10 s.

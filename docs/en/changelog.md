@@ -1,4 +1,4 @@
-<!-- pt-BR: 380384bc3c1cb982 -->
+<!-- pt-BR: 9a7886adda954d51 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,19 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.29.0 (23/12/2026), protocol 1.2
+
+- **The SDK on a computer, Linux and Windows.** A program becomes a ThingFace device, with the same functions as a board:
+  connection, pairing, roles, messages, events, preferences, database with a queue, calls to another device, requests
+  through the cloud, files, the local page with a password and the vault mode. In C (`ports/pc/include/devui.h`) and in Rust
+  (the `devui-pc` crate). The API is stable since this version
+  ([The SDK on a computer](sdk-de-computador.md)).
+- **Ready packages** for Linux x64, Linux ARM64 and Windows x64, with OpenSSL 3.5.10 inside the library, on each version's
+  page, with the `SHA256SUMS.txt`.
+- **New example**, [`examples/computador`](../examples/computador/README.md): in the terminal, in a container, as a systemd
+  service and as a Windows service.
+- Nothing changes for the boards.
 
 ## 1.28.0 (23/12/2026), protocol 1.2
 

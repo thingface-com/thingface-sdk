@@ -1327,7 +1327,7 @@ static bool hook_hello(void *ctx, uint8_t *p, size_t cap, size_t *used, bool lon
     devui_fw_hello_t h;
     devui_ota_hello_state(e, &h);
     if (longest) { /* the longest the TLVs can be: the init's check of the transcript */
-        static const uint8_t ids[DEVUI_FW_KEYS_MAX][8];
+        static const uint8_t ids[DEVUI_FW_KEYS_MAX][8] = {{0}};
         h.partition = "0123456789abcdef";
         h.key_ids = ids;
         h.n_keys = DEVUI_FW_KEYS_MAX;

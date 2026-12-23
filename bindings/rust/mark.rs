@@ -22,6 +22,14 @@ pub const OTA_MARK_HEADERS: [&str; 4] = [
 #[allow(dead_code)] // each includer uses a part
 pub const FILE_MARK_HEADERS: [&str; 2] =
     ["ports/esp-idf/devui_file/include/devui_file.h", "core/include/devui/devui_version.h"];
+/// The headers of the `devui-pc` crate's `src/sys.rs` (the SDK on Linux and Windows): its own `devui.h`, `devui_file.h`
+/// and the version.
+#[allow(dead_code)] // each includer uses a part
+pub const PC_MARK_HEADERS: [&str; 3] = [
+    "ports/pc/include/devui.h",
+    "ports/esp-idf/devui_file/include/devui_file.h",
+    "core/include/devui/devui_version.h",
+];
 /// The header of the SDK's version, in every list of headers.
 pub const VERSION_HEADER: &str = "core/include/devui/devui_version.h";
 

@@ -1,0 +1,29 @@
+[package]
+name = "devui-pc"
+version = "1.29.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false # taken from the repository: thingface-sdk = the C and this crate, one version
+description = "ThingFace SDK (devui.1) for programs on Linux and Windows: a safe layer over the C SDK, which it builds"
+license = "Apache-2.0"
+repository = "https://github.com/thingface-com/thingface-sdk"
+build = "build.rs"
+links = "devui"
+
+[lib]
+# the name of the ESP32's crate: the same `use devui::...` in a firmware and in a program
+name = "devui"
+
+[features]
+default = []
+# builds OpenSSL from its source and links it statically: nothing to install where the program runs, and cross compilation
+# with nothing but the C compiler (needs perl and make; on Windows, prefer the system's or vcpkg's OpenSSL)
+vendored = ["openssl-sys/vendored"]
+
+[dependencies]
+openssl-sys = "0.9.93"
+
+[build-dependencies]
+cc = "1"
+
+[workspace]

@@ -63,6 +63,14 @@ PLACES = [
     ("examples/rust/Cargo.lock", r'^name = "devui-file"\nversion = "([^"\n]*)"$', None),
     ("bindings/rust/devui-file/src/sys.rs", r"^// devui-binding-mark: sdk=(\S+) headers=[0-9a-f]{64}$", None),
     ("bindings/rust/devui-file/src/sys.rs", r'^pub const DEVUI_BINDING_SDK_VERSION: &str = "([^"\n]*)";$', None),
+    # the crate of the SDK on a computer (1.29.0): its own manifest, lock and generated sys.rs
+    ("bindings/rust/devui-pc/Cargo.toml", r'^\[package\]\nname = "devui-pc"\nversion = "([^"\n]*)"$', None),
+    ("bindings/rust/devui-pc/Cargo.lock", r'^name = "devui-pc"\nversion = "([^"\n]*)"$', None),
+    ("bindings/rust/devui-pc/src/sys.rs", r"^// devui-binding-mark: sdk=(\S+) headers=[0-9a-f]{64}$", None),
+    ("bindings/rust/devui-pc/src/sys.rs", r'^pub const DEVUI_BINDING_SDK_VERSION: &str = "([^"\n]*)";$', None),
+    ("bindings/rust/devui-pc/src/sys.rs", r"^pub const DEVUI_VERSION_MAJOR: u32 = (\d+);$", 0),
+    ("bindings/rust/devui-pc/src/sys.rs", r"^pub const DEVUI_VERSION_MINOR: u32 = (\d+);$", 1),
+    ("bindings/rust/devui-pc/src/sys.rs", r"^pub const DEVUI_VERSION_PATCH: u32 = (\d+);$", 2),
     # the library.properties of the T7.14 measurement, written by the script ("...\nversion=0.0.0\n...")
     ("examples/arduino-t714/build.py", r"name=devui_t714" + re.escape(BS) + r"nversion=([0-9A-Za-z.+-]*)"
      + re.escape(BS) + "n", None),
@@ -80,7 +88,11 @@ OTA_SYS_RS = "bindings/rust/devui-ota/src/sys.rs"
 # the devui-file crate's (1.14.0): FILE_MARK_HEADERS of bindings/rust/mark.rs
 FILE_MARK_HEADERS = ("ports/esp-idf/devui_file/include/devui_file.h", VERSION_H)
 FILE_SYS_RS = "bindings/rust/devui-file/src/sys.rs"
-BINDINGS = ((SYS_RS, MARK_HEADERS), (OTA_SYS_RS, OTA_MARK_HEADERS), (FILE_SYS_RS, FILE_MARK_HEADERS))
+# the devui-pc crate's (1.29.0): PC_MARK_HEADERS of bindings/rust/mark.rs
+PC_MARK_HEADERS = ("ports/pc/include/devui.h", "ports/esp-idf/devui_file/include/devui_file.h", VERSION_H)
+PC_SYS_RS = "bindings/rust/devui-pc/src/sys.rs"
+BINDINGS = ((SYS_RS, MARK_HEADERS), (OTA_SYS_RS, OTA_MARK_HEADERS), (FILE_SYS_RS, FILE_MARK_HEADERS),
+            (PC_SYS_RS, PC_MARK_HEADERS))
 MARK = re.compile(r"^// devui-binding-mark: sdk=(\S+) headers=([0-9a-f]{64})$", re.M)
 
 # The changelog of each language: (file, the title of the entries without a version, the word before the protocol's

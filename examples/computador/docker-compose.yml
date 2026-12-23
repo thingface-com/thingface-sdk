@@ -1,0 +1,10 @@
+# The device lives in the volume: a container created again is the same device. Without the volume it would be a new one, to be
+# paired again.
+services:
+  ola:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - dados:/dados
+volumes:
+  dados:

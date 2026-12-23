@@ -316,7 +316,9 @@ typedef struct {
 #define DEVUI_DB_QUEUE_HEAD 5u
 /* the largest room of a queue kept in the storage (persist): it shares the NVS of the identity, the owner and the
  * clock floor (16 KB on the ESP32's partition devui), which a full queue must never fill (review of 10/11) */
-#define DEVUI_DB_PERSIST_MAX 2048u
+#ifndef DEVUI_DB_PERSIST_MAX
+#define DEVUI_DB_PERSIST_MAX 2048u /* the port of a computer, with a disk, has its own */
+#endif
 
 typedef enum {
     DEVUI_CONN_STOPPED = 0,

@@ -7,6 +7,19 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.29.0 (23/12/2026), protocolo 1.2
+
+- **O SDK no computador, Linux e Windows.** Um programa vira um dispositivo do ThingFace, com as mesmas funções de uma
+  placa: conexão, pareamento, papéis, mensagens, eventos, preferências, banco de dados com fila, chamada a outro
+  dispositivo, requisições pela nuvem, arquivos, página local com senha e modo cofre. Em C (`ports/pc/include/devui.h`) e em
+  Rust (a crate `devui-pc`). A API é estável desde esta versão
+  ([O SDK no computador](sdk-de-computador.md)).
+- **Pacotes prontos** para Linux x64, Linux ARM64 e Windows x64, com o OpenSSL 3.5.10 dentro da biblioteca, na página de
+  cada versão, com o `SHA256SUMS.txt`.
+- **Exemplo novo**, [`examples/computador`](../examples/computador/README.md): no terminal, num contêiner, como serviço do
+  systemd e como serviço do Windows.
+- Nada muda para as placas.
+
 ## 1.28.0 (23/12/2026), protocolo 1.2
 
 - **MUDANÇA DE COMPORTAMENTO: o reset de fábrica mantém o `device_id`** (ESP-IDF, Arduino-ESP32, ESP8266 e Rust). O

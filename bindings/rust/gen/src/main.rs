@@ -67,6 +67,8 @@ struct Target {
     from: &'static str,
     /// where the crate checks the C's version against the mark
     checked_at: &'static str,
+    /// the machine the headers are read as
+    clang_target: &'static str,
     include: &'static [&'static str],
     functions: &'static str,
     types: &'static str,
@@ -80,6 +82,7 @@ const DEVUI: Target = Target {
     headers: &MARK_HEADERS,
     from: "devui.h and devui_version.h",
     checked_at: "devui::start",
+    clang_target: "riscv32-unknown-none-elf",
     include: &["ports/esp-idf/devui/include", "core/include", "tests/api/stub"],
     // only the SDK's names: esp_err_t and the ESP_ERR_* come from esp-idf-sys
     functions: "devui_.*",
@@ -94,6 +97,7 @@ const DEVUI_OTA: Target = Target {
     headers: &OTA_MARK_HEADERS,
     from: "devui_ota.h, devui_ota_engine.h, devui_fw.h and devui_version.h",
     checked_at: "devui_ota::begin",
+    clang_target: "riscv32-unknown-none-elf",
     include: &["ports/esp-idf/devui_ota/include", "ports/esp-idf/devui/include", "core/include", "tests/api/stub"],
     functions: "devui_ota_(begin|restart_now|state|progress|attachment|attachment_info)",
     types: "devui_ota_(options|hooks|progress|attachment|ax_info)_t|devui_ota_phase_t|devui_fw_offer_t",
@@ -107,6 +111,7 @@ const DEVUI_FILE: Target = Target {
     headers: &FILE_MARK_HEADERS,
     from: "devui_file.h and devui_version.h",
     checked_at: "devui_file::send",
+    clang_target: "riscv32-unknown-none-elf",
     include: &["ports/esp-idf/devui_file/include", "core/include"],
     functions: "devui_file_(send|err_name)",
     types: "devui_file_(send|result|err)_t",
@@ -114,7 +119,22 @@ const DEVUI_FILE: Target = Target {
     from_esp_idf_sys: &[],
 };
 
-const TARGETS: [&Target; 3] = [&DEVUI, &DEVUI_OTA, &DEVUI_FILE];
+/// The `devui-pc` crate (the SDK on Linux and Windows): its own devui.h, on a 64-bit machine. The layout tests bindgen
+/// writes run where it compiles, so Windows checks what was read here as Linux.
+const DEVUI_PC: Target = Target {
+    crate_dir: "devui-pc",
+    headers: &PC_MARK_HEADERS,
+    from: "ports/pc/include/devui.h, devui_file.h and devui_version.h",
+    checked_at: "devui::start",
+    clang_target: "x86_64-unknown-linux-gnu",
+    include: &["ports/pc/include", "ports/esp-idf/devui_file/include", "core/include"],
+    functions: "devui_.*",
+    types: "devui_.*",
+    vars: "DEVUI_.*",
+    from_esp_idf_sys: &[],
+};
+
+const TARGETS: [&Target; 4] = [&DEVUI, &DEVUI_OTA, &DEVUI_FILE, &DEVUI_PC];
 
 fn generate(root: &Path, t: &Target) -> Result<String, String> {
     let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
@@ -122,7 +142,7 @@ fn generate(root: &Path, t: &Target) -> Result<String, String> {
     let version = sdk_version(&String::from_utf8(read(VERSION_HEADER)?).map_err(|e| e.to_string())?)?;
     let mut b = bindgen::Builder::default()
         .header(root.join("bindings/rust").join(t.crate_dir).join("wrapper.h").display().to_string())
-        .clang_args(["--target=riscv32-unknown-none-elf".to_string(), "-ffreestanding".to_string()])
+        .clang_args([format!("--target={}", t.clang_target), "-ffreestanding".to_string()])
         .clang_args(t.include.iter().map(|p| format!("-I{}", root.join(p).display())))
         .use_core()
         .ctypes_prefix("core::ffi")

@@ -105,4 +105,7 @@ binding Rust, que pede `..` a quem desmonta esses tipos ([O que mudou](changelog
 sobre um código de erro, um motivo de fechamento, um estado ou um papel mantém um `default`, porque uma versão nova pode
 acrescentar valores.
 
+O SDK do computador (`ports/pc/include/devui.h` e a crate `devui-pc`) fala a mesma 1.2 e tem a mesma promessa desde a primeira
+versão dele, a 1.29.0 ([O SDK no computador](sdk-de-computador.md#compatibilidade)).
+
 A regra inteira está na especificação do protocolo, `devui.1`.
