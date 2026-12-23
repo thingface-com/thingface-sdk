@@ -27,6 +27,8 @@ PC_ONLY = {
     "macro DEVUI_LOG_LEVEL_ERROR", "macro DEVUI_LOG_LEVEL_WARN", "macro DEVUI_LOG_LEVEL_INFO",
     "macro DEVUI_LOG_LEVEL_DEBUG",
 }
+# The direct channel (spec §13p, P90) is WebRTC, of a computer: no board has it.
+DIRECT = re.compile(r"(macro|enum|enumerator|struct|field|typedef|function) (DEVUI_DIRECT_|devui_direct_|devui_on_direct$)")
 # The errors have a name of their own here, with the ESP-IDF's value.
 ERRORS = {"DEVUI_OK": 0, "DEVUI_E_FAIL": -1, "DEVUI_E_NO_MEM": 0x101, "DEVUI_E_INVALID_ARG": 0x102,
           "DEVUI_E_INVALID_STATE": 0x103, "DEVUI_E_INVALID_SIZE": 0x104, "DEVUI_E_NOT_FOUND": 0x105,
@@ -65,7 +67,7 @@ def compare(board_text, pc_text):
             bad.append(f"diferente: {key}: {body!r} na placa, {pc[key]!r} no computador")
     for key in pc:
         name = key.split(" ", 1)[1]
-        if key not in board and key not in PC_ONLY and not key.startswith(CONFIG) and \
+        if key not in board and key not in PC_ONLY and not DIRECT.match(key) and not key.startswith(CONFIG) and \
                 not (key.startswith("macro ") and name in ERRORS):
             bad.append(f"falta na placa: {key}")
     for name, value in ERRORS.items():

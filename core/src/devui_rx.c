@@ -158,6 +158,7 @@ static bool direction_ok(devui_role_t role, uint8_t t)
     case DEVUI_T_CREDIT:
     case DEVUI_T_PAIR: /* each operation has its side (pair_valid) */
     case DEVUI_T_ERROR:
+    case DEVUI_T_RTC: /* §13p.2 */
         return true; /* both ways */
     case DEVUI_T_HELLO:
     case DEVUI_T_BUNDLE_CHUNK:
@@ -260,6 +261,7 @@ static const uint8_t *required_tlvs(uint8_t t, size_t *n)
     static const uint8_t fetch[] = {DEVUI_TLV_FETCH_URL};
     static const uint8_t fetch_reply[] = {DEVUI_TLV_FETCH_ID, DEVUI_TLV_FETCH_RESULT};
     static const uint8_t fetch_want[] = {DEVUI_TLV_FETCH_ID, DEVUI_TLV_OFFSET, DEVUI_TLV_CREDIT_BYTES};
+    static const uint8_t rtc[] = {DEVUI_TLV_RTC_OP};
 
 #define REQ(arr)                          \
     do {                                  \
@@ -292,6 +294,7 @@ static const uint8_t *required_tlvs(uint8_t t, size_t *n)
     case DEVUI_T_FETCH: REQ(fetch);
     case DEVUI_T_FETCH_REPLY: REQ(fetch_reply);
     case DEVUI_T_FETCH_WANT: REQ(fetch_want);
+    case DEVUI_T_RTC: REQ(rtc);
     default:
         *n = 0;
         return NULL;
@@ -543,7 +546,8 @@ static void handle_data(devui_rx_t *rx, const devui_hdr_t *h, const uint8_t *pay
 static bool in_row(uint8_t t)
 {
     return t == DEVUI_T_TRUST_ORDER || t == DEVUI_T_CALL || t == DEVUI_T_CALL_REPLY || t == DEVUI_T_DB ||
-           t == DEVUI_T_DB_REPLY || t == DEVUI_T_FW_OFFER || t == DEVUI_T_FETCH || t == DEVUI_T_FETCH_REPLY;
+           t == DEVUI_T_DB_REPLY || t == DEVUI_T_FW_OFFER || t == DEVUI_T_FETCH || t == DEVUI_T_FETCH_REPLY ||
+           t == DEVUI_T_RTC;
 }
 
 /* The ceiling of the reassembled payload of one of them (§13b.2, §13f.1). */
@@ -557,6 +561,9 @@ static size_t in_row_cap(const devui_rx_t *rx, uint8_t t)
     }
     if (t == DEVUI_T_FETCH) {
         return DEVUI_FETCH_PAYLOAD_MAX;
+    }
+    if (t == DEVUI_T_RTC) {
+        return DEVUI_RTC_PAYLOAD_MAX;
     }
     if (t == DEVUI_T_CALL_REPLY || t == DEVUI_T_DB_REPLY || t == DEVUI_T_FETCH_REPLY) {
         return (size_t)rx->cfg.max_rx_msg + DEVUI_CALL_REPLY_EXTRA;
@@ -925,7 +932,8 @@ static void feed_frame(devui_rx_t *rx, const uint8_t *buf, size_t len, devui_rx_
         }
     } else if (h.type != DEVUI_T_ERROR) {
         bool zero_ok = (h.type == DEVUI_T_DATA && cloud && (h.flags & DEVUI_F_REPLY) == 0) ||
-                       (h.type == DEVUI_T_CREDIT && !cloud);
+                       (h.type == DEVUI_T_CREDIT && !cloud) ||
+                       (h.type == DEVUI_T_RTC && !cloud); /* the cloud's CLOSE of a channel (§13p.2) */
         if (h.session == DEVUI_SESSION_INVALID) {
             set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
             return;

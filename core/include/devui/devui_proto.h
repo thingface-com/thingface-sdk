@@ -61,6 +61,7 @@ extern "C" {
 #define DEVUI_T_FETCH_REPLY 0x29u
 #define DEVUI_T_FETCH_CHUNK 0x2Au
 #define DEVUI_T_FETCH_WANT 0x2Bu
+#define DEVUI_T_RTC 0x2Cu /* the direct channel (§13p, P90): known only to a build with DEVUI_DIRECT, the computer's */
 #define DEVUI_FETCH_PAYLOAD_MAX 8192u
 #define DEVUI_FETCH_URL_MIN 9u
 #define DEVUI_FETCH_URL_MAX 1024u
@@ -184,6 +185,8 @@ extern "C" {
  * it the 4410 is only a notice on a device with no owner keys too: the limbo comes with the next HELLO_ACK, which
  * carries the request. */
 #define DEVUI_OPT_FORGET_WIFI 0x100u
+/* Bit 9, DIRECT (P90, spec §13p): the device opens direct channels with the pages. Set by the port, never by the app. */
+#define DEVUI_OPT_DIRECT 0x200u
 #define DEVUI_TLV_ORDER_SEQ 0x26u /* u32 in the HELLO: the highest SEQ of a trust order accepted (F2, 1.2, §13b.6, P59) */
 /* u32 (F3 T4.10, §13c.8, P72): in the HELLO of a device with the build's owner keys, the highest OWNER_KEY sequence it
  * accepted (0: none); in OWNER_KEY, the sequence of the key it brings */
@@ -346,6 +349,29 @@ extern "C" {
 #define DEVUI_TLV_FETCH_LOCATION 0xBCu /* ASCII, 1 to 1,024 B, the Location of a POST's 3xx */
 #define DEVUI_TLV_FETCH_FLAGS 0xBDu    /* u8, bit 0 REWIND */
 #define DEVUI_FETCH_FLAG_REWIND 0x01u
+/* The direct channel (§13p.2, P90). The SDP and the candidates carry IP addresses: never in a log. */
+#define DEVUI_TLV_CAN_SEND 0x77u      /* u8: 1 the tab may send (§12.1) */
+#define DEVUI_TLV_RTC_OP 0xC0u        /* u8, DEVUI_RTC_* */
+#define DEVUI_TLV_RTC_CHANNEL 0xC1u   /* 16 B, random, the cloud's: the channel's number */
+#define DEVUI_TLV_RTC_KIND 0xC2u      /* u8: 1 live, 2 transfers */
+#define DEVUI_TLV_RTC_LEASE_S 0xC3u   /* u16: how long the grant holds with no renewal */
+#define DEVUI_TLV_RTC_ICE 0xC4u       /* JSON, up to 2,048 B: iceServers */
+#define DEVUI_TLV_RTC_SDP 0xC5u       /* up to 4,096 B, opaque to the cloud */
+#define DEVUI_TLV_RTC_CANDIDATE 0xC6u /* up to 512 B, opaque to the cloud; empty: no more of them */
+#define DEVUI_TLV_RTC_RESULT 0xC7u    /* u8, why it was refused (§13p.4) */
+#define DEVUI_TLV_RTC_ATTEMPT 0xC8u   /* u16, from 1 on */
+#define DEVUI_RTC_ASK 1u
+#define DEVUI_RTC_GRANT 2u
+#define DEVUI_RTC_OFFER 3u
+#define DEVUI_RTC_ANSWER 4u
+#define DEVUI_RTC_CANDIDATE 5u
+#define DEVUI_RTC_CLOSE 6u
+#define DEVUI_RTC_REFUSE 7u
+#define DEVUI_RTC_CHANNEL_LEN 16u
+#define DEVUI_RTC_ICE_MAX 2048u
+#define DEVUI_RTC_SDP_MAX 4096u
+#define DEVUI_RTC_CANDIDATE_MAX 512u
+#define DEVUI_RTC_PAYLOAD_MAX 6144u /* the payload reassembled (§13p.2) */
 #define DEVUI_FETCH_METHOD_GET 1u
 #define DEVUI_FETCH_METHOD_POST 2u
 /* FETCH_RESULT values (§13o.3). A value this version does not know is no wire error: it reaches the app unnamed. */

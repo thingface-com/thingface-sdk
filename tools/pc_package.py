@@ -24,7 +24,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OPENSSL = ("3.5.10", "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03")
-SOURCES = ["CMakeLists.txt", "cmake", "core", "ports/pc", "ports/esp-idf/devui/devui_why.h", "ports/esp-idf/devui_file"]
+SOURCES = ["CMakeLists.txt", "cmake", "core", "third_party", "ports/pc", "ports/esp-idf/devui/devui_why.h", "ports/esp-idf/devui_file"]
 
 
 def version():
@@ -48,6 +48,9 @@ def common(system, openssl_license):
                   b" (https://www.openssl.org/), Copyright (c) The OpenSSL Project Authors,\nlicensed under the Apache License 2.0 "
                   b"(see OpenSSL-LICENSE.txt).\n",
         "OpenSSL-LICENSE.txt": openssl_license,
+        # libdatachannel and libjuice are MPL-2.0: what the package carries of them is as published, and ORIGIN.txt says where from
+        **{f"third_party/{n}-LICENSE.txt": read("third_party", "rtc", n, "LICENSE.md" if n == "usrsctp" else "LICENSE")
+           for n in ("libdatachannel", "libjuice", "usrsctp", "plog")},
         "LEIA.md": leia.replace("@OPENSSL@", OPENSSL[0]).encode(),
     }
 
@@ -77,13 +80,20 @@ def linux(out):
             src, dst = os.path.join(ROOT, s), os.path.join(ctx, s)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copytree(src, dst) if os.path.isdir(src) else shutil.copy(src, dst)
-        # the links of the .so as a tar: a folder of Windows has none
-        tar = os.path.join(tmp, "out.tar")
-        subprocess.run(["docker", "build", "-q", "-f", os.path.join(ROOT, "ports", "pc", "package", "Dockerfile"), "--build-arg",
-                        f"OPENSSL_VERSION={OPENSSL[0]}", "--build-arg", f"OPENSSL_SHA256={OPENSSL[1]}", "-o",
-                        f"type=tar,dest={tar}", ctx], check=True)
+        # the links of the .so as a tar: a folder of Windows has none. By a container of the image, and not by the build's -o, which
+        # asks for buildx
+        tar, name = os.path.join(tmp, "out.tar"), f"devui-pc-package-{os.getpid()}"
+        subprocess.run(["docker", "build", "-q", "-t", name, "-f", os.path.join(ROOT, "ports", "pc", "package", "Dockerfile"), "--build-arg",
+                        f"OPENSSL_VERSION={OPENSSL[0]}", "--build-arg", f"OPENSSL_SHA256={OPENSSL[1]}", ctx], check=True)
+        try:
+            subprocess.run(["docker", "create", "--name", name, name, "none"], check=True, stdout=subprocess.DEVNULL)
+            with open(tar, "wb") as f:
+                subprocess.run(["docker", "cp", f"{name}:/out", "-"], check=True, stdout=f)
+        finally:
+            subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["docker", "rmi", "-f", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         with tarfile.open(tar) as t:
-            t.extractall(res, members=[m for m in t.getmembers() if m.isfile() or m.isdir()], filter="data")
+            t.extractall(tmp, members=[m for m in t.getmembers() if m.isfile() or m.isdir()], filter="data")
         with open(os.path.join(res, "OpenSSL-LICENSE.txt"), "rb") as f:
             lic = f.read()
         for arch in ("x64", "arm64"):

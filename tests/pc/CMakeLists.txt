@@ -43,3 +43,12 @@ target_include_directories(test_wire_frames PRIVATE ${PROJECT_SOURCE_DIR}/ports/
 target_link_libraries(test_wire_frames PRIVATE devui_pc)
 target_compile_options(test_wire_frames PRIVATE ${DEVUI_WARNINGS})
 add_test(NAME pc_frames COMMAND test_wire_frames)
+
+# the direct channel: the program against a page of its own, with the cloud of the tests between them
+if(DEVUI_PC_DIRECT)
+    add_executable(pagina_rtc pagina_rtc.cpp)
+    set_target_properties(pagina_rtc PROPERTIES CXX_STANDARD 17 CXX_EXTENSIONS OFF)
+    target_link_libraries(pagina_rtc PRIVATE devui_rtc)
+    add_test(NAME pc_direct COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/test_pc_direct.py $<TARGET_FILE:driver_pc>
+                                    $<TARGET_FILE:pagina_rtc>)
+endif()

@@ -9,6 +9,9 @@
 #include "devui/devui_version.h"
 #include "devui_why.h"
 #include "os.h"
+#ifdef DEVUI_DIRECT
+#include "direct.h"
+#endif
 #include "page.h"
 #include "store.h"
 #include "trust_release.h"
@@ -43,6 +46,7 @@
 #define SESSIONS DEVUI_RX_MAX_SESSIONS
 #define TICK_MS 50               /* the core's own granularity (DEVUI_CREDIT_FLUSH_MS) */
 #define SILENCE_MS 45000u        /* until the HELLO_ACK says the ping's interval */
+#define ASK_WAIT_MS 2000u
 #define CALL_WAIT_MS 14500u      /* devui_pair_begin and _confirm: a send stuck (10 s), and a callback */
 #define RESET_WAIT_MS 17500u
 #define LOCAL_ROOM (4u << 20)    /* what waits for the local tabs, on its way to the SDK's thread */
@@ -53,7 +57,7 @@
 
 typedef struct node {
     struct node *next;
-    enum { N_SEND, N_REPLY, N_CALL, N_SESSION_CLOSE, N_JOB } kind;
+    enum { N_SEND, N_REPLY, N_CALL, N_SESSION_CLOSE, N_JOB, N_RTC } kind;
 } node_t;
 
 typedef struct { /* N_SEND, N_REPLY, N_SESSION_CLOSE */
@@ -119,6 +123,7 @@ static struct {
     } locals[DEVUI_LOCAL_TABS_MAX]; /* the tabs of the local page */
     size_t local_pending;
     uint32_t live_conn;
+    uint32_t owner_event; /* of the SDK's thread: inside OWNER_CHANGED, its generation */
     size_t tx_max; /* the largest message this connection takes */
     size_t tx_pending, core_txq, tx_refused;
     unsigned calls_out;
@@ -426,6 +431,11 @@ static void e_session(void *ctx, uint16_t session, bool open, uint8_t role, bool
     ev.reopened = reopened;
     ev.user = user;
     ev.session_kind = kind;
+#ifdef DEVUI_DIRECT
+    if (open && s.cfg.direct) {
+        direct_session(session, role, kind);
+    }
+#endif
     emit_ev(&ev);
 }
 
@@ -540,7 +550,9 @@ static void e_owner_changed(void *ctx, uint32_t owner_gen)
     ev.type = DEVUI_EV_OWNER_CHANGED;
     ev.owner_gen = owner_gen;
     LOGW("troca de dono: geração %lu", (unsigned long)owner_gen);
+    s.owner_event = owner_gen;
     emit_ev(&ev);
+    s.owner_event = 0;
 }
 
 static void prefs_keep(const devui_prefs_frame_t *p)
@@ -946,6 +958,11 @@ static void run(node_t *n)
     }
     if (n->kind == N_CALL) {
         call_run((call_t *)n);
+#ifdef DEVUI_DIRECT
+    } else if (n->kind == N_RTC) {
+        out_t *o = (out_t *)n;
+        (void)devui_conn_rtc(s.conn, o->session, o->data, o->len); /* offline: the page asks again */
+#endif
     } else {
         out_t *o = (out_t *)n;
         if (o->local) {
@@ -1003,6 +1020,37 @@ static void push_locked(node_t *n)
     s.tail = n;
     os_wake(&s.wake);
 }
+
+#ifdef DEVUI_DIRECT
+/* --- the direct channel --------------------------------------------------------------------------------------------- */
+
+static void rtc_send(uint16_t session, const uint8_t *tlvs, size_t n) /* from the channel's thread */
+{
+    out_t *o = (out_t *)calloc(1, sizeof *o + n);
+    if (o == NULL) {
+        return;
+    }
+    o->n.kind = N_RTC;
+    o->session = session;
+    o->len = n;
+    memcpy(o->data, tlvs, n);
+    os_mutex_lock(s.mu);
+    if (s.status != DEVUI_STATUS_STOPPED) { /* also while it stops: the closes */
+        push_locked(&o->n);
+        o = NULL;
+    }
+    os_mutex_unlock(s.mu);
+    free(o);
+}
+
+static void on_rtc(void *ctx, uint16_t session, const uint8_t *tlvs, size_t len)
+{
+    (void)ctx;
+    if (s.cfg.direct) {
+        direct_frame(session, tlvs, len);
+    }
+}
+#endif
 
 /* --- the simple database and the requests through the cloud --------------------------------------------------------- */
 
@@ -1298,6 +1346,65 @@ static devui_err_t j_vault_enroll(void *arg)
     return devui_conn_vault_enroll(s.conn, arg != NULL) == DEVUI_OK ? DEVUI_OK : DEVUI_E_INVALID_STATE;
 }
 
+#ifdef DEVUI_DIRECT
+/* Every direct channel ends, telling the cloud and its page, with the connection still up. Its callback may be waiting for this
+ * very thread (a call that runs here): what is queued is answered meanwhile. */
+static void direct_end(void)
+{
+    node_t *n;
+    direct_stop_ask();
+    while (!direct_stopped()) {
+        n = pop();
+        if (n == NULL) {
+            os_sleep_ms(2);
+        } else {
+            if (n->kind == N_JOB) {
+                ((job_t *)n)->fn = NULL;
+            }
+            run(n);
+        }
+    }
+    for (n = pop(); n != NULL; n = pop()) { /* the closes it left, while there is a connection to take them */
+        if (n->kind == N_JOB) {
+            ((job_t *)n)->fn = NULL;
+        }
+        run(n);
+    }
+}
+#endif
+
+/* The reset is asked: the program's calls stop here, and j_reset runs once the callback returned. */
+static bool reset_take(void)
+{
+    bool yes;
+    os_mutex_lock(s.mu);
+    yes = s.accepting;
+    if (yes) {
+        s.accepting = false;
+        s.reset_asked = true;
+        os_wake(&s.wake);
+    }
+    os_mutex_unlock(s.mu);
+    return yes;
+}
+
+/* A reset asked inside a callback of the program runs once the callback returned, and what it is goes to the folder now: a program
+ * that ends right after asking finds it done by the next devui_start. In the SDK's thread, as everything that writes there. */
+static devui_err_t j_reset_ask(void *arg)
+{
+    (void)arg;
+    if (!reset_take()) {
+        return DEVUI_E_INVALID_STATE;
+    }
+    if (s.owner_event != 0) { /* inside OWNER_CHANGED: the new owner is the one that ends, and the core stores it only after */
+        uint8_t g[4];
+        devui_put_u32(g, s.owner_event);
+        (void)h_store(NULL, DEVUI_STORE_OWNER_GEN_KEY, g, sizeof g);
+    }
+    (void)devui_reset_begin(&s.hal.storage, s.conn->owner_unknown ? DEVUI_RESET_UNKNOWN : 0u);
+    return DEVUI_OK;
+}
+
 /* The factory reset (spec §6.4), in the order devui_reset_begin says; the SDK stops after it. Never inside a callback of
  * the program: the core, the page and the queue it empties are in the middle of something there (devui_factory_reset). */
 static devui_err_t j_reset(void *arg)
@@ -1310,6 +1417,11 @@ static devui_err_t j_reset(void *arg)
     s.accepting = false; /* the callbacks of what ends below find the SDK stopped */
     s.reset_asked = false;
     os_mutex_unlock(s.mu);
+#ifdef DEVUI_DIRECT
+    if (s.cfg.direct) {
+        direct_end();
+    }
+#endif
     kind = devui_reset_begin(&s.hal.storage, s.conn->owner_unknown ? DEVUI_RESET_UNKNOWN : 0u);
     page_stop(); /* the tabs close before the password goes with the rest */
     why(DEVUI_OFFLINE_STOPPED, 0);
@@ -1424,6 +1536,11 @@ static void room(void)
 static void finish(void)
 {
     node_t *n;
+#ifdef DEVUI_DIRECT
+    if (s.cfg.direct) {
+        direct_end();
+    }
+#endif
     os_mutex_lock(s.mu);
     s.accepting = false;
     os_mutex_unlock(s.mu);
@@ -1566,7 +1683,7 @@ static devui_err_t run_there(devui_err_t (*fn)(void *arg), void *arg, uint32_t w
 static void cfg_free(void)
 {
     const char *const own[] = {s.cfg.data_dir, s.cfg.project_key, s.cfg.fw_version, s.cfg.provision_token,
-                               s.cfg.host, s.cfg.ca_pem, s.cfg.local_address};
+                               s.cfg.host, s.cfg.ca_pem, s.cfg.local_address, s.cfg.direct_address};
     size_t i;
     if (s.cfg.provision_token != NULL) {
         OPENSSL_cleanse((void *)(uintptr_t)s.cfg.provision_token, strlen(s.cfg.provision_token));
@@ -1626,6 +1743,17 @@ static devui_err_t cfg_take(const devui_config_t *in)
         (c.bundle_sig != NULL && c.bundle_sig_size != DEVUI_BUNDLE_SIG_LEN) || (c.bundle != NULL) != (c.manifest != NULL)) {
         return DEVUI_E_INVALID_ARG;
     }
+#ifdef DEVUI_DIRECT
+    if (c.direct && (c.vault || !direct_address_ok(c.direct_address, c.direct_port))) {
+        LOGE(c.vault ? "o canal direto ainda não funciona com o modo cofre" : "direct_address: um IP por endereço, com porta se direct_port for 0");
+        return DEVUI_E_INVALID_ARG;
+    }
+#else
+    if (c.direct) {
+        LOGE("esta biblioteca foi compilada sem o canal direto");
+        return DEVUI_E_NOT_SUPPORTED;
+    }
+#endif
     if (c.ca_pem == NULL && strcmp(c.host, DEVUI_RELEASE_HOST) != 0) {
         LOGE("outro servidor (%s) pede as raízes dele (ca_pem)", c.host);
         return DEVUI_E_INVALID_ARG;
@@ -1638,6 +1766,7 @@ static devui_err_t cfg_take(const devui_config_t *in)
     ok = dup(&s.cfg.host) && ok;
     ok = dup(&s.cfg.ca_pem) && ok;
     ok = dup(&s.cfg.local_address) && ok;
+    ok = dup(&s.cfg.direct_address) && ok;
     return ok ? DEVUI_OK : DEVUI_E_NO_MEM;
 }
 
@@ -1772,6 +1901,9 @@ static devui_err_t conn_open(bool own_trust)
     ev.tx_ready = e_tx_ready;
     ev.pair = e_pair;
     ev.owner_changed = e_owner_changed;
+#ifdef DEVUI_DIRECT
+    ev.rtc = on_rtc;
+#endif
     ev.trust_order = e_trust_order;
     ev.replaced = e_replaced;
     ev.prefs = e_prefs;
@@ -1790,7 +1922,7 @@ static devui_err_t conn_open(bool own_trust)
     cc.session_window = SESSION_WINDOW;
     cc.max_tx_msg = MAX_MSG;
     cc.max_sessions = SESSIONS;
-    cc.options = s.cfg.options;
+    cc.options = s.cfg.options | (s.cfg.direct ? DEVUI_OPT_DIRECT : 0u);
     cc.bundle = s.cfg.bundle;
     cc.bundle_size = s.cfg.bundle_size;
     cc.manifest = s.cfg.manifest;
@@ -1919,6 +2051,27 @@ static devui_err_t start_locked(const devui_config_t *cfg)
     s.status = DEVUI_STATUS_CONNECTING;
     s.accepting = true;
     os_mutex_unlock(s.mu);
+#ifdef DEVUI_DIRECT
+    if (s.cfg.direct) {
+        direct_config_t k;
+        memset(&k, 0, sizeof k);
+        k.port = s.cfg.direct_port;
+        k.address = s.cfg.direct_address;
+        k.memory = s.cfg.direct_memory != 0 ? s.cfg.direct_memory : (size_t)64u << 20;
+        k.reader_data = (s.cfg.options & DEVUI_OPT_READER_DATA) != 0;
+        k.send = rtc_send;
+        k.log = log_line;
+        if (!direct_start(&k)) {
+            os_mutex_lock(s.mu);
+            s.status = DEVUI_STATUS_STOPPED;
+            s.accepting = false;
+            os_mutex_unlock(s.mu);
+            LOGE("o fio do canal direto não foi criado");
+            devui_conn_deinit(s.conn);
+            return DEVUI_E_FAIL;
+        }
+    }
+#endif
     s.thread = os_thread_start(thread_main, NULL);
     os_mutex_lock(s.mu);
     s.run++;
@@ -1928,6 +2081,12 @@ static devui_err_t start_locked(const devui_config_t *cfg)
         s.status = DEVUI_STATUS_STOPPED;
         s.accepting = false;
         os_mutex_unlock(s.mu);
+#ifdef DEVUI_DIRECT
+        direct_stop_ask();
+        while (!direct_stopped()) {
+            os_sleep_ms(2);
+        }
+#endif
         devui_conn_deinit(s.conn);
         LOGE("o fio do SDK não foi criado");
         return DEVUI_E_FAIL;
@@ -1935,12 +2094,29 @@ static devui_err_t start_locked(const devui_config_t *cfg)
     return DEVUI_OK;
 }
 
+#ifdef DEVUI_DIRECT
+bool direct_in_sdk(void)
+{
+    bool yes;
+    if (!ready()) { /* devui_on_direct may be the program's first call */
+        return false;
+    }
+    os_mutex_lock(s.mu);
+    yes = s.self != 0 && s.self == os_thread_self();
+    os_mutex_unlock(s.mu);
+    return yes;
+}
+#endif
+
 static bool in_sdk_thread(void)
 {
     bool yes;
     os_mutex_lock(s.mu);
     yes = s.self != 0 && s.self == os_thread_self();
     os_mutex_unlock(s.mu);
+#ifdef DEVUI_DIRECT
+    yes = yes || direct_in_thread(); /* the SDK's thread waits for the channel's at the end: neither may wait for it */
+#endif
     return yes;
 }
 
@@ -2258,19 +2434,21 @@ devui_err_t devui_factory_reset(void)
 {
     devui_err_t rc;
     uint32_t run;
+    bool channel = false;
     if (!ready()) {
         return DEVUI_E_INVALID_STATE;
     }
+#ifdef DEVUI_DIRECT
+    channel = direct_in_thread();
+#endif
     os_mutex_lock(s.mu);
     run = s.run;
-    if (s.self != 0 && s.self == os_thread_self()) { /* in a callback: it runs once the callback returned */
-        rc = s.accepting ? DEVUI_OK : DEVUI_E_INVALID_STATE;
-        if (s.accepting) {
-            s.reset_asked = true;
-            s.accepting = false;
-            os_wake(&s.wake);
-        }
+    if ((s.self != 0 && s.self == os_thread_self()) || channel) { /* in a callback: it runs once the callback returned */
         os_mutex_unlock(s.mu);
+        rc = run_there(j_reset_ask, NULL, ASK_WAIT_MS);
+        if (rc == DEVUI_E_TIMEOUT || rc == DEVUI_E_NO_MEM) { /* a channel's callback, that a callback of that thread waits for */
+            rc = reset_take() || stopping() ? DEVUI_OK : DEVUI_E_INVALID_STATE;
+        }
         return rc;
     }
     os_mutex_unlock(s.mu);

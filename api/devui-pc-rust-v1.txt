@@ -3,6 +3,7 @@
 # fails on any line below removed or changed in the sources: a break of the v1 needs a v2, with its migration path.
 # <kind> <name> | <text>
 mod db | pub mod db;
+mod direct | #[cfg(feature = "direct")] pub mod direct;
 mod fetch | pub mod fetch;
 mod file | pub mod file;
 mod sys | pub mod sys;
@@ -75,6 +76,10 @@ field Config.local_port | local_port: u16
 field Config.local_address | local_address: Option<String>
 field Config.vault | vault: bool
 field Config.keep_on_product_change | keep_on_product_change: bool
+field Config.direct | direct: bool
+field Config.direct_port | direct_port: u16
+field Config.direct_address | direct_address: Option<String>
+field Config.direct_memory | direct_memory: usize
 struct Endpoint | #[non_exhaustive] pub struct Endpoint
 derive Endpoint.Debug | Debug
 derive Endpoint.Clone | Clone

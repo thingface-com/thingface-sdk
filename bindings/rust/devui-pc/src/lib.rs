@@ -39,6 +39,8 @@ use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
 
 pub mod db;
+#[cfg(feature = "direct")]
+pub mod direct;
 pub mod fetch;
 pub mod file;
 #[path = "../../devui/src/retire.rs"]
@@ -250,6 +252,16 @@ pub struct Config {
     pub vault: bool,
     /// A folder of another product keeps its identity and owner under the new key, in place of [`Error::OtherProduct`].
     pub keep_on_product_change: bool,
+    /// The pages may open a direct channel (the module `direct`, with the feature of the same name; without it,
+    /// [`Error::NotSupported`]). Not with [`Config::vault`], for now.
+    pub direct: bool,
+    /// The UDP port of every direct channel, one for all of them, for a container or a router that forwards it; 0: any one.
+    pub direct_port: u16,
+    /// More addresses the program is reached by, besides the machine's own: IPs with commas between them, each with a port or
+    /// else [`Config::direct_port`].
+    pub direct_address: Option<String>,
+    /// The most the queues of every channel hold, added up, in bytes; 0: 64 MB.
+    pub direct_memory: usize,
 }
 
 /// Another gateway ([`Config::endpoint`]).
@@ -282,6 +294,10 @@ impl Config {
             local_address: None,
             vault: false,
             keep_on_product_change: false,
+            direct: false,
+            direct_port: 0,
+            direct_address: None,
+            direct_memory: 0,
         }
     }
 }
@@ -353,6 +369,7 @@ pub fn start(cfg: &Config) -> Result<()> {
     let host = opt(cfg.endpoint.as_ref().map(|e| e.host.as_str()))?;
     let ca_pem = opt(cfg.endpoint.as_ref().map(|e| e.ca_pem.as_str()))?;
     let local_address = opt(cfg.local_address.as_deref())?;
+    let direct_address = opt(cfg.direct_address.as_deref())?;
     let (bundle, manifest): (&[u8], &[u8]) = cfg.bundle.unwrap_or((&[], &[]));
     let at = |b: &[u8]| if b.is_empty() { std::ptr::null() } else { b.as_ptr() };
     let c = sys::devui_config_t {
@@ -377,6 +394,10 @@ pub fn start(cfg: &Config) -> Result<()> {
         keep_on_product_change: cfg.keep_on_product_change,
         log: if LOG.read().unwrap_or_else(|e| e.into_inner()).is_some() { Some(log_trampoline) } else { None },
         log_ctx: std::ptr::null_mut(),
+        direct: cfg.direct,
+        direct_port: cfg.direct_port,
+        direct_address: ptr(&direct_address),
+        direct_memory: cfg.direct_memory,
     };
     // SAFETY: the C copies the config and its strings; the bundle, its manifest and its signature are 'static
     check(unsafe { sys::devui_start(&c) })
@@ -434,7 +455,7 @@ impl Message<'_> {
     pub fn wants_ack(&self) -> bool {
         u32::from(self.raw.flags) & sys::DEVUI_ACK_REQ != 0
     }
-    /// 6. The answer to this request, to the tab that asked only (`devui_reply`); [`Error::StaleRequest`] when its
+    /// The answer to this request, to the tab that asked only (`devui_reply`); [`Error::StaleRequest`] when its
     /// connection ended.
     pub fn reply(&self, data: &[u8]) -> Result<()> {
         check(unsafe { sys::devui_reply(self.raw, data.as_ptr().cast(), data.len()) })

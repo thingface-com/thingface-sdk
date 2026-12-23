@@ -24,7 +24,7 @@ fi
 
 cmake -S "$root" -B "$work/build" -DCMAKE_C_COMPILER="$cc" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DDEVUI_BUILD_FUZZ=ON -DDEVUI_BUILD_TESTS=OFF -DDEVUI_BUILD_POSIX=OFF
-cmake --build "$work/build" --parallel
+cmake --build "$work/build" --parallel --target fuzz_rx # fuzz_direct is C++ and runs by hand: it would ask for clang++ too
 
 rm -rf "$work/seeds" "$work/artifacts"
 if [ -n "${FUZZ_CORPUS:-}" ]; then

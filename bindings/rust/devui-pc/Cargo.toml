@@ -1,6 +1,6 @@
 [package]
 name = "devui-pc"
-version = "1.29.1"
+version = "1.30.0"
 edition = "2021"
 rust-version = "1.82"
 publish = false # taken from the repository: thingface-sdk = the C and this crate, one version
@@ -19,6 +19,9 @@ default = []
 # builds OpenSSL from its source and links it statically: nothing to install where the program runs, and cross compilation
 # with nothing but the C compiler (needs perl and make; on Windows, prefer the system's or vcpkg's OpenSSL)
 vendored = ["openssl-sys/vendored"]
+# the direct channel (devui::direct): data straight between the page and the program, by WebRTC. Builds libdatachannel from
+# third_party/rtc, so it needs a C++17 compiler (GCC 10, Clang, Visual Studio 2019 or newer)
+direct = []
 
 [dependencies]
 openssl-sys = "0.9.93"
@@ -27,3 +30,7 @@ openssl-sys = "0.9.93"
 cc = "1"
 
 [workspace]
+
+[[example]]
+name = "direto"
+required-features = ["direct"]

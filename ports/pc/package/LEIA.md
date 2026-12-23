@@ -12,6 +12,6 @@ dele: o programa pode usar outro.
 
       cl /DDEVUI_SHARED /I include programa.c lib\devui.lib
 
-Guia: https://thingface.com/docs/sdk-de-computador/ · Licenças: `LICENSE`, `NOTICE` e `OpenSSL-LICENSE.txt`.
+Guia: https://thingface.com/docs/sdk-de-computador/ · Licenças: `LICENSE`, `NOTICE`, `OpenSSL-LICENSE.txt` e a pasta `third_party`.
 
-Uma correção de segurança do OpenSSL chega numa versão nova desta biblioteca: acompanhe as versões do SDK.
+Uma correção de segurança do OpenSSL ou da biblioteca do canal direto (libdatachannel) chega numa versão nova desta biblioteca: acompanhe as versões do SDK.

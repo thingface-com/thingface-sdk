@@ -134,6 +134,10 @@ devui.h: field devui_config_t.vault | bool vault
 devui.h: field devui_config_t.keep_on_product_change | bool keep_on_product_change
 devui.h: field devui_config_t.log | void (*log)(int level, const char *msg, void *ctx)
 devui.h: field devui_config_t.log_ctx | void *log_ctx
+devui.h: field devui_config_t.direct | bool direct
+devui.h: field devui_config_t.direct_port | uint16_t direct_port
+devui.h: field devui_config_t.direct_address | const char *direct_address
+devui.h: field devui_config_t.direct_memory | size_t direct_memory
 devui.h: macro DEVUI_RELEASE_HOST | #define DEVUI_RELEASE_HOST "gw-v1.thingface.com"
 devui.h: macro DEVUI_RELEASE_PORT | #define DEVUI_RELEASE_PORT 443
 devui.h: macro DEVUI_CONFIG_DEFAULT | #define DEVUI_CONFIG_DEFAULT() DEVUI_CONFIG_DEFAULT_
@@ -260,6 +264,48 @@ devui.h: function devui_vault_psk_text | devui_err_t devui_vault_psk_text(char *
 devui.h: function devui_vault_reset | devui_err_t devui_vault_reset(bool new_psk);
 devui.h: function devui_vault_enroll | devui_err_t devui_vault_enroll(bool open);
 devui.h: function devui_get_prefs | devui_err_t devui_get_prefs(devui_prefs_t *out);
+devui.h: macro DEVUI_DIRECT_MAX | #define DEVUI_DIRECT_MAX ((4u << 20) + (64u << 10))
+devui.h: macro DEVUI_DIRECT_STREAMS | #define DEVUI_DIRECT_STREAMS 16u
+devui.h: macro DEVUI_DIRECT_BULK | #define DEVUI_DIRECT_BULK 0x100u
+devui.h: macro DEVUI_DIRECT_REQUESTS | #define DEVUI_DIRECT_REQUESTS 16u
+devui.h: macro DEVUI_DIRECT_REASON_MIN | #define DEVUI_DIRECT_REASON_MIN 4900u
+devui.h: macro DEVUI_DIRECT_REASON_MAX | #define DEVUI_DIRECT_REASON_MAX 4999u
+devui.h: enum devui_direct_type_t | typedef enum devui_direct_type_t
+devui.h: enumerator devui_direct_type_t.DEVUI_DIRECT_OPEN | DEVUI_DIRECT_OPEN = 0
+devui.h: enumerator devui_direct_type_t.DEVUI_DIRECT_MESSAGE | DEVUI_DIRECT_MESSAGE = 1
+devui.h: enumerator devui_direct_type_t.DEVUI_DIRECT_ROOM | DEVUI_DIRECT_ROOM = 2
+devui.h: enumerator devui_direct_type_t.DEVUI_DIRECT_CLOSE | DEVUI_DIRECT_CLOSE = 3
+devui.h: struct devui_direct_event_t | typedef struct devui_direct_event_t
+devui.h: field devui_direct_event_t.type | devui_direct_type_t type
+devui.h: field devui_direct_event_t.channel | uint32_t channel
+devui.h: field devui_direct_event_t.session | uint16_t session
+devui.h: field devui_direct_event_t.role | uint8_t role
+devui.h: field devui_direct_event_t.session_kind | uint8_t session_kind
+devui.h: field devui_direct_event_t.stream | uint16_t stream
+devui.h: field devui_direct_event_t.reason | uint16_t reason
+devui.h: field devui_direct_event_t.flags | uint8_t flags
+devui.h: field devui_direct_event_t.reopened | bool reopened
+devui.h: field devui_direct_event_t.id | uint32_t id
+devui.h: field devui_direct_event_t.data | const uint8_t *data
+devui.h: field devui_direct_event_t.len | size_t len
+devui.h: function devui_on_direct | void devui_on_direct(void (*cb)(const devui_direct_event_t *e, void *ctx), void *ctx);
+devui.h: function devui_direct_send | devui_err_t devui_direct_send(uint32_t channel, uint16_t stream, const void *data, size_t len, uint32_t flags);
+devui.h: function devui_direct_reply | devui_err_t devui_direct_reply(uint32_t channel, uint32_t id, const void *data, size_t len, uint32_t flags);
+devui.h: function devui_direct_limit | devui_err_t devui_direct_limit(uint32_t channel, uint16_t stream, size_t max, size_t low);
+devui.h: function devui_direct_flush | devui_err_t devui_direct_flush(uint32_t channel, uint16_t stream, uint32_t *dropped);
+devui.h: macro DEVUI_DIRECT_PATH_UNKNOWN | #define DEVUI_DIRECT_PATH_UNKNOWN 0u
+devui.h: macro DEVUI_DIRECT_PATH_DIRECT | #define DEVUI_DIRECT_PATH_DIRECT 1u
+devui.h: macro DEVUI_DIRECT_PATH_RELAY | #define DEVUI_DIRECT_PATH_RELAY 2u
+devui.h: struct devui_direct_info_t | typedef struct devui_direct_info_t
+devui.h: field devui_direct_info_t.queued | uint32_t queued
+devui.h: field devui_direct_info_t.age_ms | uint32_t age_ms
+devui.h: field devui_direct_info_t.rate | uint32_t rate
+devui.h: field devui_direct_info_t.rtt_ms | int32_t rtt_ms
+devui.h: field devui_direct_info_t.path | uint8_t path
+devui.h: field devui_direct_info_t.open | bool open
+devui.h: field devui_direct_info_t.reserved | uint8_t reserved[6]
+devui.h: function devui_direct_info | devui_err_t devui_direct_info(uint32_t channel, uint16_t stream, devui_direct_info_t *out, size_t size);
+devui.h: function devui_direct_close | devui_err_t devui_direct_close(uint32_t channel, uint16_t reason);
 devui.h: function devui_version | const char *devui_version(void);
 devui.h: function devui_device_id | const char *devui_device_id(void);
 devui_file.h: include <stdbool.h> | #include <stdbool.h>

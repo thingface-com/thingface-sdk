@@ -1005,6 +1005,30 @@ def reset_no_callback(t):
 
 
 @cenario
+def reset_e_morre(t):
+    """The same, and the process ends in the next line: the reset is written before the call returns, with the new owner's generation."""
+    for evento, geracao in ((0, 7), (14, 12)):
+        n = t.nuvem()
+        d = t.sub(f"morre-{geracao}")
+        p = t.programa(n, pasta=d)
+        c = n.conexao()
+        did = c.device_id
+        p.espera("ev ONLINE")
+        n.geracao = geracao
+        p.cmd("morrer 1")
+        p.cmd(f"reset-em {evento}")
+        c.derruba()
+        p.espera("rc reset-no-evento 0")
+        p.p.wait(5)
+        n.conexao()  # the one the reset was asked in
+        p = t.programa(n, pasta=d)
+        p.espera("ev UNPAIRED")
+        c = n.conexao()
+        assert c.device_id == did
+        confere_unpair(c, geracao)
+
+
+@cenario
 def reset_na_pagina(t):
     """The same from a tab of the local page, whose connection the reset ends."""
     n = t.nuvem()

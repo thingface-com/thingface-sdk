@@ -8,6 +8,12 @@ devui_db_queue
 devui_db_request
 devui_db_update
 devui_device_id
+devui_direct_close
+devui_direct_flush
+devui_direct_info
+devui_direct_limit
+devui_direct_reply
+devui_direct_send
 devui_factory_reset
 devui_fetch
 devui_fetch_get
@@ -17,6 +23,7 @@ devui_get_prefs
 devui_local
 devui_local_secret
 devui_local_secret_renew
+devui_on_direct
 devui_on_event
 devui_on_message
 devui_pair_begin

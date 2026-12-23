@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canal direto</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { margin: 0 auto; padding: 1rem; max-width: 48rem; }
+  canvas { width: 100%; height: 10rem; border: 1px solid #8886; border-radius: .5rem; }
+  li { display: flex; gap: 1rem; align-items: center; padding: .25rem 0; }
+  li span:first-child { flex: 1; overflow-wrap: anywhere; }
+</style>
+<h1>Canal direto</h1>
+<p id="estado" role="status">Abrindo…</p>
+<canvas id="sinal" width="960" height="240" aria-label="O sinal ao vivo"></canvas>
+<h2>Arquivos</h2>
+<ul id="arquivos"></ul>
+<script type="module">
+  // The page of bindings/rust/devui-pc/examples/direto.rs: a signal of 1,000 samples a second and the download of files, both straight
+  // from the program, by the direct channel.
+  import { connect } from '/_devui/v1.js';
+
+  const $ = (id) => document.getElementById(id);
+  const PORQUE = {
+    DIRECT_UNSUPPORTED: 'Este dispositivo ou este navegador não oferece a conexão direta.',
+    DIRECT_FORBIDDEN: 'O seu acesso não permite a conexão direta.',
+    DIRECT_BLOCKED: 'A sua rede ou a do dispositivo não deixou a conexão direta acontecer.',
+    DIRECT_QUOTA: 'A sua rede precisa do servidor de passagem, e a cota do mês do plano acabou.',
+  };
+  const dev = await connect();
+  let canal;
+  try {
+    canal = await dev.direct();
+  } catch (e) {
+    $('estado').textContent = PORQUE[e.code] ?? `Não abriu (${e.code}). Recarregue a página para tentar de novo.`;
+    throw e;
+  }
+
+  const pontos = new Float32Array(2000);
+  canal.on('message', (m) => {
+    if (m.stream !== 1) return;
+    const novos = new Float32Array(m.data);
+    pontos.copyWithin(0, novos.length);
+    pontos.set(novos, pontos.length - novos.length);
+  });
+  const g = $('sinal').getContext('2d');
+  const desenhar = () => {
+    const { width: w, height: h } = g.canvas;
+    g.clearRect(0, 0, w, h);
+    g.beginPath();
+    for (let i = 0; i < pontos.length; i++) g.lineTo((i * w) / pontos.length, h / 2 - (pontos[i] * h) / 3);
+    g.strokeStyle = '#2a8';
+    g.stroke();
+    requestAnimationFrame(desenhar);
+  };
+  desenhar();
+
+  const mostrar = () => {
+    const i = canal.info();
+    const por = i.path === 'turn' ? 'pelo servidor de passagem' : i.path === 'direct' ? 'direto' : 'aberto';
+    $('estado').textContent =
+      canal.state !== 'open'
+        ? 'Reconectando…'
+        : `Conectado ${por}${i.rttMs === null ? '' : `, ${i.rttMs} ms de ida e volta`}.` +
+          (i.sameNetwork ? ' Você está na mesma rede do dispositivo: permita o acesso à rede local no navegador.' : '');
+  };
+  canal.on('state', mostrar);
+  setInterval(mostrar, 1000);
+
+  /** The file whole, 1 MB at a time: a piece that a fall of the network lost is asked again. */
+  async function baixar(nome, tamanho, progresso) {
+    const partes = [];
+    for (let de = 0; de < tamanho; ) {
+      let parte;
+      try {
+        parte = await canal.request(`ler ${de} ${nome}`);
+      } catch (e) {
+        if (canal.state === 'closed' || (e.code !== 'OFFLINE' && e.code !== 'TIMEOUT')) throw e;
+        continue;
+      }
+      if (parte.byteLength === 0) break; // it shrank meanwhile
+      partes.push(parte);
+      de += parte.byteLength;
+      progresso.textContent = `${Math.floor((de * 100) / tamanho)}%`;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(partes));
+    a.download = nome;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  }
+
+  const lista = new TextDecoder().decode(await canal.request('lista'));
+  for (const linha of lista.split('\n').filter(Boolean)) {
+    const [tamanho, nome] = linha.split('\t');
+    const li = document.createElement('li');
+    const rotulo = document.createElement('span');
+    rotulo.textContent = nome;
+    const quanto = document.createElement('span');
+    quanto.textContent = `${(tamanho / 1e6).toFixed(1)} MB`;
+    const b = document.createElement('button');
+    b.textContent = 'Baixar';
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await baixar(nome, Number(tamanho), quanto);
+      } catch (e) {
+        quanto.textContent = `não deu (${e.code})`;
+      }
+      b.disabled = false;
+    };
+    li.append(rotulo, quanto, b);
+    $('arquivos').append(li);
+  }
+</script>
+</html>

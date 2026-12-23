@@ -60,6 +60,10 @@ fn compile(root: &Path) {
     if std::env::var_os("CARGO_FEATURE_VENDORED").is_some() {
         b.define("DEVUI_PC_OWN_OPENSSL", None); // the program's alone: the system's openssl.cnf is for the system's
     }
+    let direct = std::env::var_os("CARGO_FEATURE_DIRECT").is_some();
+    if direct {
+        b.define("DEVUI_DIRECT", None);
+    }
     b.flag_if_supported("-std=c99").warnings(false);
     // devui_file: the board's own code, over the names of ports/pc/src/file; apart, so only it sees them
     let mut f = b.clone();
@@ -78,9 +82,77 @@ fn compile(root: &Path) {
         b.object(o);
     }
     b.compile("devui_pc");
+    if direct {
+        compile_direct(root, windows); // after devui_pc, which calls it: the order the linker needs
+    }
     if windows {
-        for l in ["ws2_32", "crypt32", "advapi32", "user32"] {
+        for l in ["ws2_32", "crypt32", "advapi32", "user32", "iphlpapi", "bcrypt"] {
             println!("cargo:rustc-link-lib={l}");
+        }
+    }
+}
+
+/// ports/pc/src/direct.cpp and what it stands on, with the same definitions as third_party/rtc.cmake.
+fn compile_direct(root: &Path, windows: bool) {
+    let rtc = root.join("third_party/rtc");
+    let mut c = cc::Build::new();
+    c.warnings(false).define("RTC_STATIC", None).define("RTC_ENABLE_MEDIA", "0");
+    c.define("RTC_ENABLE_WEBSOCKET", "0");
+    if let Some(inc) = std::env::var_os("DEP_OPENSSL_INCLUDE") {
+        for p in std::env::split_paths(&inc) {
+            c.include(p);
+        }
+    }
+    c.include(rtc.join("libdatachannel/include"));
+    let mut cpp = c.clone();
+    cpp.cpp(true).std("c++17");
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        cpp.flag("/EHsc"); // without it an exception leaves the locks on its way taken
+    }
+    let mut own = cpp.clone();
+    own.file(root.join("ports/pc/src/direct.cpp")).define("DEVUI_DIRECT", None);
+    own.include(root.join("ports/pc/include")).include(root.join("ports/pc/src")).include(root.join("core/include"));
+    println!("cargo:rerun-if-changed={}", rtc.display());
+
+    for b in [&mut c, &mut cpp] {
+        for (k, v) in [("USE_GNUTLS", "0"), ("USE_MBEDTLS", "0"), ("USE_NICE", "0"), ("RTC_SYSTEM_JUICE", "0"), ("USE_NETTLE", "0")] {
+            b.define(k, v);
+        }
+        for k in ["RTC_EXPORTS", "JUICE_STATIC", "NO_SERVER", "__Userspace__", "SCTP_SIMPLE_ALLOCATOR", "SCTP_PROCESS_LEVEL_LOCKS"] {
+            b.define(k, None);
+        }
+        if windows {
+            for k in ["WIN32_LEAN_AND_MEAN", "NOMINMAX", "_CRT_SECURE_NO_WARNINGS"] {
+                b.define(k, None);
+            }
+        } else {
+            b.define("_GNU_SOURCE", None).define("SCTP_STDINT_INCLUDE", "<stdint.h>");
+        }
+        b.flag_if_supported("-w").flag_if_supported("-fvisibility=hidden");
+        for d in ["libdatachannel/include/rtc", "libdatachannel/src", "libjuice/include", "libjuice/include/juice", "libjuice/src",
+                  "usrsctp/usrsctplib", "plog/include"] {
+            b.include(rtc.join(d));
+        }
+    }
+    sources(&rtc.join("libdatachannel"), "cpp", &mut cpp);
+    sources(&rtc.join("libjuice/src"), "c", &mut c);
+    sources(&rtc.join("usrsctp/usrsctplib"), "c", &mut c);
+    own.compile("devui_direct");
+    for o in c.compile_intermediates() {
+        cpp.object(o);
+    }
+    cpp.compile("devui_rtc");
+}
+
+/// Every file with that extension under a folder, in a fixed order.
+fn sources(dir: &Path, ext: &str, b: &mut cc::Build) {
+    let mut all: Vec<PathBuf> = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).map(|e| e.unwrap().path()).collect();
+    all.sort();
+    for p in all {
+        if p.is_dir() {
+            sources(&p, ext, b);
+        } else if p.extension().is_some_and(|x| x == ext) {
+            b.file(p);
         }
     }
 }

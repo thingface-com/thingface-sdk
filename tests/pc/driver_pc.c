@@ -116,6 +116,15 @@ static void on_msg(const devui_msg_t *m, void *ctx)
     }
 }
 
+static int g_die;
+static void morre(void)
+{
+    if (g_die) {
+        fflush(stdout);
+        _Exit(0);
+    }
+}
+
 static void on_ev(const devui_event_t *e, void *ctx)
 {
     static const char *const N[] = {"ONLINE", "OFFLINE", "SESSION_OPEN", "SESSION_CLOSE", "PAIR_CODE", "PAIR_BUTTON", "PAIRED",
@@ -137,6 +146,7 @@ static void on_ev(const devui_event_t *e, void *ctx)
     if (g_reset_on == (int)e->type + 1) {
         g_reset_on = 0;
         out("rc reset-no-evento %x", (unsigned)devui_factory_reset());
+        morre();
     }
 }
 
@@ -182,6 +192,28 @@ static void file_progress(void *ctx, uint32_t sent, uint32_t total)
     out("arquivo %lu %lu", (unsigned long)sent, (unsigned long)total);
 }
 
+/* The direct channel. "d <event> <channel> ...". */
+static int g_direct, g_dport, g_dslow, g_dstop;
+static char g_daddr[200];
+static size_t g_dmem;
+static void on_direct(const devui_direct_event_t *e, void *ctx)
+{
+    static const char *const N[] = {"OPEN", "MESSAGE", "ROOM", "CLOSE"};
+    (void)ctx;
+    out("d %s %lu s=%u papel=%u tipo=%u fluxo=%u motivo=%u de-novo=%d %02x id=%lu %lu %08x %.*s", N[e->type], (unsigned long)e->channel,
+        (unsigned)e->session, (unsigned)e->role, (unsigned)e->session_kind, (unsigned)e->stream, (unsigned)e->reason, (int)e->reopened,
+        (unsigned)e->flags, (unsigned long)e->id, (unsigned long)e->len, sum(e->data, e->len), e->len < 60 ? (int)e->len : 0,
+        e->data != NULL ? (const char *)e->data : "");
+    if (g_dslow != 0) {
+        pausa(g_dslow);
+    }
+    if (g_dstop && e->type == DEVUI_DIRECT_MESSAGE) {
+        out("rc parar-no-canal %x", (unsigned)(g_dstop == 2 ? devui_factory_reset() : devui_stop()));
+        morre();
+        g_dstop = 0;
+    }
+}
+
 static uint8_t g_bundle[60000];
 static char g_manifest[400];
 
@@ -210,6 +242,11 @@ static devui_err_t start(void)
     c.log = on_log;
     c.local_port = (uint16_t)g_local_port;
     c.local_address = g_local_addr[0] != '\0' ? g_local_addr : NULL;
+    c.direct = g_direct != 0;
+    c.options = g_direct == 2 ? DEVUI_OPT_READER_DATA : 0;
+    c.direct_port = (uint16_t)g_dport;
+    c.direct_address = g_daddr[0] != '\0' ? g_daddr : NULL;
+    c.direct_memory = g_dmem;
     if (g_ui != NULL) {
         c.bundle = g_ui;
         c.bundle_size = g_ui_size;
@@ -305,6 +342,7 @@ int main(void)
 #ifdef _WIN32
     (void)_setmode(_fileno(stdout), _O_BINARY);
 #endif
+    devui_on_direct(on_direct, NULL); /* the first call of the process: nothing of the SDK is there yet */
     devui_on_message(on_msg, NULL);
     devui_on_event(on_ev, NULL);
     while (fgets(line, sizeof line, stdin) != NULL) {
@@ -364,6 +402,69 @@ int main(void)
             c.c.fw_version = "2";
             c.mais = (uint64_t)atoi(a);
             rc = devui_start(&c.c);
+        } else if (strcmp(line, "direto") == 0) { /* 1, or 2 with READER_DATA; port; memory; addresses */
+            unsigned long m = 0;
+            g_daddr[0] = '\0';
+            sscanf(a, "%d %d %lu %199s", &g_direct, &g_dport, &m, g_daddr);
+            g_dmem = m;
+        } else if (strcmp(line, "d-enviar") == 0 || strcmp(line, "d-encher") == 0) { /* channel stream bytes [how many] */
+            unsigned c = 0, f = 0, n = 0, i, k, vezes = 1;
+            uint8_t *b;
+            sscanf(a, "%u %u %u %u", &c, &f, &n, &vezes);
+            b = (uint8_t *)malloc(n + 1u);
+            for (k = 0; k < vezes && rc == DEVUI_OK; k++) {
+                for (i = 0; b != NULL && i < n; i++) {
+                    b[i] = (uint8_t)(i * 7u + (unsigned)g_fill);
+                }
+                rc = devui_direct_send(c, (uint16_t)f, b, n, 0);
+                if (rc == DEVUI_OK) {
+                    g_fill++;
+                    if (line[3] == 'n') {
+                        out("soma %08x", sum(b, n));
+                    }
+                }
+            }
+            out("foram %u", rc == DEVUI_OK ? k : k - 1);
+            free(b);
+        } else if (strcmp(line, "d-texto") == 0) {
+            unsigned c = 0, f = 0;
+            int at = 0;
+            sscanf(a, "%u %u %n", &c, &f, &at);
+            rc = devui_direct_send(c, (uint16_t)f, a + at, strlen(a + at), DEVUI_TEXT);
+        } else if (strcmp(line, "d-responder") == 0) { /* channel id bytes */
+            unsigned c = 0, id = 0, n = 0;
+            uint8_t *b;
+            sscanf(a, "%u %u %u", &c, &id, &n);
+            b = (uint8_t *)calloc(1, n + 1u);
+            rc = devui_direct_reply(c, id, b, n, 0);
+            free(b);
+        } else if (strcmp(line, "d-limite") == 0) {
+            unsigned c = 0, f = 0;
+            unsigned long m = 0, l = 0;
+            sscanf(a, "%u %u %lu %lu", &c, &f, &m, &l);
+            rc = devui_direct_limit(c, (uint16_t)f, m, l);
+        } else if (strcmp(line, "d-esvaziar") == 0) {
+            unsigned c = 0, f = 0;
+            uint32_t n = 0;
+            sscanf(a, "%u %u", &c, &f);
+            rc = devui_direct_flush(c, (uint16_t)f, &n);
+            out("fora %lu", (unsigned long)n);
+        } else if (strcmp(line, "d-info") == 0) {
+            unsigned c = 0, f = 0;
+            devui_direct_info_t i;
+            memset(&i, 0, sizeof i);
+            sscanf(a, "%u %u", &c, &f);
+            rc = devui_direct_info(c, (uint16_t)f, &i, sizeof i);
+            out("info %lu %lu %lu %ld %u %d", (unsigned long)i.queued, (unsigned long)i.age_ms, (unsigned long)i.rate, (long)i.rtt_ms,
+                (unsigned)i.path, (int)i.open);
+        } else if (strcmp(line, "d-fechar") == 0) {
+            unsigned c = 0, m = 0;
+            sscanf(a, "%u %u", &c, &m);
+            rc = devui_direct_close(c, (uint16_t)m);
+        } else if (strcmp(line, "d-devagar") == 0) {
+            g_dslow = atoi(a);
+        } else if (strcmp(line, "d-parar") == 0) { /* 1 devui_stop, 2 devui_factory_reset, inside the next message */
+            g_dstop = atoi(a);
         } else if (strcmp(line, "gasto") == 0) {
             unsigned long ms = 0, kb = 0;
             spent(&ms, &kb);
@@ -391,6 +492,8 @@ int main(void)
             g_echo = atoi(a);
         } else if (strcmp(line, "parar-em") == 0) {
             g_stop_on = atoi(a) + 1;
+        } else if (strcmp(line, "morrer") == 0) { /* the process ends right after a reset asked inside a callback */
+            g_die = 1;
         } else if (strcmp(line, "reset-em") == 0) {
             g_reset_on = atoi(a) + 1;
         } else if (strcmp(line, "enviar") == 0) {

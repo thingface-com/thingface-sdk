@@ -79,6 +79,9 @@ def check(cond, what):
         print("FALHOU:", what)
 
 
+BASE = check_licenses.EXCEPTIONS  # the texts of the MPL-2.0, which stay in every copy
+
+
 def copy_sdk():
     d = tempfile.mkdtemp()
     dest = os.path.join(d, "sdk")
@@ -109,13 +112,13 @@ def skipped_dirs():
                     "build-gcc/Testing/Temporary/LastTest.log", "build-clang/tests/x.c",
                     "examples/led/build_esp32s3/x.c"):
         path = plant(dest, skipped, SPDX_C)
-        check(check_licenses.check(dest, {})[1] == [], f"{skipped} fica de fora")
+        check(check_licenses.check(dest, BASE)[1] == [], f"{skipped} fica de fora")
         os.remove(path)
     # the control: the same file outside a build's folder fails, also in a folder whose name only starts alike
     for read in ("examples/led/components/foo/x.c", "Testing/Temporary/LastTest.log", "tools/builder/x.c",
                  "core/rebuild-gcc/x.c"):
         path = plant(dest, read, SPDX_C)
-        problems = check_licenses.check(dest, {})[1]
+        problems = check_licenses.check(dest, BASE)[1]
         check(problems and all(p.startswith(read + ":") for p in problems), f"{read} é lido: {problems}")
         os.remove(path)
 
@@ -134,7 +137,7 @@ def symlink_outside():
         os.path.islink = lambda p: os.path.abspath(p) == os.path.abspath(link) or saved[0](p)
         os.path.realpath = lambda p, **k: outside if os.path.abspath(p) == os.path.abspath(link) else saved[1](p, **k)
     try:
-        problems = check_licenses.check(dest, {})[1]
+        problems = check_licenses.check(dest, BASE)[1]
     finally:
         os.path.islink, os.path.realpath = saved
         os.remove(link)
@@ -143,7 +146,7 @@ def symlink_outside():
 
 
 # the SDK as it is passes, having read its files (this one and the check's own source among them)
-count, problems = check_licenses.check(ROOT, {})
+count, problems = check_licenses.check(ROOT, BASE)
 check(problems == [], f"o SDK limpo passa: {problems}")
 check(count > 50, f"o SDK limpo foi lido ({count} arquivos)")
 r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "check_licenses.py")], capture_output=True)
@@ -151,11 +154,11 @@ check(r.returncode == 0, f"a linha de comando passa no SDK limpo (saída {r.retu
 
 d, dest = copy_sdk()
 try:
-    check(check_licenses.check(dest, {})[1] == [], "a cópia limpa passa")
+    check(check_licenses.check(dest, BASE)[1] == [], "a cópia limpa passa")
     # each plant alone fails, the finding names its file, and the rule it exists for is the one that catches it
     for rel, content, rule in PLANTS:
         path = plant(dest, rel, content)
-        problems = check_licenses.check(dest, {})[1]
+        problems = check_licenses.check(dest, BASE)[1]
         check(problems and all(p.startswith((rel + ":", rel + "!")) for p in problems),
               f"{rel} reprova sozinho: {problems}")
         check(any(f": {rule}" in p for p in problems), f"{rel} reprova pela regra {rule!r}: {problems}")
@@ -165,28 +168,28 @@ try:
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "check_licenses.py"), dest], capture_output=True)
     check(r.returncode == 1, f"a linha de comando reprova o plantado (saída {r.returncode})")
     # an explicit exception lets that file through; a stale one fails
-    check(check_licenses.check(dest, {PLANTS[0][0]: "teste"})[1] == [], "a exceção explícita deixa passar")
+    check(check_licenses.check(dest, {**BASE, PLANTS[0][0]: "teste"})[1] == [], "a exceção explícita deixa passar")
     other = plant(dest, PLANTS[1][0], PLANTS[1][1])
-    problems = check_licenses.check(dest, {PLANTS[0][0]: "teste"})[1]
+    problems = check_licenses.check(dest, {**BASE, PLANTS[0][0]: "teste"})[1]
     check(problems and all(p.startswith(PLANTS[1][0] + ":") for p in problems),
           f"a exceção vale só para o seu arquivo: {problems}")
     os.remove(other)
     os.remove(os.path.join(dest, *PLANTS[0][0].split("/")))
-    problems = check_licenses.check(dest, {PLANTS[0][0]: "teste"})[1]
+    problems = check_licenses.check(dest, {**BASE, PLANTS[0][0]: "teste"})[1]
     check(any("exceção sem achado" in p for p in problems), f"a exceção velha reprova: {problems}")
     # build outputs and fetched components are not read; the same file next to them is
     skipped_dirs()
     # words that only look alike pass: the three letters inside an identifier
     path = plant(dest, "core/src/alike.c", "#define REG_" + G + "EN 1" + NL + "int x" + G + "_count;" + NL)
-    check(check_licenses.check(dest, {})[1] == [], "identificadores parecidos passam")
+    check(check_licenses.check(dest, BASE)[1] == [], "identificadores parecidos passam")
     os.remove(path)
     # in a binary, the three letters alone are chance, not a licence (in a text they fail: README.planted.md)
     path = plant(dest, "examples/led/main/noise.bin", NUL + b"\x07 " + G.encode() + b" \x07" + NUL)
-    check(check_licenses.check(dest, {})[1] == [], "as três letras soltas num binário passam")
+    check(check_licenses.check(dest, BASE)[1] == [], "as três letras soltas num binário passam")
     os.remove(path)
     # an archive that does not open is not taken as clean
     path = plant(dest, "tools/broken.zip", b"PK\x03\x04" + NUL * 40)
-    problems = check_licenses.check(dest, {})[1]
+    problems = check_licenses.check(dest, BASE)[1]
     check(problems and all(p.startswith("tools/broken.zip") for p in problems),
           f"o arquivo compactado ilegível reprova: {problems}")
     os.remove(path)
@@ -209,35 +212,35 @@ try:
     for word in ("Monocypher 4.0.2", "CC0-1.0", "ports/esp-idf/devui_ota/monocypher/"):
         with open(notice, "w", encoding="utf-8") as f:
             f.write(kept.replace(word, "x"))
-        problems = check_licenses.check(dest, {})[1]
+        problems = check_licenses.check(dest, BASE)[1]
         check(any(p.startswith("NOTICE:") and word in p for p in problems), f"o NOTICE sem {word} reprova: {problems}")
     with open(notice, "w", encoding="utf-8") as f:
         f.write(kept)
     lic = os.path.join(dest, "ports", "esp-idf", "devui_ota", "monocypher", "LICENCE.md")
     os.rename(lic, lic + ".x")
-    problems = check_licenses.check(dest, {})[1]
+    problems = check_licenses.check(dest, BASE)[1]
     check(any("sem o arquivo de licença LICENCE.md" in p for p in problems), f"sem o LICENCE.md reprova: {problems}")
     os.rename(lic + ".x", lic)
     # a folder with nothing to read fails
     empty = os.path.join(d, "vazio")
     os.makedirs(empty)
-    check(any("nenhum arquivo" in p for p in check_licenses.check(empty, {})[1]), "a pasta vazia reprova")
+    check(any("nenhum arquivo" in p for p in check_licenses.check(empty, BASE)[1]), "a pasta vazia reprova")
     # in a git repository, what git would keep is read even inside a folder named like a build's: a new file under a
     # target/ that no .gitignore covers, and a component called build added on purpose
     git = ["git", "-C", dest, "-c", "core.autocrlf=false"]
     r = subprocess.run(git + ["init", "-q"], capture_output=True)
     check(r.returncode == 0, f"git init na cópia: {r.stderr}")
-    check(check_licenses.check(dest, {})[1] == [], "a cópia limpa passa, com git")
+    check(check_licenses.check(dest, BASE)[1] == [], "a cópia limpa passa, com git")
     skipped_dirs()
     path = plant(dest, "core/target/x.c", SPDX_C)
-    problems = check_licenses.check(dest, {})[1]
+    problems = check_licenses.check(dest, BASE)[1]
     check(problems and all(p.startswith("core/target/x.c:") for p in problems),
           f"git: um target/ que nenhum .gitignore cobre é lido: {problems}")
     os.remove(path)
     path = plant(dest, "examples/led/components/build/x.c", SPDX_C)
-    check(check_licenses.check(dest, {})[1] == [], "git: build/ ignorado e não adicionado fica de fora")
+    check(check_licenses.check(dest, BASE)[1] == [], "git: build/ ignorado e não adicionado fica de fora")
     subprocess.run(git + ["add", "-f", "examples/led/components/build/x.c"], capture_output=True)
-    problems = check_licenses.check(dest, {})[1]
+    problems = check_licenses.check(dest, BASE)[1]
     check(problems and all(p.startswith("examples/led/components/build/x.c:") for p in problems),
           f"git: um componente chamado build, adicionado, é lido: {problems}")
     subprocess.run(git + ["rm", "-q", "--cached", "examples/led/components/build/x.c"], capture_output=True)
@@ -246,7 +249,7 @@ try:
     broken = os.path.join(d, "quebrado")
     plant(broken, "core/x.c", "int x;" + NL)
     plant(broken, ".git", "gitdir: " + os.path.join(d, "nao-existe") + NL)
-    check(any(": git " in p for p in check_licenses.check(broken, {})[1]), "um .git que o git não lê reprova")
+    check(any(": git " in p for p in check_licenses.check(broken, BASE)[1]), "um .git que o git não lê reprova")
 finally:
     remove_tree(d)
 

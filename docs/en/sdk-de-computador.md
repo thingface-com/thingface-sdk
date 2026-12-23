@@ -1,4 +1,4 @@
-<!-- pt-BR: 9787f062392d44e3 -->
+<!-- pt-BR: aadf50a3f5b20821 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The SDK on a computer (Linux and Windows)
 
@@ -70,7 +70,7 @@ The crate is in the SDK's repository and compiles the C together with the progra
 
 ```toml
 [dependencies]
-devui-pc = { git = "https://github.com/thingface-com/thingface-sdk", tag = "v1.29.0", features = ["vendored"] }
+devui-pc = { git = "https://github.com/thingface-com/thingface-sdk", tag = "v1.30.0", features = ["vendored"] }
 ```
 
 ```rust
@@ -126,8 +126,8 @@ cargo build --release
   encrypted for the user (DPAPI): a folder you made does not open for a service's account, nor the other way round.
 
 `devui_factory_reset()` removes the owner and erases the SDK's data, but keeps the identity: the device goes back to be paired
-again. Called from inside a callback, it returns at once and the reset happens after the callback ends; `DEVUI_EV_UNPAIRED`
-tells it is done.
+again. Called from inside a callback, it writes the request and returns, and the reset happens after the callback ends;
+`DEVUI_EV_UNPAIRED` tells it is done. If the program ends before, the next `devui_start` does the reset.
 
 ## Callbacks and threads
 
@@ -152,6 +152,7 @@ wait for the other for ever.
 | Database queue that survives a restart | up to 2 KB | up to 64 KB |
 | Time zone (`DEVUI_EV_PREFS`) | the SDK sets `TZ` | the SDK never touches the process's zone |
 | Wi-Fi from the phone, Improv, OTA | yes | no |
+| [Direct channel](canal-direto.md) with the page, for video and files | no | yes |
 
 The rest is the same: [database](banco-de-dados.md), [account preferences](preferencias.md),
 [requests through the cloud](requisicoes-pela-nuvem.md), [files](arquivos.md), business events, calls to another device,

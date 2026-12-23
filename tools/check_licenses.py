@@ -68,7 +68,11 @@ def skipped(name):
     return name in SKIP_DIRS or any(fnmatch.fnmatchcase(name, g) for g in SKIP_GLOBS)
 
 # path relative to ROOT, with forward slashes -> why it may stay. Empty: nothing is let through.
-EXCEPTIONS = {}
+_MPL = "the text of the MPL-2.0 itself, whose section 1.12 names the licenses a recipient may choose; the files are MPL-2.0 only"
+EXCEPTIONS = {
+    "third_party/rtc/libdatachannel/LICENSE": _MPL,
+    "third_party/rtc/libjuice/LICENSE": _MPL,
+}
 
 # Third-party code under its own permissive licence: (a file that marks its folder, the licence file that must sit
 # beside it, the words the NOTICE at ROOT must hold for it). The folder's path relative to ROOT must be in the NOTICE
@@ -261,6 +265,8 @@ def check(root, exceptions=None):
         if len(found) > SHOWN:
             problems.append(f"{rel}: ... e mais {len(found) - SHOWN} achado(s) no mesmo arquivo")
     for rel in sorted(set(exceptions) - used):
+        if not os.path.isdir(os.path.join(root, os.path.dirname(os.path.dirname(rel)))):
+            continue  # a package of one component: that part of the SDK is not in it
         problems.append(f"{rel}: exceção sem achado (o arquivo sumiu ou ficou limpo); tire-a de EXCEPTIONS")
     problems.extend(third_party_problems(root, files))
     if count == 0:

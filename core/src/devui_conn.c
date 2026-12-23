@@ -1190,6 +1190,32 @@ int devui_conn_session_close(devui_conn_t *c, uint16_t session, uint16_t reason)
     return rc;
 }
 
+#ifdef DEVUI_DIRECT
+/* --- the direct channel's negotiation (spec §13p, P90) ---------------------------------------------------------- */
+
+int devui_conn_rtc(devui_conn_t *c, uint16_t session, const uint8_t *tlvs, size_t len)
+{
+    size_t chunk = (size_t)c->params.max_tx_frame - DEVUI_HDR_SIZE, off = 0;
+    uint32_t id;
+    int rc = DEVUI_OK;
+    if (c->state != DEVUI_CONN_READY || c->closing || !devui_rx_session_is_open(&c->rx, session)) {
+        return DEVUI_ERR_STATE;
+    }
+    if (len == 0u || len > DEVUI_RTC_PAYLOAD_MAX) {
+        return DEVUI_ERR_TOO_LARGE;
+    }
+    chunk = chunk > DEVUI_CONN_CTLBUF - DEVUI_HDR_SIZE ? DEVUI_CONN_CTLBUF - DEVUI_HDR_SIZE : chunk;
+    id = ++c->tx_id;
+    while (off < len && rc == DEVUI_OK) {
+        size_t n = len - off < chunk ? len - off : chunk;
+        memcpy(c->txbuf + DEVUI_HDR_SIZE, tlvs + off, n);
+        off += n;
+        rc = send_ctl(c, DEVUI_T_RTC, off < len ? DEVUI_F_MORE : 0u, session, id, n);
+    }
+    return rc;
+}
+#endif
+
 /* --- the call of another device (F3 B18 stage 4, spec §13f, P73) ------------------------------------------------- */
 
 /* Ends a call: its slot is freed first, so the callback may make another. */
@@ -4114,6 +4140,13 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
         return;
     case DEVUI_T_FETCH_CHUNK:
         fetch_chunk(c, o->data, o->len);
+        return;
+#endif
+#ifdef DEVUI_DIRECT
+    case DEVUI_T_RTC:
+        if (c->ev.rtc != NULL) {
+            c->ev.rtc(c->ev.ctx, o->hdr.session, o->data, o->len);
+        }
         return;
 #endif
     case DEVUI_T_OWNER_KEY:

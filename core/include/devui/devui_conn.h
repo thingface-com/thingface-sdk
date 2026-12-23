@@ -410,6 +410,9 @@ typedef struct {
      * (the first owner, or the first connection of a 1.2), never for the one already stored. From a HELLO_ACK it comes
      * before state(READY); in both cases before any SESSION_OPEN of the new owner. */
     void (*owner_changed)(void *ctx, uint32_t owner_gen);
+#ifdef DEVUI_DIRECT
+    void (*rtc)(void *ctx, uint16_t session, const uint8_t *tlvs, size_t len); /* an RTC of the cloud (§13p.2) */
+#endif
     /* The cloud's time: SERVER_TIME_MS of the CHALLENGE (ms since 1970, UTC), at each connection, right before the
      * HELLO goes. It came over the TLS the device verified, so it is the gateway's (scope §6.5). The port sets its wall
      * clock from it when devui_clock_needs_set says so, and emits DEVUI_EV_CLOCK_SET; never the clock floor (decision
@@ -856,6 +859,11 @@ void devui_conn_fw_drop(devui_conn_t *c);
  * DEVUI_ERR_NOT_OPEN when the session is not open on this connection (already closed, or of an earlier one);
  * DEVUI_ERR_QUEUE_FULL when the transport holds frames and the close would not fit behind them (DEVUI_CONN_CTLQ): the
  * session stays open, try again. */
+#ifdef DEVUI_DIRECT
+/* An RTC to the cloud for a session (§13p.2): tlvs, up to DEVUI_RTC_PAYLOAD_MAX, in as many pieces as it takes. DEVUI_OK, or
+ * DEVUI_ERR_STATE when not ready or with the session closed. */
+int devui_conn_rtc(devui_conn_t *c, uint16_t session, const uint8_t *tlvs, size_t len);
+#endif
 int devui_conn_session_close(devui_conn_t *c, uint16_t session, uint16_t reason);
 
 /* A call of another device by the alias of a link its owner made (F3 B18 stage 4, decision D6 of 27/10; spec §13f,

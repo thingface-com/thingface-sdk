@@ -189,8 +189,14 @@ target_compile_options(test_rx_alloc PRIVATE ${DEVUI_WARNINGS})
 add_test(NAME rx_alloc COMMAND test_rx_alloc)
 
 # Conformance vectors: a byte-for-byte copy of thingface-hub/docs/protocol/vectors/devui-1.vec (tools/sync-vectors.sh of the hub).
+# They cover the direct channel too (spec §13p), which the core has only with DEVUI_DIRECT, as in the computer's library.
+file(GLOB devui_core_direct_sources ${PROJECT_SOURCE_DIR}/core/src/*.c)
+add_library(devui_core_direct STATIC ${devui_core_direct_sources})
+target_compile_definitions(devui_core_direct PUBLIC DEVUI_DIRECT)
+target_include_directories(devui_core_direct PUBLIC ${PROJECT_SOURCE_DIR}/core/include)
+target_compile_options(devui_core_direct PRIVATE ${DEVUI_WARNINGS})
 add_executable(test_vectors test_vectors.c)
-target_link_libraries(test_vectors PRIVATE devui_core)
+target_link_libraries(test_vectors PRIVATE devui_core_direct)
 target_compile_options(test_vectors PRIVATE ${DEVUI_WARNINGS})
 if(MSVC)
     target_compile_definitions(test_vectors PRIVATE _CRT_SECURE_NO_WARNINGS)

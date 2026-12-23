@@ -134,6 +134,9 @@ bool devui_type_is_known(uint8_t type)
     case DEVUI_T_FETCH_REPLY:
     case DEVUI_T_FETCH_CHUNK:
     case DEVUI_T_FETCH_WANT:  /* sent only; from the cloud, 4400 */
+#ifdef DEVUI_DIRECT
+    case DEVUI_T_RTC:
+#endif
     case DEVUI_T_ERROR:
         return true;
     default:
@@ -279,6 +282,19 @@ static const tlv_rule_t tlv_rules[] DEVUI_RODATA = {
     {DEVUI_TLV_FETCH_SIZE, 4, 0},
     {DEVUI_TLV_FETCH_LOCATION, 0, DEVUI_FETCH_LOCATION_MAX},
     {DEVUI_TLV_FETCH_FLAGS, 1, 0},
+#ifdef DEVUI_DIRECT
+    /* the direct channel (§13p, P90): what each operation asks for is the port's to check */
+    {DEVUI_TLV_RTC_OP, 1, 0},
+    {DEVUI_TLV_RTC_CHANNEL, DEVUI_RTC_CHANNEL_LEN, 0},
+    {DEVUI_TLV_RTC_KIND, 1, 0},
+    {DEVUI_TLV_RTC_LEASE_S, 2, 0},
+    {DEVUI_TLV_RTC_ICE, 0, DEVUI_RTC_ICE_MAX},
+    {DEVUI_TLV_RTC_SDP, 0, DEVUI_RTC_SDP_MAX},
+    {DEVUI_TLV_RTC_CANDIDATE, 0, DEVUI_RTC_CANDIDATE_MAX},
+    {DEVUI_TLV_RTC_RESULT, 1, 0},
+    {DEVUI_TLV_RTC_ATTEMPT, 2, 0},
+    {DEVUI_TLV_CAN_SEND, 1, 0},
+#endif
 };
 
 bool devui_tlv_size_ok(uint8_t frame_type, uint8_t tlv_type, uint16_t len)
@@ -407,6 +423,11 @@ bool devui_tlv_allowed(uint8_t frame_type, uint8_t t)
     case DEVUI_T_FETCH_WANT: /* §13o.4 */
         return t == DEVUI_TLV_FETCH_ID || t == DEVUI_TLV_OFFSET || t == DEVUI_TLV_CREDIT_BYTES ||
                t == DEVUI_TLV_FETCH_FLAGS;
+#ifdef DEVUI_DIRECT
+    case DEVUI_T_RTC: /* §13p.2 */
+        return in_range(t, DEVUI_TLV_RTC_OP, DEVUI_TLV_RTC_ATTEMPT) || t == DEVUI_TLV_REASON || t == DEVUI_TLV_CAN_SEND ||
+               t == DEVUI_TLV_QUOTA_KIND || t == DEVUI_TLV_RETRY_AFTER_MS;
+#endif
     case DEVUI_T_ERROR:
         return in_range(t, DEVUI_TLV_ERROR_CODE, DEVUI_TLV_TEXT) || t == DEVUI_TLV_QUOTA_KIND;
     default:

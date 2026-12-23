@@ -57,7 +57,7 @@ impl<T: ?Sized> Slot<T> {
     /// `ctx` is a context of this slot that the C passed to the trampoline, during that call.
     pub unsafe fn callee<'a>(ctx: *mut c_void) -> &'a T {
         // SAFETY: the node lives until a put that the C ordered after it returns, which is after this call ends
-        unsafe { &*(*(ctx as *const Node<T>)).f }
+        unsafe { &(*(ctx as *const Node<T>)).f }
     }
 
     fn push(&self, n: *mut Node<T>) {

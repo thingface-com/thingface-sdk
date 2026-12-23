@@ -1,4 +1,4 @@
-<!-- pt-BR: 0412d438d870cd34 -->
+<!-- pt-BR: c45314968135a136 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -9,6 +9,24 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
+## 1.30.0 (23/12/2026), protocol 1.2
+
+- **A direct channel between the page and a computer program**, over WebRTC, without going through the cloud: live video,
+  large files, fast signals. Whole messages of up to 4 MB, 16 independent streams, and requests with an answer over a
+  separate connection. In the program, `cfg.direct` and the `devui_direct_*` functions, in C and in Rust (the `direct` feature
+  of the `devui-pc` crate); in the page, `dev.direct()`. The API is stable since this version ([Direct channel](canal-direto.md)).
+- **Who may open it:** the owner, the operators and the readers; a guest by link, only if the owner allows it in that link.
+  Access taken away closes the channel. Each side sees the other's IP address.
+- **When the network does not let the two connect**, the paid plans use a relay server (TURN), with a monthly allowance. Once
+  it is over, only the direct connection goes on, with no extra charge.
+- **New example**, [`direto.rs`](../bindings/rust/devui-pc/examples/direto.rs), with
+  [its page](../examples/computador/direto.html).
+- **Fix, on a computer: the factory reset asked inside a callback** stayed only in memory until the callback returned. A program
+  that ended right after asking lost the reset, and the owner stayed, in a `DEVUI_EV_OWNER_CHANGED` too. Now the request is
+  written before the call returns, and the next `devui_start` ends it.
+- **Packages** for Linux x64, Linux ARM64 and Windows x64 on this version's page, with the direct channel in them.
+- The channel starts off, and nothing changes for the boards, which do not have it.
+
 ## 1.29.1 (23/12/2026), protocol 1.2
 
 - **Fix: the factory reset asked inside a callback** (ESP32 and ESP8266). `devui_factory_reset` called inside a callback of
@@ -18,6 +36,8 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
   stored, and the reset runs as soon as the callback returns. **Inside a callback, `ESP_OK` means "request accepted"**;
   the end is `DEVUI_EV_UNPAIRED`. An app that restarts the board right after asking does not lose the reset: the next
   `devui_start` ends it. Called outside a callback, nothing changes.
+- **This version has no packages for Linux and Windows**: the fix is the boards' only. On a computer, use the ones of 1.29.0 or
+  of 1.30.0.
 
 ## 1.29.0 (23/12/2026), protocol 1.2
 
@@ -26,7 +46,7 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
   through the cloud, files, the local page with a password and the vault mode. In C (`ports/pc/include/devui.h`) and in Rust
   (the `devui-pc` crate). The API is stable since this version
   ([The SDK on a computer](sdk-de-computador.md)).
-- **Ready packages** for Linux x64, Linux ARM64 and Windows x64, with OpenSSL 3.5.10 inside the library, on each version's
+- **Ready packages** for Linux x64, Linux ARM64 and Windows x64, with OpenSSL 3.5.10 inside the library, on this version's
   page, with the `SHA256SUMS.txt`.
 - **New example**, [`examples/computador`](../examples/computador/README.md): in the terminal, in a container, as a systemd
   service and as a Windows service.

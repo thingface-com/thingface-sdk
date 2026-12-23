@@ -7,6 +7,24 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.30.0 (23/12/2026), protocolo 1.2
+
+- **Canal direto entre a página e um programa de computador**, por WebRTC, sem passar pela nuvem: vídeo ao vivo, arquivos
+  grandes, sinais rápidos. Mensagens inteiras de até 4 MB, 16 fluxos independentes e pedidos com resposta por uma conexão à
+  parte. No programa, `cfg.direct` e as funções `devui_direct_*`, em C e em Rust (a feature `direct` da crate `devui-pc`); na
+  página, `dev.direct()`. A API é estável desde esta versão ([Canal direto](canal-direto.md)).
+- **Quem pode abrir:** o dono, os operadores e os leitores; um convidado por link, só se o dono permitir naquele link. O
+  acesso retirado fecha o canal. Cada lado vê o endereço IP do outro.
+- **Quando a rede não deixa os dois se conectarem**, os planos pagos usam um servidor de passagem (TURN), com uma cota por
+  mês. Acabada a cota, só a conexão direta continua, sem cobrança a mais.
+- **Exemplo novo**, [`direto.rs`](../bindings/rust/devui-pc/examples/direto.rs), com a
+  [página dele](../examples/computador/direto.html).
+- **Conserto, no computador: o reset de fábrica pedido dentro de um callback** ficava só na memória até o callback voltar. Um
+  programa que terminava logo depois de pedir perdia o reset, e o dono continuava, mesmo num `DEVUI_EV_OWNER_CHANGED`. Agora
+  o pedido é gravado antes de a chamada voltar, e o `devui_start` seguinte o termina.
+- **Pacotes** para Linux x64, Linux ARM64 e Windows x64 na página desta versão, já com o canal direto.
+- O canal nasce desligado, e nada muda para as placas, que não o têm.
+
 ## 1.29.1 (23/12/2026), protocolo 1.2
 
 - **Conserto: o reset de fábrica pedido dentro de um callback** (ESP32 e ESP8266). O `devui_factory_reset` chamado dentro
@@ -16,6 +34,8 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
   roda assim que o callback volta. **Dentro de um callback, `ESP_OK` quer dizer "pedido aceito"**; o fim é o
   `DEVUI_EV_UNPAIRED`. Quem reinicia a placa logo depois de pedir não perde o reset: ele termina no `devui_start`
   seguinte. Chamado fora de um callback, nada muda.
+- **Esta versão não tem pacotes para Linux e Windows**: o conserto é só das placas. No computador, use os da 1.29.0 ou os da
+  1.30.0.
 
 ## 1.29.0 (23/12/2026), protocolo 1.2
 
@@ -24,8 +44,8 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
   dispositivo, requisições pela nuvem, arquivos, página local com senha e modo cofre. Em C (`ports/pc/include/devui.h`) e em
   Rust (a crate `devui-pc`). A API é estável desde esta versão
   ([O SDK no computador](sdk-de-computador.md)).
-- **Pacotes prontos** para Linux x64, Linux ARM64 e Windows x64, com o OpenSSL 3.5.10 dentro da biblioteca, na página de
-  cada versão, com o `SHA256SUMS.txt`.
+- **Pacotes prontos** para Linux x64, Linux ARM64 e Windows x64, com o OpenSSL 3.5.10 dentro da biblioteca, na página
+  desta versão, com o `SHA256SUMS.txt`.
 - **Exemplo novo**, [`examples/computador`](../examples/computador/README.md): no terminal, num contêiner, como serviço do
   systemd e como serviço do Windows.
 - Nada muda para as placas.

@@ -13,7 +13,7 @@
  * devui_on_event) run in that thread too: they must be short and must not block (copy what they need and hand it to the
  * program's own threads). The functions may be called from any thread, and from inside a callback; never from a signal
  * handler, nor in the child of a fork() (exec there, or fork before devui_start). Most of them wait for the SDK's thread
- * (all but devui_send, devui_reply, devui_call, devui_session_close, devui_session_info, devui_status, devui_get_prefs,
+ * (all but the devui_direct_ ones, devui_send, devui_reply, devui_call, devui_session_close, devui_session_info, devui_status, devui_get_prefs,
  * devui_device_id and devui_version): never call one of those holding what a callback may wait for (a mutex it takes), as
  * each would wait for the other for ever.
  *
@@ -22,7 +22,7 @@
  *   - devui_config_t grows at the end: struct_size tells the library which one the program was compiled with (an older
  *     library refuses a field it does not know, when it is not zero, instead of ignoring it);
  *   - the structs the SDK hands to a callback (devui_msg_t, devui_event_t, devui_call_result_t, devui_db_result_t,
- *     devui_fetch_event_t) grow at the end: read them through the pointer, never keep an array of them by its size;
+ *     devui_fetch_event_t, devui_direct_event_t) grow at the end: read them through the pointer, never keep an array of them by its size;
  *   - the structs the program allocates and the SDK fills or reads (devui_session_info_t, devui_prefs_t,
  *     devui_fetch_request_t, devui_fetch_header_t) never change: more of them comes in a new function.
  *
@@ -349,6 +349,19 @@ typedef struct {
      * returned. */
     void (*log)(int level, const char *msg, void *ctx);
     void *log_ctx;
+    /* The direct channel (devui_on_direct): true, and the pages may open one. False, the default: it is not offered and costs
+     * nothing. Not with vault, for now: DEVUI_E_INVALID_ARG. */
+    bool direct;
+    /* The UDP port of every direct channel, one for all of them: for a container or a router that forwards it. 0: any one. The
+     * program never listens for who it did not agree with through the cloud. It needs to reach the internet by UDP. */
+    uint16_t direct_port;
+    /* More addresses the program is reached by, besides the machine's own: IPs with commas between them, each with a port or
+     * else direct_port ("192.168.0.10,203.0.113.5:40000,[2001:db8::1]:40000"). One with no port and direct_port 0:
+     * DEVUI_E_INVALID_ARG. NULL: none. */
+    const char *direct_address;
+    /* The most the queues of every channel hold, added up; 0: 64 MB. What the pages send and the callback did not take yet may hold
+     * as much again, the messages still on their way included: past that, the page that holds the most is closed (4413). */
+    size_t direct_memory;
 } devui_config_t;
 
 /* The service's endpoint. */
@@ -439,7 +452,8 @@ DEVUI_API devui_err_t devui_pair_confirm(void);
  * stays in its account until it is unlinked in the portal). One case makes a new key: an owner the device cannot name to
  * the cloud, which only an ownership never signed gives. From inside a callback it returns at once, DEVUI_OK, and the reset
  * happens after the callback returned, as devui_stop does: DEVUI_EV_UNPAIRED tells it is done, and every other call from
- * then on answers as with the SDK stopped. The cloud confirms the reset at the next connection: until
+ * then on answers as with the SDK stopped. It is written before it returns: a program that ends there finds it done by the next
+ * devui_start. The cloud confirms the reset at the next connection: until
  * then nobody opens the device, the old owner included, and a reset with no internet, or cut half way, is told again by
  * itself. The program's own data are the program's to erase. With the SDK stopped: DEVUI_E_INVALID_STATE (there is no data
  * folder open). Runs in the SDK's thread and waits for it up to 17.5 s; with DEVUI_E_TIMEOUT the reset still ends in that
@@ -797,6 +811,94 @@ DEVUI_API devui_err_t devui_vault_enroll(bool open);
  * DEVUI_E_NOT_FOUND when the device has none (it never got them from the cloud, the factory reset erased them, or
  * devui_start was not called yet); DEVUI_E_INVALID_ARG with out NULL. */
 DEVUI_API devui_err_t devui_get_prefs(devui_prefs_t *out);
+
+/* The direct channel (spec devui.1 §13p): a page and this program exchange heavy data (video, files) straight between them,
+ * by WebRTC, up to 4 MB a message. The cloud authorizes and carries the negotiation only; the page opens the channel
+ * (dev.direct() of the lib) and this program answers. With devui_config_t.direct.
+ *
+ * A channel has a number of its own, never given again in this process, that stays through a reconnection with the cloud and of
+ * the WebRTC itself. Everything of it comes by one callback, in the channel's own thread, never the SDK's: nothing of a channel
+ * before its OPEN nor after its CLOSE. The callback may take its time (the other channels wait for it, the cloud's connection
+ * does not) and may call any function of the SDK. */
+#define DEVUI_DIRECT_MAX ((4u << 20) + (64u << 10)) /* the largest message, each way: 4 MB and 64 KB */
+#define DEVUI_DIRECT_STREAMS 16u                    /* the live streams of a channel, 0 to 15; the 0 goes ahead of the others */
+#define DEVUI_DIRECT_BULK 0x100u                    /* in place of a stream: the requests and their answers, on a connection apart */
+#define DEVUI_DIRECT_REQUESTS 16u                   /* the requests of the page waiting for their answer, a channel; for a moment more, when
+                                                     * the page gives up some and asks others */
+/* devui_direct_close's reasons, the program's own: they reach the page. */
+#define DEVUI_DIRECT_REASON_MIN 4900u
+#define DEVUI_DIRECT_REASON_MAX 4999u
+
+typedef enum {
+    /* The page and the program talk from here. reopened: the connection of the live streams was made again and what was on its
+     * way is lost: start over (a video, from its next keyframe). */
+    DEVUI_DIRECT_OPEN = 0,
+    DEVUI_DIRECT_MESSAGE, /* stream, data, len, flags; with DEVUI_REQUEST, id: answer with devui_direct_reply */
+    /* There is room again in stream, after a DEVUI_E_NO_MEM: its queue is at its low mark and what was refused fits now. One
+     * comes after each refusal, or one for several of the same stream. */
+    DEVUI_DIRECT_ROOM,
+    /* The end, once. reason: 1000 the page closed it; 1001 devui_stop; 1006 the network, with no way back in 30 s; 4403 the
+     * access was taken; 4405 the role changed (the page opens another); 4408 the cloud did not renew it; 4410 the device was
+     * unlinked; 4413 a message too large; 4451 blocked; 4900 to 4999, devui_direct_close's. A later one may come. */
+    DEVUI_DIRECT_CLOSE
+} devui_direct_type_t;
+
+/* Valid during the callback only, data included; it grows at the end. */
+typedef struct {
+    devui_direct_type_t type;
+    uint32_t channel;
+    uint16_t session;     /* the page's session now: it changes when the page or the program reconnects */
+    uint8_t role;         /* as devui_event_t.role: 1 owner, 2 operator, 3 reader */
+    uint8_t session_kind; /* DEVUI_SESSION_* */
+    uint16_t stream;      /* MESSAGE, ROOM: 0 to 15, or DEVUI_DIRECT_BULK */
+    uint16_t reason;      /* CLOSE */
+    uint8_t flags;        /* MESSAGE: DEVUI_TEXT, DEVUI_REQUEST */
+    bool reopened;        /* OPEN */
+    uint32_t id;          /* MESSAGE with DEVUI_REQUEST: never the same again in this channel */
+    const uint8_t *data;
+    size_t len;
+} devui_direct_event_t;
+
+/* The callback of the direct channels; NULL removes it. Set it before devui_start. As devui_on_message: once this returns, the
+ * earlier one is neither running nor called again (but from inside a callback of the SDK, this one or another, where it does not
+ * wait). */
+DEVUI_API void devui_on_direct(void (*cb)(const devui_direct_event_t *e, void *ctx), void *ctx);
+/* Copies to the stream's queue and returns at once. Each stream arrives in order and with no loss while the connection is the
+ * same; one stream never waits for another, and those with something to send take turns. flags: DEVUI_TEXT. A reader gets what
+ * the program sends; what a reader sends comes only with DEVUI_OPT_READER_DATA. With the connection of the live streams down,
+ * what is sent to a stream goes nowhere, and OPEN tells when it is back.
+ *   DEVUI_OK               queued
+ *   DEVUI_E_NO_MEM         the stream's queue, or direct_memory, has no room: a ROOM comes
+ *   DEVUI_E_INVALID_SIZE   above the queue's max, so never
+ *   DEVUI_E_INVALID_ARG    a stream that is not 0 to 15, or a NULL with len
+ *   DEVUI_E_NOT_FOUND      no such channel, or it closed; so in every function below */
+DEVUI_API devui_err_t devui_direct_send(uint32_t channel, uint16_t stream, const void *data, size_t len, uint32_t flags);
+/* The answer to a request of the page, by the transfers' connection, in the callback or later, from any thread: keep channel
+ * and id. As devui_direct_send, with the ROOM of DEVUI_DIRECT_BULK; after a DEVUI_E_NO_MEM the id still holds. DEVUI_OK too,
+ * and nothing sent, when the page gave up or the connection the request came by went. */
+DEVUI_API devui_err_t devui_direct_reply(uint32_t channel, uint32_t id, const void *data, size_t len, uint32_t flags);
+/* The most a stream's queue holds (DEVUI_DIRECT_MAX at first) and the mark a ROOM waits for (half of it). A max below what is
+ * queued throws nothing away. They stay after a reopened. */
+DEVUI_API devui_err_t devui_direct_limit(uint32_t channel, uint16_t stream, size_t max, size_t low);
+/* Throws away what is queued and did not start to go; the message in the middle ends. dropped: how many, or NULL. */
+DEVUI_API devui_err_t devui_direct_flush(uint32_t channel, uint16_t stream, uint32_t *dropped);
+
+#define DEVUI_DIRECT_PATH_UNKNOWN 0u
+#define DEVUI_DIRECT_PATH_DIRECT 1u
+#define DEVUI_DIRECT_PATH_RELAY 2u /* by a TURN server: the page tells, the program cannot see it */
+/* It grows at the end: size, below, says which one the program has. */
+typedef struct {
+    uint32_t queued;  /* the bytes the page did not confirm yet: the queue's and the ones on their way */
+    uint32_t age_ms;  /* how long the oldest of them waits */
+    uint32_t rate;    /* bytes a second the connection of this stream has carried lately */
+    int32_t rtt_ms;   /* the round trip; -1: not measured yet */
+    uint8_t path;     /* DEVUI_DIRECT_PATH_* */
+    bool open;        /* the live streams' connection is up */
+    uint8_t reserved[6];
+} devui_direct_info_t;
+DEVUI_API devui_err_t devui_direct_info(uint32_t channel, uint16_t stream, devui_direct_info_t *out, size_t size);
+/* Closes a channel: reason, DEVUI_DIRECT_REASON_MIN to _MAX (0: 1000), reaches the page. CLOSE comes. */
+DEVUI_API devui_err_t devui_direct_close(uint32_t channel, uint16_t reason);
 
 /* The version of the library that runs ("1.29.0"), which may be later than the one of this header. */
 DEVUI_API const char *devui_version(void);

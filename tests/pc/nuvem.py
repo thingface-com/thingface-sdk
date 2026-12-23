@@ -83,7 +83,7 @@ class Conexao:
     def __init__(self, nuvem, s):
         self.nuvem, self.s = nuvem, s
         self.id, self.lock = 0, threading.Lock()
-        self.quadros = queue.Queue()
+        self.quadros, self.rtc = queue.Queue(), queue.Queue()  # rtc: the RTC frames, of tests/test_pc_direct.py
         self.fechou = None  # the close code received, 0 when the socket just ended
         self.fim = threading.Event()
         self.hello, self.device_id = {}, None
@@ -93,7 +93,10 @@ class Conexao:
 
     def _exact(self, n):
         while len(self.buf) < n:
-            d = self.s.recv(65536)
+            try:
+                d = self.s.recv(65536)
+            except BlockingIOError:  # on Windows, with a send of another thread at the same instant: not a fall
+                continue
             if not d:
                 raise ConnectionError
             self.buf += d
@@ -122,7 +125,7 @@ class Conexao:
         aceite = base64.b64encode(hashlib.sha1((self.http["sec-websocket-key"] +
                                                 "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
         if self.nuvem.aceite_errado:
-            aceite = "x" + aceite[1:]
+            aceite = ("y" if aceite[0] == "x" else "x") + aceite[1:]
         nonce, conn_id = os.urandom(32), os.urandom(8)
         self.id = 1
         chal = struct.pack("<BBHI", 1, 0, 0, 1) + tlv(1, nonce) + tlv(2, conn_id) + tlv(3, struct.pack("<Q", int(time.time() * 1000)))
@@ -202,7 +205,7 @@ class Conexao:
                 q = self._quadro()
                 if self.nuvem.credito and q[0] in (0x20, 0x31) and q[4]:
                     self.manda(0x22, tlv(0x70, struct.pack("<I", len(q[4]))))
-                self.quadros.put(q)
+                (self.rtc if q[0] == 0x2C else self.quadros).put(q)
         except (ConnectionError, OSError, ssl.SSLError):
             pass
         except AssertionError as e:

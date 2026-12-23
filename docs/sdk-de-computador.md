@@ -68,7 +68,7 @@ A crate fica no repositório do SDK e compila o C junto com o programa:
 
 ```toml
 [dependencies]
-devui-pc = { git = "https://github.com/thingface-com/thingface-sdk", tag = "v1.29.0", features = ["vendored"] }
+devui-pc = { git = "https://github.com/thingface-com/thingface-sdk", tag = "v1.30.0", features = ["vendored"] }
 ```
 
 ```rust
@@ -124,8 +124,8 @@ cargo build --release
   para o usuário (DPAPI): uma pasta criada por você não abre para a conta de um serviço, nem o contrário.
 
 O `devui_factory_reset()` tira o dono e apaga os dados do SDK, mas mantém a identidade: o dispositivo volta para ser pareado
-de novo. Chamado de dentro de um callback, ele volta na hora e o reset acontece depois que o callback termina; o
-`DEVUI_EV_UNPAIRED` avisa que acabou.
+de novo. Chamado de dentro de um callback, ele grava o pedido, volta logo, e o reset acontece depois que o callback
+termina; o `DEVUI_EV_UNPAIRED` avisa que acabou. Se o programa terminar antes, o `devui_start` seguinte faz o reset.
 
 ## Callbacks e threads
 
@@ -150,6 +150,7 @@ O `devui_send` copia para uma fila e volta na hora. Com a fila cheia, responde `
 | Fila do banco que sobrevive a um reinício | até 2 KB | até 64 KB |
 | Fuso (`DEVUI_EV_PREFS`) | o SDK ajusta o `TZ` | o SDK não toca no fuso do processo |
 | Wi-Fi pelo celular, Improv, OTA | sim | não |
+| [Canal direto](canal-direto.md) com a página, para vídeo e arquivos | não | sim |
 
 O resto é igual: [banco de dados](banco-de-dados.md), [preferências da conta](preferencias.md),
 [requisições pela nuvem](requisicoes-pela-nuvem.md), [arquivos](arquivos.md), eventos de negócio, chamada a outro
