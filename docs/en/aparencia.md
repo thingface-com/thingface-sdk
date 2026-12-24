@@ -290,6 +290,186 @@ mode.addEventListener('click', (e) => {
 });
 ```
 
+## The menu on a phone
+
+If your interface has more than one screen, this is the ThingFace app's menu, adapted to it: a floating bar at the bottom, shaped
+like a pill, with the content passing behind it. The tab in use is an amber pill with an icon and a name; the others show only
+the icon. On a tap, the pill slides to the new tab.
+
+It does not compete with the app's own menu, which goes away when a device's interface opens.
+
+- **Two to four tabs.** With a single screen, there is no menu. With more, join screens.
+- **Short names**, of one word: "Panel", "History", "Settings".
+- **The bar takes the width of the screen**, with a 16 px margin on each side, up to 480 px. In the app, it shares the row with a
+  "+" button, for pairing. Your interface does not need it, unless people register items in it
+  ([the measures of the "+"](#the-plus-button-if-there-is-something-to-add)).
+- **Avoid** a bar stuck to the bottom, from edge to edge.
+
+### The menu's code
+
+It needs `thingface-tokens.css`. The style, in the `<head>`, after ThingFace's files:
+
+```html
+<style>
+  .menu {
+    --tabs: 3; --bar: min(100vw - 32px, 480px); --room: calc(var(--bar) - 12px - 2px * var(--tabs));
+    /* the tab in use: 162 px, or less if the others would get under 48 */
+    --pill: max(var(--room) / var(--tabs), min(162px, var(--room) - 48px * (var(--tabs) - 1)));
+    --other: calc((var(--room) - var(--pill)) / (var(--tabs) - 1));
+    --slide: .4s cubic-bezier(.34, 1.2, .64, 1);
+    position: fixed; inset: auto 0 0; z-index: 10; display: flex; justify-content: center;
+    padding: 36px 0 20px; pointer-events: none;
+    background: linear-gradient(to top, var(--tf-bg) 38%, transparent);
+  }
+  .menu-bar {
+    position: relative; display: flex; gap: 2px; width: var(--bar); height: 64px; padding: 5px;
+    border: 1px solid var(--tf-border); border-radius: 32px; background: var(--tf-surface);
+    box-shadow: var(--tf-shadow-2); box-sizing: border-box; pointer-events: auto;
+  }
+  @supports (color: light-dark(#000, #fff)) {
+    .menu-bar {
+      border-color: light-dark(var(--tf-border), var(--tf-border-strong)); background: light-dark(#ffffff, #1c283b);
+      box-shadow: 0 12px 32px light-dark(rgba(16, 26, 44, .14), rgba(2, 6, 14, .34)),
+        0 2px 6px light-dark(rgba(16, 26, 44, .08), rgba(2, 6, 14, .18));
+    }
+  }
+  .menu-pill {
+    position: absolute; top: 5px; left: 5px; width: var(--pill); height: 52px; border-radius: 26px;
+    background: var(--tf-accent); transition: transform var(--slide);
+    transform: translateX(calc(var(--at, 0) * (var(--other) + 2px)));
+  }
+  .menu-bar button {
+    position: relative; flex: none; display: flex; align-items: center; justify-content: center;
+    width: var(--other); height: 52px; padding: 0; border: 0; border-radius: 26px; background: none;
+    color: var(--tf-text-muted); font: 600 14px/20px var(--tf-font-sans); cursor: pointer;
+    -webkit-tap-highlight-color: transparent; transition: width var(--slide), color .2s;
+  }
+  .menu-bar button[aria-selected="true"] { width: var(--pill); color: var(--tf-on-accent); }
+  .menu-bar button:focus-visible { outline: 2px solid transparent; box-shadow: var(--tf-focus-ring); }
+  .menu-bar svg {
+    flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; transition: transform .15s;
+  }
+  .menu-bar button:active svg { transform: scale(.86); }
+  .menu-bar [aria-selected="true"] svg { fill: currentColor; fill-opacity: .24; }
+  /* only the tab in use shows its name, at the end of the way; a screen reader says them all */
+  .menu-bar span {
+    max-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0;
+    transition: max-width var(--slide), margin var(--slide), opacity .1s;
+  }
+  .menu-bar [aria-selected="true"] span {
+    max-width: calc(var(--pill) - 52px); margin-left: 8px; opacity: 1;
+    transition: max-width var(--slide), margin var(--slide), opacity .15s .25s;
+  }
+  /* the end of the page stops above the menu */
+  body { padding-bottom: 120px; }
+  .menu-enter { animation: menu-enter .3s ease-out; }
+  @keyframes menu-enter { from { opacity: 0; transform: translateX(var(--from)); } }
+  html { overflow-x: clip; }
+  @media (prefers-reduced-motion: reduce) {
+    .menu *, .menu-enter { animation: none !important; transition: none !important; }
+  }
+</style>
+```
+
+The screens and the menu, in the `<body>`. If you change the number of tabs, change the style's `--tabs` too:
+
+```html
+<div class="tf-page" id="p-home" role="tabpanel" aria-labelledby="t-home">…</div>
+<div class="tf-page" id="p-history" role="tabpanel" aria-labelledby="t-history" hidden>…</div>
+<div class="tf-page" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>…</div>
+
+<div class="menu">
+  <div class="menu-bar" role="tablist" aria-label="Menu">
+    <div class="menu-pill" role="presentation"></div>
+    <button type="button" role="tab" id="t-home" aria-controls="p-home" aria-selected="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>
+      <span>Panel</span>
+    </button>
+    <button type="button" role="tab" id="t-history" aria-controls="p-history" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span>History</span>
+    </button>
+    <button type="button" role="tab" id="t-settings" aria-controls="p-settings" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h8m4 0h4M4 16h4m4 0h8"/><circle cx="14" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg>
+      <span>Settings</span>
+    </button>
+  </div>
+</div>
+```
+
+And the change of screen, in the `<script>` at the end of the `<body>`:
+
+```js
+const bar = document.querySelector('.menu-bar');
+const tabs = [...bar.querySelectorAll('[role="tab"]')];
+const scrolls = tabs.map(() => 0); // each screen goes back to where it was
+let at = 0;
+function open(i) {
+  if (i === at) return;
+  scrolls[at] = window.scrollY;
+  tabs.forEach((tab, n) => {
+    tab.setAttribute('aria-selected', String(n === i));
+    tab.tabIndex = n === i ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = n !== i;
+  });
+  const panel = document.getElementById(tabs[i].getAttribute('aria-controls'));
+  panel.style.setProperty('--from', i > at ? '36px' : '-36px'); // comes in from the side the pill went to
+  panel.classList.add('menu-enter');
+  bar.style.setProperty('--at', i);
+  at = i;
+  window.scrollTo(0, scrolls[i]);
+}
+tabs.forEach((tab, i) => tab.addEventListener('click', () => open(i)));
+bar.addEventListener('keydown', (e) => { // the arrow keys change tab
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  open((at + step + tabs.length) % tabs.length);
+  tabs[at].focus();
+});
+```
+
+If a screen has to refresh when it opens, do it at the end of the `open` function.
+
+### The menu's measures
+
+| What | Value |
+|---|---|
+| Bar | 64 px high, 32 px corners, 1 px outline |
+| Position | 16 px on each side and 20 px to the end of the screen |
+| Tab in use | 162 × 52 px, 26 px corners |
+| Other tabs | share what is left, with 2 px between them; never under 48 px |
+| Icon and name | 24 px icon, 8 px between the two, name in 14 px at weight 600 |
+| Fade behind the bar | from the page's background to transparent, going 36 px above it |
+| The pill's movement | 0.4 s, with a slight bounce; the name shows in the last third |
+| The screen's entrance | 0.3 s, coming 36 px from the side the pill went to |
+| Icon under the finger | shrinks to 0.86 |
+
+| Color of | Light | Dark |
+|---|---|---|
+| Bar's background | `#ffffff` | `#1c283b` |
+| Bar's outline | `--tf-border` | `--tf-border-strong` |
+| Tab in use | `--tf-accent` | `--tf-accent` |
+| Icon and name over it | `--tf-on-accent` | `--tf-on-accent` |
+| Icon of the others | `--tf-text-muted` | `--tf-text-muted` |
+
+The bar's background in the dark theme is a shade of its own, with no variable: that is why the code spells it out. The icon of
+the tab in use is filled with 24% of its own color.
+
+- **The menu's amber says where the person is.** The screen's main button stays amber, and there is still only one.
+- **A notice on a tab** is a 12 px dot at the icon's corner, counting a 2 px outline: `--tf-accent` with an outline in the bar's
+  color or, with the tab in use, `--tf-on-accent` with a `--tf-accent` outline. Say the reason in the button's `aria-label`
+  too, after the name.
+- **People who asked their phone for less motion** get a direct change; the code already does it.
+- **Dragging a finger to change screens** exists in the app and is not in this code. If you build it, leave the 32 px at each
+  edge free, since they belong to the system's back gesture, and keep it off sliders.
+
+### The plus button, if there is something to add
+
+Only for an interface where people register items, such as schedules or sensors. It is a 64 px circle, 10 px from the bar, with
+the bar's background, outline and shadow, and a 26 px "+" in `--tf-accent-text`. The bar loses 74 px of width:
+`--bar: min(100vw - 106px, 480px)`. It needs `pointer-events: auto`, because `.menu` lets touches through.
+
 ## With your brand's color
 
 You can keep the whole set and change only the action color. Redefine the variables in a CSS of your own, loaded after.

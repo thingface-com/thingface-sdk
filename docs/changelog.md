@@ -7,6 +7,13 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## Ainda sem versão
+
+### Documentação
+
+- **Menu no celular:** [Aparência](aparencia.md#o-menu-no-celular) traz o menu inferior do aplicativo adaptado para a interface
+  do dispositivo, com o código para copiar, as medidas e as cores.
+
 ## 1.31.0 (24/12/2026), protocolo 1.2
 
 - **A resposta que é só leitura: `devui_reply_read_only`** (`DevUI.replyReadOnly` no Arduino, `reply_read_only` em Rust),

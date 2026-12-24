@@ -9,6 +9,13 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
+## Unreleased
+
+### Documentation
+
+- **Menu on a phone:** [Appearance](aparencia.md#the-menu-on-a-phone) brings the app's bottom menu adapted to a device's
+  interface, with the code to copy, the measures and the colors.
+
 ## 1.31.0 (24/12/2026), protocol 1.2
 
 - **The answer that only reads: `devui_reply_read_only`** (`DevUI.replyReadOnly` on Arduino, `reply_read_only` in Rust), on

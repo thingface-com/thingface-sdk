@@ -287,6 +287,186 @@ modo.addEventListener('click', (e) => {
 });
 ```
 
+## O menu no celular
+
+Se a sua interface tem mais de uma tela, este é o menu do aplicativo do ThingFace, adaptado para ela: uma barra solta embaixo,
+em forma de pílula, com o conteúdo passando por trás. A aba em uso é uma pílula âmbar com ícone e nome; as outras
+mostram só o ícone. Ao tocar, a pílula desliza até a aba nova.
+
+Ele não disputa lugar com o do aplicativo, que some quando a interface de um dispositivo abre.
+
+- **De duas a quatro abas.** Com uma tela só, não há menu. Com mais, junte telas.
+- **Nomes curtos**, de uma palavra: "Painel", "Histórico", "Ajustes".
+- **A barra ocupa a largura da tela**, com 16 px de margem de cada lado, até 480 px. No aplicativo, ela divide a linha com um
+  botão "+", de parear. A sua interface não precisa dele, a não ser que a pessoa cadastre itens nela
+  ([as medidas do "+"](#o-botão-mais-se-houver-o-que-adicionar)).
+- **Evite** a barra colada embaixo, de ponta a ponta.
+
+### O código do menu
+
+Precisa do `thingface-tokens.css`. O estilo, no `<head>`, depois dos arquivos do ThingFace:
+
+```html
+<style>
+  .menu {
+    --tabs: 3; --bar: min(100vw - 32px, 480px); --room: calc(var(--bar) - 12px - 2px * var(--tabs));
+    /* a aba em uso: 162 px, ou menos se as outras ficarem com menos de 48 */
+    --pill: max(var(--room) / var(--tabs), min(162px, var(--room) - 48px * (var(--tabs) - 1)));
+    --other: calc((var(--room) - var(--pill)) / (var(--tabs) - 1));
+    --slide: .4s cubic-bezier(.34, 1.2, .64, 1);
+    position: fixed; inset: auto 0 0; z-index: 10; display: flex; justify-content: center;
+    padding: 36px 0 20px; pointer-events: none;
+    background: linear-gradient(to top, var(--tf-bg) 38%, transparent);
+  }
+  .menu-bar {
+    position: relative; display: flex; gap: 2px; width: var(--bar); height: 64px; padding: 5px;
+    border: 1px solid var(--tf-border); border-radius: 32px; background: var(--tf-surface);
+    box-shadow: var(--tf-shadow-2); box-sizing: border-box; pointer-events: auto;
+  }
+  @supports (color: light-dark(#000, #fff)) {
+    .menu-bar {
+      border-color: light-dark(var(--tf-border), var(--tf-border-strong)); background: light-dark(#ffffff, #1c283b);
+      box-shadow: 0 12px 32px light-dark(rgba(16, 26, 44, .14), rgba(2, 6, 14, .34)),
+        0 2px 6px light-dark(rgba(16, 26, 44, .08), rgba(2, 6, 14, .18));
+    }
+  }
+  .menu-pill {
+    position: absolute; top: 5px; left: 5px; width: var(--pill); height: 52px; border-radius: 26px;
+    background: var(--tf-accent); transition: transform var(--slide);
+    transform: translateX(calc(var(--at, 0) * (var(--other) + 2px)));
+  }
+  .menu-bar button {
+    position: relative; flex: none; display: flex; align-items: center; justify-content: center;
+    width: var(--other); height: 52px; padding: 0; border: 0; border-radius: 26px; background: none;
+    color: var(--tf-text-muted); font: 600 14px/20px var(--tf-font-sans); cursor: pointer;
+    -webkit-tap-highlight-color: transparent; transition: width var(--slide), color .2s;
+  }
+  .menu-bar button[aria-selected="true"] { width: var(--pill); color: var(--tf-on-accent); }
+  .menu-bar button:focus-visible { outline: 2px solid transparent; box-shadow: var(--tf-focus-ring); }
+  .menu-bar svg {
+    flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; transition: transform .15s;
+  }
+  .menu-bar button:active svg { transform: scale(.86); }
+  .menu-bar [aria-selected="true"] svg { fill: currentColor; fill-opacity: .24; }
+  /* o nome só aparece na aba em uso, no fim do caminho; o leitor de tela lê todos */
+  .menu-bar span {
+    max-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0;
+    transition: max-width var(--slide), margin var(--slide), opacity .1s;
+  }
+  .menu-bar [aria-selected="true"] span {
+    max-width: calc(var(--pill) - 52px); margin-left: 8px; opacity: 1;
+    transition: max-width var(--slide), margin var(--slide), opacity .15s .25s;
+  }
+  /* o fim da página para acima do menu */
+  body { padding-bottom: 120px; }
+  .menu-enter { animation: menu-enter .3s ease-out; }
+  @keyframes menu-enter { from { opacity: 0; transform: translateX(var(--from)); } }
+  html { overflow-x: clip; }
+  @media (prefers-reduced-motion: reduce) {
+    .menu *, .menu-enter { animation: none !important; transition: none !important; }
+  }
+</style>
+```
+
+As telas e o menu, no `<body>`. Mudou o número de abas? Troque também o `--tabs` do estilo:
+
+```html
+<div class="tf-page" id="p-home" role="tabpanel" aria-labelledby="t-home">…</div>
+<div class="tf-page" id="p-history" role="tabpanel" aria-labelledby="t-history" hidden>…</div>
+<div class="tf-page" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>…</div>
+
+<div class="menu">
+  <div class="menu-bar" role="tablist" aria-label="Menu">
+    <div class="menu-pill" role="presentation"></div>
+    <button type="button" role="tab" id="t-home" aria-controls="p-home" aria-selected="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>
+      <span>Painel</span>
+    </button>
+    <button type="button" role="tab" id="t-history" aria-controls="p-history" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span>Histórico</span>
+    </button>
+    <button type="button" role="tab" id="t-settings" aria-controls="p-settings" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h8m4 0h4M4 16h4m4 0h8"/><circle cx="14" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg>
+      <span>Ajustes</span>
+    </button>
+  </div>
+</div>
+```
+
+E a troca de tela, no `<script>` do fim do `<body>`:
+
+```js
+const bar = document.querySelector('.menu-bar');
+const tabs = [...bar.querySelectorAll('[role="tab"]')];
+const scrolls = tabs.map(() => 0); // cada tela volta para onde estava
+let at = 0;
+function open(i) {
+  if (i === at) return;
+  scrolls[at] = window.scrollY;
+  tabs.forEach((tab, n) => {
+    tab.setAttribute('aria-selected', String(n === i));
+    tab.tabIndex = n === i ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = n !== i;
+  });
+  const panel = document.getElementById(tabs[i].getAttribute('aria-controls'));
+  panel.style.setProperty('--from', i > at ? '36px' : '-36px'); // entra pelo lado para onde a pílula andou
+  panel.classList.add('menu-enter');
+  bar.style.setProperty('--at', i);
+  at = i;
+  window.scrollTo(0, scrolls[i]);
+}
+tabs.forEach((tab, i) => tab.addEventListener('click', () => open(i)));
+bar.addEventListener('keydown', (e) => { // as setas do teclado trocam de aba
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  open((at + step + tabs.length) % tabs.length);
+  tabs[at].focus();
+});
+```
+
+Se a tela precisa se atualizar ao abrir, faça isso no fim da função `open`.
+
+### As medidas do menu
+
+| O quê | Valor |
+|---|---|
+| Barra | 64 px de altura, cantos de 32 px, contorno de 1 px |
+| Posição | 16 px de cada lado e 20 px até o fim da tela |
+| Aba em uso | 162 × 52 px, cantos de 26 px |
+| Outras abas | dividem o que sobra, com 2 px entre elas; nunca menos de 48 px |
+| Ícone e nome | ícone de 24 px, 8 px entre os dois, nome em 14 px com peso 600 |
+| Degradê atrás da barra | do fundo da página até transparente, passando 36 px acima dela |
+| Movimento da pílula | 0,4 s, com um leve repique; o nome aparece no último terço |
+| Entrada da tela | 0,3 s, vindo 36 px do lado para onde a pílula andou |
+| Ícone sob o dedo | encolhe para 0,86 |
+
+| Cor de quê | Claro | Escuro |
+|---|---|---|
+| Fundo da barra | `#ffffff` | `#1c283b` |
+| Contorno da barra | `--tf-border` | `--tf-border-strong` |
+| Aba em uso | `--tf-accent` | `--tf-accent` |
+| Ícone e nome sobre ela | `--tf-on-accent` | `--tf-on-accent` |
+| Ícone das outras | `--tf-text-muted` | `--tf-text-muted` |
+
+O fundo da barra no tema escuro é um tom só dela, sem variável: por isso está escrito no código. O ícone da aba em uso é
+preenchido com 24% da própria cor.
+
+- **O âmbar do menu diz onde a pessoa está.** O botão principal da tela continua âmbar, e continua sendo um só.
+- **Um aviso numa aba** é um ponto de 12 px no canto do ícone, contando 2 px de contorno: `--tf-accent` com contorno da cor da
+  barra ou, com a aba em uso, `--tf-on-accent` com contorno `--tf-accent`. Diga o motivo também no `aria-label` do botão,
+  depois do nome.
+- **Quem pediu menos animação no aparelho** recebe a troca direta; o código já faz isso.
+- **Arrastar o dedo para trocar de tela** existe no aplicativo e não está neste código. Se o fizer, deixe livres os 32 px de cada
+  borda, que são do gesto de voltar do sistema, e não o ligue sobre um controle deslizante.
+
+### O botão mais, se houver o que adicionar
+
+Só para interface em que a pessoa cadastra itens, como agendas ou sensores. É um círculo de 64 px, a 10 px da barra, com o
+mesmo fundo, contorno e sombra dela, e o "+" de 26 px em `--tf-accent-text`. A barra perde 74 px de largura:
+`--bar: min(100vw - 106px, 480px)`. Ele precisa de `pointer-events: auto`, porque o `.menu` deixa o toque passar.
+
 ## Com a cor da sua marca
 
 Dá para manter o conjunto e trocar só a cor de ação. Redefina as variáveis num CSS seu, carregado depois. **Repita todas
