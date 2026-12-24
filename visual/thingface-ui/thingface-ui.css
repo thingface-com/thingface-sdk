@@ -110,6 +110,24 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 /* the keyboard's focus: after the pieces, so no shadow of theirs hides the ring */
 :focus-visible { outline: 2px solid transparent; box-shadow: var(--tf-focus-ring); }
+/* Safari's engine drops the shadow of a control it draws itself: there, and only there, the same ring as an outline */
+@supports (hanging-punctuation: first) {
+  :where(select):focus-visible,
+  :where(button:not([class]):not(.tf-segmented *)):focus-visible,
+  :where(textarea:not([class])):focus-visible,
+  :where(input[type="range"]):focus-visible,
+  :where(input[type="checkbox"]:not(.tf-switch)):focus-visible,
+  :where(input[type="radio"]):focus-visible,
+  :where(input[type="color"]):focus-visible,
+  :where(input[type="date"]:not([class])):focus-visible,
+  :where(input[type="time"]:not([class])):focus-visible,
+  :where(input[type="datetime-local"]:not([class])):focus-visible,
+  :where(input[type="month"]:not([class])):focus-visible,
+  :where(input[type="week"]:not([class])):focus-visible,
+  :where(input[type="submit"]:not([class])):focus-visible,
+  :where(input[type="button"]:not([class])):focus-visible,
+  :where(input[type="reset"]:not([class])):focus-visible { outline: 2px solid var(--tf-focus); outline-offset: 2px; }
+}
 
 /* the system's high contrast (Windows) takes the backgrounds away: what is drawn only with them gets the system's colors */
 @media (forced-colors: active) {

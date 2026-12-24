@@ -62,7 +62,7 @@ abra a interface pelo portal.
 | No link | O que chega | Quando usar |
 |---|---|---|
 | `thingface-ui@1` | A versão 1 mais nova que publicamos | O padrão. Se ajustarmos uma cor, a sua interface acompanha, sem você publicar nada |
-| `thingface-ui@1.0.0` | Sempre os mesmos bytes | Quando nada pode mudar sem você ver antes |
+| `thingface-ui@1.0.1` | Sempre os mesmos bytes | Quando nada pode mudar sem você ver antes |
 
 - **Dentro da versão 1, nenhuma variável nem classe some.** Um valor pode mudar, e um nome novo pode entrar. O que quebraria a
   sua página vira `thingface-ui@2`, e o `@1` continua no ar.

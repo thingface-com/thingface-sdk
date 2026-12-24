@@ -16,6 +16,10 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
   **Copiou o código antes desta correção?** No celular, a barra descia e voltava ao tocar numa aba à direita. Ponha as telas
   dentro de `<div class="screens">`, com o menu fora dela, e troque `html { overflow-x: clip; }` por
   `.screens { overflow-x: clip; }`. O espaço embaixo da barra agora respeita também a faixa de gestos do aparelho.
+- **`thingface-ui` 1.0.1:** no motor do Safari, o controle deslizante, a caixa de marcar, o botão de opção, a lista e a cor, e
+  também a data, o botão e a caixa de texto longo sem classe, não mostravam o foco do teclado. Agora mostram. Nos outros
+  navegadores nada muda. Quem usa o `@1` recebe sem fazer
+  nada; quem copiou os arquivos, copie de novo o `thingface-ui.css` ([Aparência](aparencia.md#as-versões-do-link)).
 
 ## 1.31.0 (24/12/2026), protocolo 1.2
 

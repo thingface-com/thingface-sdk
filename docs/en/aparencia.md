@@ -1,4 +1,4 @@
-<!-- pt-BR: 891a496dbaeb3720 -->
+<!-- pt-BR: f8f7daeb347ddf2d -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Appearance: ThingFace's colors in your interface
 
@@ -66,7 +66,7 @@ open the interface in the portal.
 | In the link | What you get | When to use it |
 |---|---|---|
 | `thingface-ui@1` | The newest version 1 we have published | The default. If we adjust a color, your interface follows, and you publish nothing |
-| `thingface-ui@1.0.0` | Always the same bytes | When nothing may change without you seeing it first |
+| `thingface-ui@1.0.1` | Always the same bytes | When nothing may change without you seeing it first |
 
 - **Inside version 1, no variable or class goes away.** A value may change, and a new name may come in. Whatever would break
   your page becomes `thingface-ui@2`, and `@1` stays up.

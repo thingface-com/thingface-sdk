@@ -40,7 +40,7 @@ def files():
 
 
 def rules(css, where=()):
-    """[(the @media around it, the selector, its declarations)] of a style sheet as simple as ours: no strings with braces."""
+    """[(the @media or @supports around it, the selector, its declarations)] of a style sheet as simple as ours: no strings with braces."""
     out, i = [], 0
     while (a := css.find("{", i)) >= 0:
         head, depth, b = " ".join(css[i:a].split()), 1, a + 1
@@ -48,7 +48,7 @@ def rules(css, where=()):
             depth += {"{": 1, "}": -1}.get(css[b], 0)
             b += 1
         body = css[a + 1:b - 1]
-        out += rules(body, (*where, head)) if head.startswith("@media") else [(" ".join(where), head, body)]
+        out += rules(body, (*where, head)) if head.startswith(("@media", "@supports")) else [(" ".join(where), head, body)]
         i = b
     return out
 

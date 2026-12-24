@@ -1,4 +1,4 @@
-<!-- pt-BR: 85434aadf2d45f91 -->
+<!-- pt-BR: 711d5be6655bd13b -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -18,6 +18,10 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
   **Did you copy the code before this fix?** On a phone, the bar went down and back up on a tap on a tab to the right. Put the
   screens inside `<div class="screens">`, with the menu outside it, and change `html { overflow-x: clip; }` to
   `.screens { overflow-x: clip; }`. The space under the bar now also respects the device's gesture area.
+- **`thingface-ui` 1.0.1:** in Safari's engine, the slider, the checkbox, the radio button, the select and the color, and also
+  a date, a button and a textarea with no class, did not show the keyboard's focus. Now they do. Nothing changes in the other
+  browsers. Whoever uses `@1` gets it without doing
+  anything; if you copied the files, copy `thingface-ui.css` again ([Appearance](aparencia.md#the-links-versions)).
 
 ## 1.31.0 (24/12/2026), protocol 1.2
 
