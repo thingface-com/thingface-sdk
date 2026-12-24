@@ -1,4 +1,4 @@
-<!-- pt-BR: cc6e6eb535eaeeb0 -->
+<!-- pt-BR: 85434aadf2d45f91 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -15,6 +15,9 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
 
 - **Menu on a phone:** [Appearance](aparencia.md#the-menu-on-a-phone) brings the app's bottom menu adapted to a device's
   interface, with the code to copy, the measures and the colors.
+  **Did you copy the code before this fix?** On a phone, the bar went down and back up on a tap on a tab to the right. Put the
+  screens inside `<div class="screens">`, with the menu outside it, and change `html { overflow-x: clip; }` to
+  `.screens { overflow-x: clip; }`. The space under the bar now also respects the device's gesture area.
 
 ## 1.31.0 (24/12/2026), protocol 1.2
 

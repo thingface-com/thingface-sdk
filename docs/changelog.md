@@ -13,6 +13,9 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 
 - **Menu no celular:** [Aparência](aparencia.md#o-menu-no-celular) traz o menu inferior do aplicativo adaptado para a interface
   do dispositivo, com o código para copiar, as medidas e as cores.
+  **Copiou o código antes desta correção?** No celular, a barra descia e voltava ao tocar numa aba à direita. Ponha as telas
+  dentro de `<div class="screens">`, com o menu fora dela, e troque `html { overflow-x: clip; }` por
+  `.screens { overflow-x: clip; }`. O espaço embaixo da barra agora respeita também a faixa de gestos do aparelho.
 
 ## 1.31.0 (24/12/2026), protocolo 1.2
 

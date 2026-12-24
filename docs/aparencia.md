@@ -315,7 +315,7 @@ Precisa do `thingface-tokens.css`. O estilo, no `<head>`, depois dos arquivos do
     --other: calc((var(--room) - var(--pill)) / (var(--tabs) - 1));
     --slide: .4s cubic-bezier(.34, 1.2, .64, 1);
     position: fixed; inset: auto 0 0; z-index: 10; display: flex; justify-content: center;
-    padding: 36px 0 20px; pointer-events: none;
+    padding: 36px 0 max(20px, env(safe-area-inset-bottom)); pointer-events: none; /* a faixa de gestos do aparelho */
     background: linear-gradient(to top, var(--tf-bg) 38%, transparent);
   }
   .menu-bar {
@@ -359,22 +359,26 @@ Precisa do `thingface-tokens.css`. O estilo, no `<head>`, depois dos arquivos do
     transition: max-width var(--slide), margin var(--slide), opacity .15s .25s;
   }
   /* o fim da página para acima do menu */
-  body { padding-bottom: 120px; }
+  body { padding-bottom: calc(100px + max(20px, env(safe-area-inset-bottom))); }
+  /* a tela que entra vem de fora: sem este corte, o celular alarga a página e a barra pula */
+  .screens { overflow-x: clip; }
   .menu-enter { animation: menu-enter .3s ease-out; }
   @keyframes menu-enter { from { opacity: 0; transform: translateX(var(--from)); } }
-  html { overflow-x: clip; }
   @media (prefers-reduced-motion: reduce) {
     .menu *, .menu-enter { animation: none !important; transition: none !important; }
   }
 </style>
 ```
 
-As telas e o menu, no `<body>`. Mudou o número de abas? Troque também o `--tabs` do estilo:
+As telas e o menu, no `<body>`. O `.screens` envolve todas as telas, vai de uma borda à outra da janela e deixa o menu de
+fora. Mudou o número de abas? Troque também o `--tabs` do estilo:
 
 ```html
-<div class="tf-page" id="p-home" role="tabpanel" aria-labelledby="t-home">…</div>
-<div class="tf-page" id="p-history" role="tabpanel" aria-labelledby="t-history" hidden>…</div>
-<div class="tf-page" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>…</div>
+<div class="screens">
+  <div class="tf-page" id="p-home" role="tabpanel" aria-labelledby="t-home">…</div>
+  <div class="tf-page" id="p-history" role="tabpanel" aria-labelledby="t-history" hidden>…</div>
+  <div class="tf-page" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>…</div>
+</div>
 
 <div class="menu">
   <div class="menu-bar" role="tablist" aria-label="Menu">
@@ -433,7 +437,7 @@ Se a tela precisa se atualizar ao abrir, faça isso no fim da função `open`.
 | O quê | Valor |
 |---|---|
 | Barra | 64 px de altura, cantos de 32 px, contorno de 1 px |
-| Posição | 16 px de cada lado e 20 px até o fim da tela |
+| Posição | 16 px de cada lado e 20 px até o fim da tela, ou a faixa de gestos do aparelho, se for maior |
 | Aba em uso | 162 × 52 px, cantos de 26 px |
 | Outras abas | dividem o que sobra, com 2 px entre elas; nunca menos de 48 px |
 | Ícone e nome | ícone de 24 px, 8 px entre os dois, nome em 14 px com peso 600 |

@@ -1,4 +1,4 @@
-<!-- pt-BR: 5cdc7265df9166c1 -->
+<!-- pt-BR: 891a496dbaeb3720 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Appearance: ThingFace's colors in your interface
 
@@ -318,7 +318,7 @@ It needs `thingface-tokens.css`. The style, in the `<head>`, after ThingFace's f
     --other: calc((var(--room) - var(--pill)) / (var(--tabs) - 1));
     --slide: .4s cubic-bezier(.34, 1.2, .64, 1);
     position: fixed; inset: auto 0 0; z-index: 10; display: flex; justify-content: center;
-    padding: 36px 0 20px; pointer-events: none;
+    padding: 36px 0 max(20px, env(safe-area-inset-bottom)); pointer-events: none; /* the device's gesture area */
     background: linear-gradient(to top, var(--tf-bg) 38%, transparent);
   }
   .menu-bar {
@@ -362,22 +362,26 @@ It needs `thingface-tokens.css`. The style, in the `<head>`, after ThingFace's f
     transition: max-width var(--slide), margin var(--slide), opacity .15s .25s;
   }
   /* the end of the page stops above the menu */
-  body { padding-bottom: 120px; }
+  body { padding-bottom: calc(100px + max(20px, env(safe-area-inset-bottom))); }
+  /* the incoming screen starts outside: without this cut, a phone widens the page and the bar jumps */
+  .screens { overflow-x: clip; }
   .menu-enter { animation: menu-enter .3s ease-out; }
   @keyframes menu-enter { from { opacity: 0; transform: translateX(var(--from)); } }
-  html { overflow-x: clip; }
   @media (prefers-reduced-motion: reduce) {
     .menu *, .menu-enter { animation: none !important; transition: none !important; }
   }
 </style>
 ```
 
-The screens and the menu, in the `<body>`. If you change the number of tabs, change the style's `--tabs` too:
+The screens and the menu, in the `<body>`. `.screens` wraps all the screens, goes from one edge of the window to the other and
+leaves the menu out. If you change the number of tabs, change the style's `--tabs` too:
 
 ```html
-<div class="tf-page" id="p-home" role="tabpanel" aria-labelledby="t-home">…</div>
-<div class="tf-page" id="p-history" role="tabpanel" aria-labelledby="t-history" hidden>…</div>
-<div class="tf-page" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>…</div>
+<div class="screens">
+  <div class="tf-page" id="p-home" role="tabpanel" aria-labelledby="t-home">…</div>
+  <div class="tf-page" id="p-history" role="tabpanel" aria-labelledby="t-history" hidden>…</div>
+  <div class="tf-page" id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>…</div>
+</div>
 
 <div class="menu">
   <div class="menu-bar" role="tablist" aria-label="Menu">
@@ -436,7 +440,7 @@ If a screen has to refresh when it opens, do it at the end of the `open` functio
 | What | Value |
 |---|---|
 | Bar | 64 px high, 32 px corners, 1 px outline |
-| Position | 16 px on each side and 20 px to the end of the screen |
+| Position | 16 px on each side and 20 px to the end of the screen, or the device's gesture area, if it is larger |
 | Tab in use | 162 × 52 px, 26 px corners |
 | Other tabs | share what is left, with 2 px between them; never under 48 px |
 | Icon and name | 24 px icon, 8 px between the two, name in 14 px at weight 600 |
