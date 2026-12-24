@@ -1,44 +1,63 @@
 <!doctype html>
 <html lang="pt-BR">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Olá</title>
+<!-- ThingFace's colors, letter and pieces (docs/aparencia.md): served by the cloud, they take no room in the firmware -->
+<script>
+(function () {
+  // the theme, before anything is painted: the portal and the app put it in the address
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
 <style>
-  :root { color-scheme: light dark; --fundo: #fff; --texto: #1d1d1f; --fraco: #6b6b70; --borda: #d8d8dc; --ok: #1a7f37; --erro: #b42318; }
-  @media (prefers-color-scheme: dark) { :root { --fundo: #161618; --texto: #ececf0; --fraco: #a0a0a8; --borda: #3a3a40; --ok: #4ac26b; --erro: #ff8a80; } }
-  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: var(--fundo); color: var(--texto); max-width: 40rem; }
-  h1 { font-size: 1.6rem; margin: .25rem 0; }
-  .fraco { color: var(--fraco); }
-  input { font: inherit; padding: .3rem .5rem; width: 14rem; max-width: 100%; }
-  button { font: inherit; margin: .25rem .25rem .25rem 0; }
-  table { border-collapse: collapse; width: 100%; margin-top: .75rem; }
-  th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--borda); vertical-align: top; }
-  th { font-weight: 500; width: 40%; }
-  [data-r="ok"] { color: var(--ok); }
-  [data-r="erro"] { color: var(--erro); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--tf-border); vertical-align: top; overflow-wrap: anywhere; }
+  tr:last-child > * { border-bottom: 0; }
+  th { font-weight: 500; color: var(--tf-text-muted); width: 40%; }
+  [data-r="ok"] { color: var(--tf-ok); }
+  [data-r="erro"] { color: var(--tf-danger); }
+  .botoes { display: flex; flex-wrap: wrap; gap: 8px; }
 </style>
-<p class="fraco">Canal: <strong id="canal">?</strong> <span id="papel"></span></p>
-<h1 id="saudacao">…</h1>
-<p class="fraco"><span id="vezes">-</span> · marcado como estado: <span id="marca">-</span></p>
-<form id="f">
-  <label>Nome: <input id="nome" maxlength="32" autocomplete="off" value="Ana" required></label>
-  <div>
-    <button type="button" id="b1">Enviar</button>
-    <button type="button" id="b2">Enviar e confirmar na placa</button>
-    <button type="submit" id="b3">Pedir à placa</button>
+</head>
+<body>
+<main class="tf-page">
+<header>
+  <p class="tf-muted">Canal: <strong id="canal">?</strong> <span id="papel"></span></p>
+  <h1 class="tf-title" id="saudacao">…</h1>
+  <p class="tf-muted"><span id="vezes">-</span> · marcado como estado: <span id="marca">-</span></p>
+</header>
+<form class="tf-card" id="f">
+  <label class="tf-field"><span class="tf-label">Nome</span>
+    <input class="tf-input" id="nome" maxlength="32" autocomplete="off" value="Ana" required></label>
+  <div class="botoes">
+    <button class="tf-button" type="button" id="b1">Enviar</button>
+    <button class="tf-button" type="button" id="b2">Enviar e confirmar na placa</button>
+    <button class="tf-button tf-button-primary" type="submit" id="b3">Pedir à placa</button>
   </div>
+  <p class="tf-muted" id="aviso"></p>
 </form>
-<p class="fraco" id="aviso"></p>
+<section class="tf-card">
 <table>
-  <tr><th>Enviar: <code>send(m)</code></th><td id="r1" role="status">-</td></tr>
-  <tr><th>Confirmar na placa: <code>send(m, {ack: 'device'})</code></th><td id="r2" role="status">-</td></tr>
-  <tr><th>Pedir: <code>request(m)</code></th><td id="r3" role="status">-</td></tr>
+  <tr><th>Enviar: <code class="tf-mono">send(m)</code></th><td id="r1" role="status">-</td></tr>
+  <tr><th>Confirmar na placa: <code class="tf-mono">send(m, {ack: 'device'})</code></th><td id="r2" role="status">-</td></tr>
+  <tr><th>Pedir: <code class="tf-mono">request(m)</code></th><td id="r3" role="status">-</td></tr>
 </table>
+</section>
+</main>
 <script type="module">
   // The "Olá" example (F2 T12.1): the three levels at which the page learns that a message got through (D8). The
   // greeting on top comes only from the board's state (absolute, D20), never from what this page sent.
   import { connect } from '/_devui/v1.js';
   const $ = (id) => document.getElementById(id), dev = await connect();
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema); // the theme changed with the page open
   dev.on('message', (m, meta) => {
     if (!m || typeof m.saudacao !== 'string') return;
     $('saudacao').textContent = m.saudacao;
@@ -79,3 +98,5 @@
     }
   };
 </script>
+</body>
+</html>

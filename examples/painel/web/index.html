@@ -1,50 +1,65 @@
 <!doctype html>
 <html lang="pt-BR">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Painel ao vivo</title>
+<!-- ThingFace's colors, letter and pieces (docs/aparencia.md): served by the cloud, they take no room in the firmware -->
+<script>
+(function () {
+  // the theme, before anything is painted: the portal and the app put it in the address
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
 <style>
-  :root { color-scheme: light dark; --fundo: #fff; --texto: #1d1d1f; --fraco: #6b6b70; --borda: #d8d8dc; --linha: #2f6fdb; --ok: #1a7f37; --velho: #b42318; --velho-fundo: #fdecea; }
-  @media (prefers-color-scheme: dark) { :root { --fundo: #161618; --texto: #ececf0; --fraco: #a0a0a8; --borda: #3a3a40; --linha: #7aa7ff; --ok: #4ac26b; --velho: #ff8a80; --velho-fundo: #3b1d1b; } }
-  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: var(--fundo); color: var(--texto); max-width: 48rem; }
-  h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
-  .fraco { color: var(--fraco); }
-  #frescor { padding: .5rem .75rem; border-radius: 6px; border: 1px solid var(--borda); margin: .5rem 0 1rem; }
-  #frescor[data-f="atual"] { border-color: var(--ok); }
-  #frescor[data-f="velho"] { border-color: var(--velho); background: var(--velho-fundo); color: var(--velho); font-weight: 600; }
-  .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; }
-  .cartao { border: 1px solid var(--borda); border-radius: 6px; padding: .5rem .75rem; }
-  .cartao h2 { font-size: .85rem; font-weight: 500; color: var(--fraco); margin: 0; }
-  .valor { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
-  .velho .valor { color: var(--fraco); text-decoration: line-through; text-decoration-color: var(--velho); }
+  #frescor[data-f="nenhum"] { border-color: var(--tf-border); background: var(--tf-surface); }
+  #frescor[data-f="velho"] { color: var(--tf-danger); font-weight: 600; }
+  .valor { font-size: 24px; line-height: 32px; }
+  .velho .valor { color: var(--tf-text-muted); text-decoration: line-through; text-decoration-color: var(--tf-danger); }
   svg { width: 100%; height: 40px; display: block; }
-  polyline { fill: none; stroke: var(--linha); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-  .controles { margin: 1rem 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  button, select { font: inherit; }
+  polyline { fill: none; stroke: var(--tf-data-1, currentColor); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .controles { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .controles label { display: flex; align-items: center; gap: 8px; }
+  .controles select { width: auto; }
 </style>
-<h1>Painel ao vivo</h1>
-<p class="fraco">Canal: <strong id="canal">?</strong> <span id="papel"></span></p>
-<p id="frescor" data-f="nenhum" role="status">Aguardando a primeira amostra da placa…</p>
-<div class="grade" id="grade">
-  <div class="cartao"><h2>Heap livre</h2><div class="valor" id="v-heap">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-heap"/></svg></div>
-  <div class="cartao"><h2>Heap mínimo desde o boot</h2><div class="valor" id="v-heap_min">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-heap_min"/></svg></div>
-  <div class="cartao"><h2>RSSI do Wi-Fi</h2><div class="valor" id="v-rssi">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-rssi"/></svg></div>
-  <div class="cartao"><h2>Temperatura do chip</h2><div class="valor" id="v-temp">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-temp"/></svg></div>
+</head>
+<body>
+<main class="tf-page">
+<header>
+  <h1 class="tf-title">Painel ao vivo</h1>
+  <p class="tf-muted">Canal: <strong id="canal">?</strong> <span id="papel"></span></p>
+</header>
+<p class="tf-note" id="frescor" data-f="nenhum" role="status">Aguardando a primeira amostra da placa…</p>
+<div class="tf-grid" id="grade">
+  <div class="tf-card"><h2 class="tf-muted">Heap livre</h2><div class="tf-value valor" id="v-heap">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-heap"/></svg></div>
+  <div class="tf-card"><h2 class="tf-muted">Heap mínimo desde o boot</h2><div class="tf-value valor" id="v-heap_min">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-heap_min"/></svg></div>
+  <div class="tf-card"><h2 class="tf-muted">RSSI do Wi-Fi</h2><div class="tf-value valor" id="v-rssi">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-rssi"/></svg></div>
+  <div class="tf-card"><h2 class="tf-muted">Temperatura do chip</h2><div class="tf-value valor" id="v-temp">-</div><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline id="g-temp"/></svg></div>
 </div>
-<p class="fraco">Ligada há <span id="uptime">-</span> · amostras que a placa não conseguiu mandar: <span id="perdidas">-</span> · lacunas vistas por esta aba: <span id="lacunas">0</span></p>
+<section class="tf-card">
+<p class="tf-muted">Ligada há <span id="uptime">-</span> · amostras que a placa não conseguiu mandar: <span id="perdidas">-</span> · lacunas vistas por esta aba: <span id="lacunas">0</span></p>
 <div class="controles">
-  <button id="pausar" disabled>Pausar</button>
-  <label>Período: <select id="periodo" disabled>
+  <button class="tf-button" id="pausar" disabled>Pausar</button>
+  <label>Período: <select class="tf-input" id="periodo" disabled>
     <option value="500">0,5 s</option><option value="1000">1 s</option><option value="2000">2 s</option><option value="5000">5 s</option><option value="10000">10 s</option>
   </select></label>
-  <span id="envio" role="status" class="fraco"></span>
+  <span id="envio" role="status" class="tf-muted"></span>
 </div>
+</section>
+</main>
 <script type="module">
   // The "Painel ao vivo" example (F2 T12.1). Each sample is the board's state (D20): the page shows the last one and
   // measures its age by this tab's clock from its arrival, never by comparing the board's clock with its own. With no
   // sample for three periods, or no channel, it says VELHO and strikes the values out: never an old reading as current.
   import { connect } from '/_devui/v1.js';
   const $ = (id) => document.getElementById(id), dev = await connect();
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema); // the theme changed with the page open
   const MAX = 120; // points per chart
   const serie = { heap: [], heap_min: [], rssi: [], temp: [] };
   let ultima = null, chegou = 0, periodo = 1000, aoVivo = true, seq = 0, lacunas = 0;
@@ -81,6 +96,7 @@
     const idade = Math.floor((Date.now() - chegou) / 1000), limite = 3 * periodo / 1000;
     const velho = dev.state !== 'online' || (aoVivo && idade > limite);
     f.dataset.f = velho ? 'velho' : 'atual';
+    f.className = velho ? 'tf-note tf-note-danger' : 'tf-note tf-note-ok';
     f.textContent = velho
       ? `VELHO: amostra nº ${ultima.seq}, recebida há ${dur(idade)}. ${dev.state !== 'online' ? 'Sem canal com a placa.' : `A placa não manda amostra nova (espera-se uma a cada ${periodo / 1000} s).`}`
       : aoVivo ? `Ao vivo: amostra nº ${ultima.seq}, recebida há ${idade} s.` : `Pausado: a última amostra é a nº ${ultima.seq}, de ${dur(idade)} atrás.`;
@@ -128,3 +144,5 @@
     } catch (e) { $('envio').textContent = `falhou: ${e.code}`; $('periodo').value = String(periodo); }
   };
 </script>
+</body>
+</html>

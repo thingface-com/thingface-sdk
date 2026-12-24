@@ -21,6 +21,8 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
   componentes servidos pela nuvem, por versão (`/_devui/lib/thingface-ui@1/`), sem ocupar o firmware, e uma página de exemplo
   ([`visual/web`](../visual/web/index.html)). Conta também como saber o tema antes de a página aparecer, pelo `#theme=` do
   endereço.
+- **Exemplos:** as páginas de `led`, `ola`, `formulario`, `painel`, `ota`, `estado-da-placa`, `wifi-celular`,
+  `app-duas-placas` e `computador` usam essas cores e seguem o tema da pessoa. O que elas fazem não mudou.
 
 ## 1.30.0 (23/12/2026), protocolo 1.2
 

@@ -1,20 +1,39 @@
 <!doctype html>
 <html lang="pt-BR">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Canal direto</title>
+<!-- ThingFace's colors, letter and pieces (docs/aparencia.md): served by the cloud, they take no room in the firmware -->
+<script>
+(function () {
+  // the theme, before anything is painted: the portal and the app put it in the address
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
 <style>
-  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
-  body { margin: 0 auto; padding: 1rem; max-width: 48rem; }
-  canvas { width: 100%; height: 10rem; border: 1px solid #8886; border-radius: .5rem; }
-  li { display: flex; gap: 1rem; align-items: center; padding: .25rem 0; }
+  canvas { width: 100%; height: 10rem; border: 1px solid var(--tf-border); border-radius: var(--tf-radius); }
+  ul { margin: 0; padding: 0; }
+  li { display: flex; gap: 1rem; align-items: center; padding: 4px 0; }
   li span:first-child { flex: 1; overflow-wrap: anywhere; }
 </style>
-<h1>Canal direto</h1>
-<p id="estado" role="status">Abrindo…</p>
-<canvas id="sinal" width="960" height="240" aria-label="O sinal ao vivo"></canvas>
-<h2>Arquivos</h2>
-<ul id="arquivos"></ul>
+</head>
+<body>
+<main class="tf-page">
+<header>
+  <h1 class="tf-title">Canal direto</h1>
+  <p class="tf-muted" id="estado" role="status">Abrindo…</p>
+</header>
+<section class="tf-card"><canvas id="sinal" width="960" height="240" aria-label="O sinal ao vivo"></canvas></section>
+<section class="tf-card">
+  <h2 class="tf-heading">Arquivos</h2>
+  <ul id="arquivos"></ul>
+</section>
+</main>
 <script type="module">
   // The page of bindings/rust/devui-pc/examples/direto.rs: a signal of 1,000 samples a second and the download of files, both straight
   // from the program, by the direct channel.
@@ -28,6 +47,9 @@
     DIRECT_QUOTA: 'A sua rede precisa do servidor de passagem, e a cota do mês do plano acabou.',
   };
   const dev = await connect();
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema); // the theme changed with the page open
   let canal;
   try {
     canal = await dev.direct();
@@ -49,7 +71,7 @@
     g.clearRect(0, 0, w, h);
     g.beginPath();
     for (let i = 0; i < pontos.length; i++) g.lineTo((i * w) / pontos.length, h / 2 - (pontos[i] * h) / 3);
-    g.strokeStyle = '#2a8';
+    g.strokeStyle = getComputedStyle(g.canvas).getPropertyValue('--tf-data-1'); // follows the theme
     g.stroke();
     requestAnimationFrame(desenhar);
   };
@@ -100,6 +122,7 @@
     quanto.textContent = `${(tamanho / 1e6).toFixed(1)} MB`;
     const b = document.createElement('button');
     b.textContent = 'Baixar';
+    b.className = 'tf-button';
     b.onclick = async () => {
       b.disabled = true;
       try {
@@ -113,4 +136,5 @@
     $('arquivos').append(li);
   }
 </script>
+</body>
 </html>

@@ -1,4 +1,4 @@
-<!-- pt-BR: 402f0c54f1bee352 -->
+<!-- pt-BR: 59e9c9f6d8dc8fac -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Local mode: the interface on the local network
 
@@ -32,6 +32,9 @@ same time; the next one gets 503 and tries again.
 ```
 idf.py -B build/esp32 -D IDF_TARGET=esp32 -D SDKCONFIG=build/esp32/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.localmode" build
 ```
+
+The colors, the typeface and the components of the example's page come from the cloud, and the board does not have them: on the
+local network it works, but opens unstyled. To take them in the firmware, see [Copying the files](aparencia.md#copying-the-files).
 
 At boot, the serial shows `modo local: abra http://<IP da placa>/ na mesma rede; senha local XXXX-XXXX-XXXX-XXXX`
 ("local mode: open http://<the board's IP>/ on the same network; local password ..."). The example's page, opened by

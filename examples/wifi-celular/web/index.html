@@ -2,24 +2,35 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wi-Fi pelo celular</title>
-<style>
-body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#0a101a;color:#e8ecf3}
-main{max-width:480px;margin:0 auto;padding:24px 16px}
-p{color:#a3aec0}
-</style>
+<!-- ThingFace's colors, letter and pieces (docs/aparencia.md): served by the cloud, they take no room in the firmware -->
+<script>
+(function () {
+  // the theme, before anything is painted: the portal and the app put it in the address
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
 </head>
 <body>
-<main>
-<h1>A placa está na rede</h1>
-<p>Este exemplo mostra o Wi-Fi configurado pelo celular: a interface da placa é só esta página.</p>
-<p id="rede"></p>
+<main class="tf-page">
+<section class="tf-card">
+  <h1 class="tf-title">A placa está na rede</h1>
+  <p class="tf-muted">Este exemplo mostra o Wi-Fi configurado pelo celular: a interface da placa é só esta página.</p>
+  <p id="rede" style="margin:0"></p>
+</section>
 </main>
 <script type="module">
   // the board sends its network's name to each tab as it opens (main/main.c)
   import { connect } from '/_devui/v1.js';
   const dev = await connect();
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema); // the theme changed with the page open
   dev.on('message', (m) => {
     if (m && typeof m.rede === 'string') document.getElementById('rede').textContent = 'Rede: ' + m.rede;
   });

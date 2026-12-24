@@ -1,23 +1,38 @@
 <!doctype html>
+<html lang="pt-BR">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Duas placas</title>
+<!-- ThingFace's colors, letter and pieces (docs/aparencia.md): served by the cloud, they take no room in the firmware -->
+<script>
+(function () {
+  // the theme, before anything is painted: the portal and the app put it in the address
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
 <style>
-  body { font-family: system-ui, sans-serif; margin: 16px; }
-  .placas { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-  .placa { border: 1px solid #8884; border-radius: 10px; padding: 14px; }
-  .placa h2 { margin: 0 0 8px; font-size: 1.1rem; }
-  .fora { opacity: .55; }
+  .fora { background: var(--tf-surface-2); box-shadow: none; }
 </style>
-<h1>Duas placas</h1>
-<p>Uma aplicação, duas placas: cada uma liga a si mesma a um apelido. <span id="geral" role="status"></span></p>
-<div class="placas" id="placas"></div>
+</head>
+<body>
+<main class="tf-page">
+<header>
+  <h1 class="tf-title">Duas placas</h1>
+  <p class="tf-muted">Uma aplicação, duas placas: cada uma liga a si mesma a um apelido. <span id="geral" role="status"></span></p>
+</header>
+<div class="tf-grid" id="placas"></div>
+</main>
 <template id="modelo">
-  <section class="placa">
-    <h2></h2>
-    <p>LED: <strong class="led">?</strong> <span class="estado" role="status"></span></p>
-    <p>Papel: <span class="papel">-</span></p>
-    <button class="botao" disabled>Alternar</button> <span class="envio" role="status"></span>
+  <section class="tf-card">
+    <h2 class="tf-heading"></h2>
+    <div>LED: <strong class="led">?</strong> <span class="estado" role="status"></span></div>
+    <p class="tf-muted">Papel: <span class="papel">-</span></p>
+    <div class="tf-row"><button class="tf-button botao" disabled>Alternar</button> <span class="envio" role="status"></span></div>
   </section>
 </template>
 <script type="module">
@@ -25,6 +40,9 @@
   // os apelidos que o manifesto declara (devices.json); cada dono liga a sua placa a um deles no app
   const APELIDOS = ['sala', 'varanda'];
   const app = await connect();
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(app.user);
+  app.on('user', tema); // the theme changed with the page open
   document.getElementById('geral').textContent = `ligadas: ${app.devices.length} de ${APELIDOS.length}`;
   for (const apelido of APELIDOS) {
     const el = document.getElementById('modelo').content.firstElementChild.cloneNode(true);
@@ -57,3 +75,5 @@
     };
   }
 </script>
+</body>
+</html>

@@ -32,6 +32,9 @@ Acrescente-o ao comando do passo 4 do [quickstart](quickstart.md#4-compilar), nu
 idf.py -B build/esp32 -D IDF_TARGET=esp32 -D SDKCONFIG=build/esp32/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.localmode" build
 ```
 
+As cores, a letra e os componentes da página do exemplo vêm da nuvem, e a placa não os tem: na rede local ela funciona, mas abre
+sem estilo. Para levá-los no firmware, veja [Copiar os arquivos](aparencia.md#copiar-os-arquivos).
+
 No boot, a serial mostra `modo local: abra http://<IP da placa>/ na mesma rede; senha local XXXX-XXXX-XXXX-XXXX`. A
 página do exemplo, aberta pela nuvem pelo dono, também pede a senha (`{"senha_local":true}`): a placa só a responde à
 aba do dono que veio pela nuvem, nunca a uma aba local nem a uma chamada da API.

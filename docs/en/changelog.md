@@ -1,4 +1,4 @@
-<!-- pt-BR: 71c3d6e7d2fbb6c7 -->
+<!-- pt-BR: 37d6438177076703 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -23,6 +23,8 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
   version (`/_devui/lib/thingface-ui@1/`), taking no room in the firmware, and an example page
   ([`visual/web`](../visual/web/index.html)). It also explains how to get the theme before the page is painted, from the
   `#theme=` in the address.
+- **Examples:** the pages of `led`, `ola`, `formulario`, `painel`, `ota`, `estado-da-placa`, `wifi-celular`,
+  `app-duas-placas` and `computador` use those colors and follow the person's theme. What they do has not changed.
 
 ## 1.30.0 (23/12/2026), protocol 1.2
 

@@ -1,13 +1,37 @@
 <!doctype html>
+<html lang="pt-BR">
+<head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Olá, LED</title>
-<p>LED: <strong id="led">?</strong> <span id="estado" role="status"></span></p>
-<p>Marcado como estado: <span id="marca">-</span></p>
-<button id="botao" disabled>Alternar</button> <span id="envio" role="status"></span>
-<p>Pergunta ao dispositivo: <span id="resp">-</span></p>
+<!-- ThingFace's colors, letter and pieces (docs/aparencia.md): served by the cloud, they take no room in the firmware.
+     In the local mode the board does not have them: copy them to web/, as the guide says, or the page opens plain -->
+<script>
+(function () {
+  // the theme, before anything is painted: the portal and the app put it in the address
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
+</head>
+<body>
+<main class="tf-page">
+<section class="tf-card">
+  <div>LED: <strong id="led">?</strong> <span id="estado" role="status"></span></div>
+  <p class="tf-muted">Marcado como estado: <span id="marca">-</span></p>
+  <div class="tf-row"><button class="tf-button tf-button-primary" id="botao" disabled>Alternar</button> <span id="envio" role="status"></span></div>
+  <p class="tf-muted">Pergunta ao dispositivo: <span id="resp">-</span></p>
+</section>
+</main>
 <script type="module">
   import { connect } from '/_devui/v1.js';
   const $ = (id) => document.getElementById(id), dev = await connect();
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema); // the theme changed with the page open
   let aceso = false;
   const mostrar = (m) => { aceso = !!m.led; $('led').textContent = aceso ? 'aceso' : 'apagado'; };
   dev.on('message', (m, meta) => { mostrar(m); $('marca').textContent = meta.state ? 'sim' : 'não'; });
@@ -25,3 +49,5 @@
   };
   try { $('resp').textContent = JSON.stringify(await dev.request({ eco: 'oi' })); } catch (e) { $('resp').textContent = e.code; }
 </script>
+</body>
+</html>

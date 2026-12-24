@@ -1,39 +1,59 @@
 <!doctype html>
 <html lang="pt-BR">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Configuração da placa</title>
+<!-- ThingFace's colors, letter and pieces (docs/aparencia.md): served by the cloud, they take no room in the firmware -->
+<script>
+(function () {
+  // the theme, before anything is painted: the portal and the app put it in the address
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
 <style>
-  :root { color-scheme: light dark; --fundo: #fff; --texto: #1d1d1f; --fraco: #6b6b70; --borda: #d8d8dc; --ok: #1a7f37; --erro: #b42318; }
-  @media (prefers-color-scheme: dark) { :root { --fundo: #161618; --texto: #ececf0; --fraco: #a0a0a8; --borda: #3a3a40; --ok: #4ac26b; --erro: #ff8a80; } }
-  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: var(--fundo); color: var(--texto); max-width: 36rem; }
-  h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
-  .fraco { color: var(--fraco); }
-  label { display: block; margin: .6rem 0 .1rem; font-weight: 500; }
-  input[type=text], input[type=number] { font: inherit; padding: .3rem .5rem; width: 16rem; max-width: 100%; }
-  .erro { color: var(--erro); font-size: .9rem; min-height: 1.2em; }
-  #resultado[data-r="ok"] { color: var(--ok); }
-  #resultado[data-r="erro"] { color: var(--erro); }
-  button { font: inherit; margin-top: 1rem; }
+  [data-r="ok"] { color: var(--tf-ok); }
+  [data-r="erro"] { color: var(--tf-danger); }
+  .marca { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 </style>
-<h1 id="titulo">Configuração da placa</h1>
-<p class="fraco">Canal: <strong id="canal">?</strong> · revisão na placa: <span id="rev">-</span> <span id="papel"></span></p>
-<form id="f" novalidate>
-  <label for="nome">Nome da placa</label>
-  <input type="text" id="nome" maxlength="32" autocomplete="off" required>
-  <div class="erro" id="e-nome"></div>
-  <label for="intervalo_s">Intervalo de leitura (s, de 1 a 3600)</label>
-  <input type="number" id="intervalo_s" min="1" max="3600" step="1" required>
-  <div class="erro" id="e-intervalo_s"></div>
-  <label for="limite_c">Limite do alarme (°C, de -40 a 125)</label>
-  <input type="number" id="limite_c" min="-40" max="125" step="1" required>
-  <div class="erro" id="e-limite_c"></div>
-  <label><input type="checkbox" id="alarme"> Alarme ligado</label>
-  <div class="erro" id="e-alarme"></div>
-  <button id="salvar" disabled>Salvar na placa</button>
-  <span id="resultado" role="status"></span>
+</head>
+<body>
+<main class="tf-page">
+<header>
+  <h1 class="tf-title" id="titulo">Configuração da placa</h1>
+  <p class="tf-muted">Canal: <strong id="canal">?</strong> · revisão na placa: <span id="rev">-</span> <span id="papel"></span></p>
+</header>
+<form class="tf-card" id="f" novalidate>
+  <div class="tf-field">
+    <label class="tf-label" for="nome">Nome da placa</label>
+    <input class="tf-input" type="text" id="nome" maxlength="32" autocomplete="off" required aria-describedby="e-nome">
+    <div class="tf-error" id="e-nome"></div>
+  </div>
+  <div class="tf-field">
+    <label class="tf-label" for="intervalo_s">Intervalo de leitura (s, de 1 a 3600)</label>
+    <input class="tf-input" type="number" id="intervalo_s" min="1" max="3600" step="1" required aria-describedby="e-intervalo_s">
+    <div class="tf-error" id="e-intervalo_s"></div>
+  </div>
+  <div class="tf-field">
+    <label class="tf-label" for="limite_c">Limite do alarme (°C, de -40 a 125)</label>
+    <input class="tf-input" type="number" id="limite_c" min="-40" max="125" step="1" required aria-describedby="e-limite_c">
+    <div class="tf-error" id="e-limite_c"></div>
+  </div>
+  <div class="tf-field">
+    <label class="marca"><input class="tf-switch" type="checkbox" role="switch" id="alarme" aria-describedby="e-alarme"> Alarme ligado</label>
+    <div class="tf-error" id="e-alarme"></div>
+  </div>
+  <div class="tf-row">
+    <button class="tf-button tf-button-primary" id="salvar" disabled>Salvar na placa</button>
+    <span id="resultado" role="status"></span>
+  </div>
 </form>
-<p class="fraco" id="aviso" role="status"></p>
+<p class="tf-muted" id="aviso" role="status"></p>
+</main>
 <script type="module">
   // The "Formulário" example (F2 T12.1): the whole form goes as one request with the revision it was filled from; the
   // page says "salvo" only with the board's answer, after it wrote the flash (D8). The fields come from the board's
@@ -42,6 +62,9 @@
   // form filled before another tab saved is refused as a conflict, and never writes over that save.
   import { connect } from '/_devui/v1.js';
   const $ = (id) => document.getElementById(id), dev = await connect();
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema); // the theme changed with the page open
   const campos = ['nome', 'intervalo_s', 'limite_c', 'alarme'];
   let atual = null, rev = null, revForm = null, editando = false;
   const preencher = () => {
@@ -95,3 +118,5 @@
     }
   };
 </script>
+</body>
+</html>

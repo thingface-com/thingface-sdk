@@ -1,40 +1,60 @@
 <!doctype html>
 <html lang="pt-BR">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Estado da placa</title>
+<!-- ThingFace's colors, letter and pieces (docs/aparencia.md): served by the cloud, they take no room in the firmware -->
+<script>
+(function () {
+  // the theme, before anything is painted: the portal and the app put it in the address
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
 <style>
-  :root { color-scheme: light dark; --fundo: #fff; --texto: #1d1d1f; --fraco: #6b6b70; --borda: #d8d8dc; --ok: #1a7f37; --velho: #b42318; --velho-fundo: #fdecea; }
-  @media (prefers-color-scheme: dark) { :root { --fundo: #161618; --texto: #ececf0; --fraco: #a0a0a8; --borda: #3a3a40; --ok: #4ac26b; --velho: #ff8a80; --velho-fundo: #3b1d1b; } }
-  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: var(--fundo); color: var(--texto); max-width: 44rem; }
-  h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
-  #frescor { padding: .5rem .75rem; border-radius: 6px; border: 1px solid var(--borda); margin: .5rem 0 1rem; }
-  #frescor[data-frescor="atual"] { border-color: var(--ok); }
-  #frescor[data-frescor="velho"] { border-color: var(--velho); background: var(--velho-fundo); color: var(--velho); font-weight: 600; }
   table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--borda); vertical-align: top; }
-  th { font-weight: 500; color: var(--fraco); width: 38%; }
-  table.velho td { color: var(--fraco); text-decoration: line-through; text-decoration-color: var(--velho); }
-  fieldset { border: 1px solid var(--borda); border-radius: 6px; margin: 1rem 0; }
-  input[type=range] { width: 60%; vertical-align: middle; }
-  .fraco { color: var(--fraco); }
+  th, td { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--tf-border); vertical-align: top; overflow-wrap: anywhere; }
+  tr:last-child > * { border-bottom: 0; }
+  th { font-weight: 500; color: var(--tf-text-muted); width: 40%; }
+  #frescor[data-frescor="nenhum"] { border-color: var(--tf-border); background: var(--tf-surface); }
+  #frescor[data-frescor="velho"] { color: var(--tf-danger); font-weight: 600; }
+  table.velho td { color: var(--tf-text-muted); text-decoration: line-through; text-decoration-color: var(--tf-danger); }
 </style>
-<h1>Estado da placa</h1>
-<p>Canal: <strong id="canal">?</strong> <span class="fraco" id="papel"></span></p>
-<p id="frescor" data-frescor="nenhum" role="status">Aguardando o primeiro retrato da placa…</p>
+</head>
+<body>
+<main class="tf-page">
+<header>
+  <h1 class="tf-title">Estado da placa</h1>
+  <p class="tf-muted">Canal: <strong id="canal">?</strong> <span id="papel"></span></p>
+</header>
+<p class="tf-note" id="frescor" data-frescor="nenhum" role="status">Aguardando o primeiro retrato da placa…</p>
+<section class="tf-card">
 <table id="tabela"><tbody id="campos"></tbody></table>
-<fieldset>
-  <legend>Brilho do LED</legend>
-  <input type="range" id="brilho" min="0" max="100" step="1" value="0" aria-label="Brilho em %">
-  <output id="valor" for="brilho">0</output>%
-  <button id="aplicar" disabled>Aplicar</button>
-  <span id="envio" role="status"></span>
-  <p class="fraco" id="aviso"></p>
-</fieldset>
+</section>
+<section class="tf-card" role="group" aria-labelledby="t-brilho">
+  <div class="tf-row">
+    <h2 class="tf-heading" id="t-brilho">Brilho do LED</h2>
+    <span><output id="valor" for="brilho">0</output>%</span>
+  </div>
+  <input class="tf-range" type="range" id="brilho" min="0" max="100" step="1" value="0" aria-label="Brilho em %">
+  <div class="tf-row">
+    <button class="tf-button tf-button-primary" id="aplicar" disabled>Aplicar</button>
+    <span id="envio" role="status"></span>
+  </div>
+  <p class="tf-muted" id="aviso"></p>
+</section>
+</main>
 <script type="module">
   import { connect } from '/_devui/v1.js';
   const $ = (id) => document.getElementById(id);
   const dev = await connect();
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema); // the theme changed with the page open
   // The last portrait and when it arrived. Its age is measured with this tab's own clock from that arrival, never by
   // comparing the board's time with this one: a stalled owner task sends nothing, and the page must say so.
   let ultimo = null, chegou = 0;
@@ -66,6 +86,7 @@
     const quando = `nº ${ultimo.seq}, das ${hora(ultimo.hora || chegou)}${ultimo.hora ? ' (relógio da placa)' : ' (chegada, relógio deste navegador)'}`;
     const velho = idade > limite || dev.state !== 'online';
     f.dataset.frescor = velho ? 'velho' : 'atual';
+    f.className = velho ? 'tf-note tf-note-danger' : 'tf-note tf-note-ok';
     f.textContent = velho
       ? `VELHO: retrato ${quando}, recebido há ${dur(idade)}. ${dev.state !== 'online' ? 'Sem canal com a placa.' : `A placa não manda retrato novo (espera-se um a cada ${ultimo.periodo_s} s).`}`
       : `Atual: retrato ${quando}, recebido há ${idade} s.`;
@@ -111,3 +132,5 @@
     }
   };
 </script>
+</body>
+</html>
