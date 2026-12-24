@@ -12,8 +12,10 @@
   if (m) document.documentElement.dataset.theme = m[1];
 })();
 </script>
-<link rel="stylesheet" href="thingface-tokens.css">
-<link rel="stylesheet" href="thingface-ui.css">
+<!-- served by the cloud, so they take no room in the firmware; @1 follows our releases of the version 1 -->
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
 <style>
   /* only what is this page's own; every color is a variable of thingface-tokens.css */
   .grafico { display: block; width: 100%; height: 120px; }

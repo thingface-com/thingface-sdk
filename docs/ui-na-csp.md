@@ -11,9 +11,11 @@ As cores e o tema claro ou escuro estão em [Aparência](aparencia.md).
 
 - **Carregar os próprios arquivos** por caminho **relativo**: scripts (`<script src=js/app.js>`), módulos, folhas de
   estilo, imagens, fontes, áudio e vídeo do bundle.
+- **Usar as cores, a letra e os componentes do ThingFace** que a nuvem serve em `/_devui/lib/thingface-ui@1/`
+  ([Aparência](aparencia.md)), sem ocupar o firmware.
 - **Estilo embutido** (`style="..."` e `<style>`): permitido.
 - **Imagens e mídia** de `data:` e `blob:` (um gráfico desenhado na hora, um arquivo que a página gerou).
-- **Falar com a placa** pela lib, `/_devui/v1.js` (o único caminho absoluto aceito): `send`, `request`, `on`, o
+- **Falar com a placa** pela lib, `/_devui/v1.js` (só os caminhos absolutos de `/_devui/` são aceitos): `send`, `request`, `on`, o
   estado. A lib abre o canal na própria origem da página.
 - **Chamar por HTTPS os endereços de fora que o bundle declara** (até 4), e só eles: veja
   [Endereços de fora](#endereços-de-fora).
@@ -30,7 +32,8 @@ As cores e o tema claro ou escuro estão em [Aparência](aparencia.md).
 - **Caminho absoluto** (`/js/app.js`, `url(/fonte.woff2)`, `href="/"`): a nuvem recusa o upload do bundle que tem um
   fora de `/_devui/`. Use caminhos relativos.
 - **Rede fora da própria origem e dos endereços declarados**: `fetch` a outro site, CDN, fonte externa, analytics.
-  Scripts, estilos, imagens e fontes vão sempre dentro do bundle, mesmo com um endereço declarado.
+  Scripts, estilos, imagens e fontes vão dentro do bundle ou vêm de `/_devui/` (a lib e o `thingface-ui`), mesmo com um
+  endereço declarado.
 - **Cookies, `localStorage`, `sessionStorage`, IndexedDB e Cache Storage**: a página roda numa origem opaca (o
   `sandbox` sem `allow-same-origin`), e cada um desses lança `SecurityError`. Use `dev.storage`.
 - **Formulário que envia** (`form-action 'none'`): trate o envio em JavaScript e mande pela lib.

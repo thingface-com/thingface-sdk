@@ -5,11 +5,9 @@ barra do topo. Com as mesmas cores, ela parece parte do mesmo lugar. **Seguir es
 cor nenhuma, e um produto com marca própria pode usar as próprias cores. Mesmo assim, vale ler
 [O tema claro e o escuro](#o-tema-claro-e-o-escuro), que serve para qualquer paleta.
 
-## Em três passos
+## Em dois passos
 
-1. Copie para a pasta `web/` o [`thingface-tokens.css`](../visual/web/thingface-tokens.css) (as cores, nos dois temas) e, se
-   quiser os componentes prontos, o [`thingface-ui.css`](../visual/web/thingface-ui.css).
-2. Ponha isto no `<head>` do `index.html`, nesta ordem:
+1. Ponha isto no `<head>` do `index.html`, nesta ordem. Os arquivos de estilo vêm da nuvem e não ocupam nada no seu firmware:
 
    ```html
    <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,11 +17,15 @@ cor nenhuma, e um produto com marca própria pode usar as próprias cores. Mesmo
      if (m) document.documentElement.dataset.theme = m[1];
    })();
    </script>
-   <link rel="stylesheet" href="thingface-tokens.css">
-   <link rel="stylesheet" href="thingface-ui.css">
+   <link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+   <link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+   <link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
    ```
 
-3. No fim do `<body>`, depois do `connect()`, acompanhe a troca de tema com a página aberta. O `type="module"` é
+   O `thingface-tokens.css` são as cores, nos dois temas. Os outros dois são opcionais: o `thingface-fonts.css` é a letra, e o
+   `thingface-ui.css`, os [componentes prontos](#os-componentes-prontos).
+
+2. No fim do `<body>`, depois do `connect()`, acompanhe a troca de tema com a página aberta. O `type="module"` é
    obrigatório por causa do `import`:
 
    ```html
@@ -54,6 +56,35 @@ Abra `http://127.0.0.1:8787/`: a placa simulada fica no painel da direita, onde 
 e clique em "trocar"). O simulador não põe o `#theme=` no
 endereço: nele, o tema chega só depois do `connect()`. Para testar o `<script>` do `<head>`,
 abra a interface pelo portal.
+
+## As versões do link
+
+| No link | O que chega | Quando usar |
+|---|---|---|
+| `thingface-ui@1` | A versão 1 mais nova que publicamos | O padrão. Se ajustarmos uma cor, a sua interface acompanha, sem você publicar nada |
+| `thingface-ui@1.0.0` | Sempre os mesmos bytes | Quando nada pode mudar sem você ver antes |
+
+- **Dentro da versão 1, nenhuma variável nem classe some.** Um valor pode mudar, e um nome novo pode entrar. O que quebraria a
+  sua página vira `thingface-ui@2`, e o `@1` continua no ar.
+- **Só existem esses dois formatos.** `thingface-ui@1.0` ou um link sem versão respondem 404.
+- **No [modo local](modo-local.md) o link não funciona:** a página vem da placa, que não tem esses arquivos. Se a sua
+  interface também abre assim, [copie os arquivos](#copiar-os-arquivos).
+
+As versões que existem estão em [`visual/versions.json`](../visual/versions.json).
+
+### Copiar os arquivos
+
+Copie da pasta [`visual/thingface-ui`](../visual/thingface-ui) para a sua pasta `web/` os arquivos que usar e troque os links
+por caminhos relativos:
+
+```html
+<link rel="stylesheet" href="thingface-tokens.css">
+<link rel="stylesheet" href="thingface-ui.css">
+```
+
+Os dois ocupam cerca de 4 KB no pacote, já comprimidos. A letra pesa mais: cada peso da Sans custa de 22 a 25 KB, e o da Mono,
+15 KB. Se a levar, copie o `thingface-fonts.css`, só os `.woff2` dos pesos que usar e o `LICENSE`, que traz a licença da fonte, com o
+nome `LICENSE.txt` (o `devui pack` recusa arquivo sem extensão). Apague do CSS os `@font-face` dos que ficaram de fora.
 
 ## O tema claro e o escuro
 
@@ -201,15 +232,16 @@ erro: num gráfico, uma linha vermelha parece defeito.
 | Sombra | cartão; o que flutua sobre a página | `--tf-shadow-1`, `--tf-shadow-2` |
 | Foco do teclado | anel de duas cores, em `box-shadow` | `--tf-focus-ring` |
 
-**A IBM Plex não vai no pacote.** Sem ela, a página usa a letra do sistema, e tudo bem: são as cores que fazem a maior
-parte do trabalho. Para a mesma letra do ThingFace, ponha os arquivos `.woff2` na pasta `web/` e declare o `@font-face` com
-caminho relativo. Cada peso da Sans custa de 22 a 25 KB no firmware, e cada um da Mono, cerca de 15 KB (medido nos arquivos
-latinos que o portal usa). Uma fonte de outro endereço não carrega ([A interface dentro da CSP](ui-na-csp.md)).
+**A letra vem do `thingface-fonts.css`:** IBM Plex Sans nos pesos 400, 500 e 600 e IBM Plex Mono no 400, com os caracteres
+latinos. O navegador baixa só os pesos que a página usa, de 15 a 25 KB cada um, e pode baixá-los de novo a cada abertura,
+porque a interface roda isolada. Se ela é muito aberta pela rede do celular, dispense a letra: sem esse arquivo, a página usa a letra do
+sistema, e tudo bem: são as cores que fazem a maior parte do trabalho. Uma fonte de outro endereço, como o Google Fonts, não
+carrega ([A interface dentro da CSP](ui-na-csp.md)).
 
 ## Os componentes prontos
 
-O `thingface-ui.css` traz só classes, sem JavaScript. Copie o arquivo inteiro, ou o primeiro bloco (o da página) e os que
-usar.
+O `thingface-ui.css` traz só classes, sem JavaScript. Se preferir copiar, leve o arquivo inteiro, ou o primeiro bloco (o da
+página) e os que usar.
 
 | Classe | O que é |
 |---|---|
@@ -254,8 +286,6 @@ modo.addEventListener('click', (e) => {
   if (escolhido) for (const b of modo.children) b.setAttribute('aria-pressed', String(b === escolhido));
 });
 ```
-
-Os dois arquivos juntos ocupam cerca de 4 KB no pacote, já comprimidos.
 
 ## Com a cor da sua marca
 

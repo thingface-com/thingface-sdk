@@ -1,4 +1,4 @@
-<!-- pt-BR: d64c808da9c8b451 -->
+<!-- pt-BR: ecae431efdb572ca -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The interface inside the CSP
 
@@ -13,9 +13,11 @@ fits inside them, so the interface works on the first try. The colors and the li
 
 - **Load its own files** by **relative** path: scripts (`<script src=js/app.js>`), modules, stylesheets, images, fonts,
   audio and video of the bundle.
+- **Use ThingFace's colors, typeface and components**, which the cloud serves at `/_devui/lib/thingface-ui@1/`
+  ([Appearance](aparencia.md)), taking no room in the firmware.
 - **Inline style** (`style="..."` and `<style>`): allowed.
 - **Images and media** from `data:` and `blob:` (a chart drawn on the spot, a file the page made).
-- **Talk to the board** through the lib, `/_devui/v1.js` (the only absolute path accepted): `send`, `request`, `on`,
+- **Talk to the board** through the lib, `/_devui/v1.js` (only the absolute paths of `/_devui/` are accepted): `send`, `request`, `on`,
   the state. The lib opens the channel at the page's own origin.
 - **Call over HTTPS the outside addresses the bundle declares** (up to 4), and only them: see
   [Outside addresses](#outside-addresses).
@@ -33,7 +35,8 @@ fits inside them, so the interface works on the first try. The colors and the li
 - **An absolute path** (`/js/app.js`, `url(/font.woff2)`, `href="/"`): the cloud refuses the upload of a bundle that
   has one outside `/_devui/`. Use relative paths.
 - **Network outside its own origin and the declared addresses**: `fetch` to another site, a CDN, an external font,
-  analytics. Scripts, styles, images and fonts always go inside the bundle, even with an address declared.
+  analytics. Scripts, styles, images and fonts go inside the bundle or come from `/_devui/` (the lib and `thingface-ui`),
+  even with an address declared.
 - **Cookies, `localStorage`, `sessionStorage`, IndexedDB and the Cache Storage**: the page runs in an opaque origin
   (the `sandbox` without `allow-same-origin`), and each of them throws `SecurityError`. Use `dev.storage`.
 - **A form that submits** (`form-action 'none'`): handle the submission in JavaScript and send it through the lib.

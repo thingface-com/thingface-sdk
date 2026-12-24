@@ -1,4 +1,4 @@
-<!-- pt-BR: 6792a0bb304b8389 -->
+<!-- pt-BR: 5cdc7265df9166c1 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Appearance: ThingFace's colors in your interface
 
@@ -7,11 +7,10 @@ bar. With the same colors, it looks like part of the same place. **Following thi
 check colors, and a product with its own brand can use its own. Even so, read [The light and the dark theme](#the-light-and-the-dark-theme),
 which holds for any palette.
 
-## In three steps
+## In two steps
 
-1. Copy into the `web/` folder [`thingface-tokens.css`](../visual/web/thingface-tokens.css) (the colors, in both themes) and,
-   if you want the ready-made components, [`thingface-ui.css`](../visual/web/thingface-ui.css).
-2. Put this in the `<head>` of `index.html`, in this order:
+1. Put this in the `<head>` of `index.html`, in this order. The style files come from the cloud and take no room in your
+   firmware:
 
    ```html
    <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,11 +20,15 @@ which holds for any palette.
      if (m) document.documentElement.dataset.theme = m[1];
    })();
    </script>
-   <link rel="stylesheet" href="thingface-tokens.css">
-   <link rel="stylesheet" href="thingface-ui.css">
+   <link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+   <link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+   <link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
    ```
 
-3. At the end of the `<body>`, after `connect()`, follow a change of theme while the page is open. The `import` requires
+   `thingface-tokens.css` is the colors, in both themes. The other two are optional: `thingface-fonts.css` is the typeface, and
+   `thingface-ui.css`, the [ready-made components](#the-ready-made-components).
+
+2. At the end of the `<body>`, after `connect()`, follow a change of theme while the page is open. The `import` requires
    `type="module"`:
 
    ```html
@@ -57,6 +60,36 @@ Open `http://127.0.0.1:8787/`: the simulated board is in the panel on the right,
 it and click "trocar"). The simulator does not
 put `#theme=` in the address: there, the theme comes only after `connect()`. To test the `<script>` in the `<head>`,
 open the interface in the portal.
+
+## The link's versions
+
+| In the link | What you get | When to use it |
+|---|---|---|
+| `thingface-ui@1` | The newest version 1 we have published | The default. If we adjust a color, your interface follows, and you publish nothing |
+| `thingface-ui@1.0.0` | Always the same bytes | When nothing may change without you seeing it first |
+
+- **Inside version 1, no variable or class goes away.** A value may change, and a new name may come in. Whatever would break
+  your page becomes `thingface-ui@2`, and `@1` stays up.
+- **These are the only two forms.** `thingface-ui@1.0`, or a link with no version, answers 404.
+- **In [local mode](modo-local.md) the link does not work:** the page comes from the board, which does not have these files. If
+  your interface opens that way too, [copy the files](#copying-the-files).
+
+The versions there are, in [`visual/versions.json`](../visual/versions.json).
+
+### Copying the files
+
+Copy from the [`visual/thingface-ui`](../visual/thingface-ui) folder into your `web/` folder the files you use, and change the
+links to relative paths:
+
+```html
+<link rel="stylesheet" href="thingface-tokens.css">
+<link rel="stylesheet" href="thingface-ui.css">
+```
+
+The two take about 4 KB in the package, already compressed. The typeface weighs more: each weight of the Sans costs 22 to 25 KB,
+and the one of the Mono, 15 KB. If you take it, copy `thingface-fonts.css`, only the `.woff2` files of the weights you use and
+`LICENSE`, which has the font's license, under the name `LICENSE.txt` (`devui pack` refuses a file with no extension). Delete
+from the CSS the `@font-face` of the ones left out.
 
 ## The light and the dark theme
 
@@ -201,15 +234,17 @@ line looks like a fault.
 | Shadow | card; what floats over the page | `--tf-shadow-1`, `--tf-shadow-2` |
 | Keyboard focus | a ring of two colors, as a `box-shadow` | `--tf-focus-ring` |
 
-**IBM Plex does not come in the package.** Without it, the page uses the system's typeface, and that is fine: the colors do
-most of the work. For the same typeface as ThingFace, put the `.woff2` files in the `web/` folder and declare the
-`@font-face` with a relative path. Each weight of the Sans costs 22 to 25 KB in the firmware, and each one of the Mono
-about 15 KB (measured on the Latin files the portal uses). A font from another address does not load ([The interface inside the CSP](ui-na-csp.md)).
+**The typeface comes from `thingface-fonts.css`:** IBM Plex Sans in the weights 400, 500 and 600 and IBM Plex Mono in 400, with
+the Latin characters. The browser downloads only the weights the page uses, 15 to 25 KB each, and may download them again
+every time the page opens, because the interface runs isolated. If yours is often opened over mobile data, leave the typeface
+out: without that file, the page
+uses the system's typeface, and that is fine: the colors do most of the work. A font from another address, such as Google
+Fonts, does not load ([The interface inside the CSP](ui-na-csp.md)).
 
 ## The ready-made components
 
-`thingface-ui.css` brings only classes, no JavaScript. Copy the whole file, or the first block (the page) and the
-ones you use.
+`thingface-ui.css` brings only classes, no JavaScript. If you would rather copy, take the whole file, or the first
+block (the page) and the ones you use.
 
 | Class | What it is |
 |---|---|
@@ -254,8 +289,6 @@ mode.addEventListener('click', (e) => {
   if (chosen) for (const b of mode.children) b.setAttribute('aria-pressed', String(b === chosen));
 });
 ```
-
-The two files together take about 4 KB in the package, already compressed.
 
 ## With your brand's color
 

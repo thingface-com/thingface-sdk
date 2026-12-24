@@ -17,3 +17,6 @@ repository, third_party/rtc/, with the commit and the SHA-256 of each file in OR
   https://github.com/paullouisageneau/libdatachannel and https://github.com/paullouisageneau/libjuice;
 - usrsctp, Copyright (c) Randall Stewart, Michael Tuexen and others, under the 3-clause BSD licence;
 - plog, Copyright (c) Sergey Podobry, under the MIT License.
+
+The interface package thingface-ui (visual/thingface-ui/) includes the Latin subset of the IBM Plex fonts (ibm-plex-*.woff2), Copyright 2017 IBM
+Corp. with Reserved Font Name "Plex", under the SIL Open Font License 1.1 (see LICENSE in that folder).

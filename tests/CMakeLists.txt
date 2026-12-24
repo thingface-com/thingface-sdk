@@ -289,6 +289,8 @@ if(Python3_FOUND)
     else()
         message(STATUS "qr_decode: sem o OpenCV (cv2) e o numpy no Python, o teste não é registrado")
     endif()
+    # visual/thingface-ui, served by the cloud by version (docs/aparencia.md): the files are the version's, and a major loses no name
+    add_test(NAME visual_versions COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_visual.py)
     # devui_wifi's page (tools/wifi_page.py): the gzip in wifi_setup_page.c is page/index.html as it is, within budget
     add_test(NAME wifi_page COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/wifi_page.py --check)
     # the copy of the lib the board serves in the local mode (F3 T9.2): its gzip is the file of its SHA-256

@@ -1,4 +1,4 @@
-<!-- pt-BR: 041ecaca4590cb06 -->
+<!-- pt-BR: 71c3d6e7d2fbb6c7 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -19,7 +19,8 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
 ### Documentation
 
 - **[Appearance](aparencia.md):** an optional guide to ThingFace's colors, in the light and the dark theme, so the device's
-  interface matches the portal and the app, with two CSS files ready to copy and an example page
+  interface matches the portal and the app, with the colors, the typeface and the components served by the cloud, by
+  version (`/_devui/lib/thingface-ui@1/`), taking no room in the firmware, and an example page
   ([`visual/web`](../visual/web/index.html)). It also explains how to get the theme before the page is painted, from the
   `#theme=` in the address.
 

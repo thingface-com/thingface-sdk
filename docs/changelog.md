@@ -17,7 +17,8 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 ### Documentação
 
 - **[Aparência](aparencia.md):** guia opcional das cores do ThingFace, nos temas claro e escuro, para a interface do
-  dispositivo combinar com o portal e o aplicativo, com dois arquivos de CSS prontos para copiar e uma página de exemplo
+  dispositivo combinar com o portal e o aplicativo, com as cores, a letra e os
+  componentes servidos pela nuvem, por versão (`/_devui/lib/thingface-ui@1/`), sem ocupar o firmware, e uma página de exemplo
   ([`visual/web`](../visual/web/index.html)). Conta também como saber o tema antes de a página aparecer, pelo `#theme=` do
   endereço.
 
