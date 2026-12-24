@@ -115,6 +115,8 @@ extern "C" {
 #define DEVUI_F_STATE 0x10u
 #define DEVUI_F_REQUEST 0x20u
 #define DEVUI_F_REPLY 0x40u
+#define DEVUI_F_READ_ONLY 0x80u /* P91: with REPLY only, device to cloud: this answer did nothing. The receiver here
+                                 * ignores it (it is not in DEVUI_F_DEFINED), as every receiver before the P91 does */
 #define DEVUI_F_DEFINED 0x7Fu
 
 /* Sessions (§3.2) */

@@ -96,7 +96,8 @@ de assinatura ou de sentido, e só entram adições compatíveis. As funções n
 (na 1.2); `devui_audit` (26/10); `devui_session_close` e `devui_call` (27/10); `devui_local_secret`,
 `devui_local_secret_renew`, `devui_vault_psk_text`, `devui_vault_reset` e `devui_vault_enroll` (31/10);
 `devui_db_request`, `devui_db_insert`, `devui_db_update`, `devui_db_delete`, `devui_db_find`, `devui_db_aggregate`,
-`devui_db_queue` e `devui_get_prefs` (10/11). E os campos, eventos e constantes que vieram com elas: `session_kind` e
+`devui_db_queue` e `devui_get_prefs` (10/11); `devui_fetch` e `devui_fetch_get` (19/12); `devui_reply_read_only`
+(24/12). E os campos, eventos e constantes que vieram com elas: `session_kind` e
 `prefs` em `devui_event_t`, `kind` em `devui_session_info_t`, `provision_token` e `bundle_sig` (antes reservados),
 `vault` e `manual_tz` em `devui_config_t`, os eventos `DEVUI_EV_PAIR_CODE_ACCEPTED` e `DEVUI_EV_PREFS`. Na biblioteca
 Arduino, cada uma ganhou o método de mesmo nome ([A biblioteca Arduino](arduino.md)). Uma quebra pede uma v2, servida ao

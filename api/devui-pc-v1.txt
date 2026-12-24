@@ -148,6 +148,7 @@ devui.h: function devui_on_message | void devui_on_message(void (*cb)(const devu
 devui.h: function devui_on_event | void devui_on_event(void (*cb)(const devui_event_t *ev, void *ctx), void *ctx);
 devui.h: function devui_send | devui_err_t devui_send(uint16_t session, const void *data, size_t len, uint32_t flags);
 devui.h: function devui_reply | devui_err_t devui_reply(const devui_msg_t *req, const void *data, size_t len);
+devui.h: function devui_reply_read_only | devui_err_t devui_reply_read_only(const devui_msg_t *req, const void *data, size_t len);
 devui.h: function devui_session_info | devui_err_t devui_session_info(uint16_t session, devui_session_info_t *out);
 devui.h: function devui_status | devui_status_t devui_status(void);
 devui.h: function devui_pair_begin | devui_err_t devui_pair_begin(void);

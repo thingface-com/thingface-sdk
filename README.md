@@ -20,7 +20,7 @@ they are out of date, a public symbol has no comment, a link or an anchor is bro
 one or cite one the page does not have (`tests/test_docs.py`, in `ctest`); `--site DIR` builds the static site,
 `DIR/pt-BR/<major>.<minor>/`. Standard library only.
 
-The API is `ports/esp-idf/devui/include/devui.h`: twelve functions in the F1, 29 today (plus the diagnostic
+The API is `ports/esp-idf/devui/include/devui.h`: twelve functions in the F1, 32 today (plus the diagnostic
 `devui_device_id`), each with its errors. One rule to know before
 answering a page's request (`devui_reply`) outside its callback: a request is answered only on the connection it came
 on. Keep a copy of the message's `session`, `id`, `flags` and `conn`; after a reconnection the request's id would name

@@ -320,10 +320,39 @@ their text is what identifies them.
 **Use the colors, not ThingFace's identity.** The ThingFace name and logo do not go in your interface, and it must not
 imitate the service's screens, such as the sign-in one. People need to know that the screen belongs to your product.
 
+## With the board offline
+
+The interface opens from the cloud's copy even with the board turned off, so it may look alive. ThingFace tells the person
+for you: the portal, the app, the guest link and the public page show, **above the interface**, a strip that says the device
+is offline and, except on the public page, since when. You do not need to write that notice, nor put it on your page: the
+person would see two.
+
+What only your interface can do stays with it:
+
+- **disable the controls**, because no command reaches the board;
+- **mark the values that are now old**, for example with `tf-muted` or with the time of the last reading.
+
+```js
+const update = () => {
+  const can = dev.state === 'online' && dev.user.canSend; // a reader only watches
+  for (const c of document.querySelectorAll('button, input')) c.disabled = !can;
+};
+dev.on('state', update);
+dev.on('user', update);
+update(); // the state right now
+```
+
+The strip does not show in two cases. There, the notice is your page's:
+
+- **in the [local mode](modo-local.md)**, where the board itself serves the page and nothing of ThingFace is around it;
+- **in an application with several devices**, where only your page can show which one is offline.
+
+With `dev.transport === 'local'`, the page knows it is in the local mode.
+
 ## Before publishing
 
 - Open the interface in the portal and in the app, in the light and in the dark theme.
 - Change the theme with the page open: everything changes, with no reload.
 - Look for colors written by hand (`#fff`, `black`) in your CSS and SVGs. They are the ones that vanish in one of the themes.
-- Turn the board off: the page says "Offline" in words, and the controls are disabled.
+- Turn the board off: the controls are disabled, and ThingFace's strip shows above the interface.
 - Look at it on a screen 360 px wide: nothing scrolls sideways.

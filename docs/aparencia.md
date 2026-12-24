@@ -317,10 +317,39 @@ identifica é o texto.
 **Use as cores, não a identidade do ThingFace.** O nome e o logotipo do ThingFace não vão na sua interface, e ela não deve
 imitar as telas do serviço, como a de entrar na conta. Quem usa precisa saber que aquela tela é do seu produto.
 
+## Com a placa offline
+
+A interface abre da cópia da nuvem mesmo com a placa desligada, e por isso pode parecer viva. O ThingFace avisa por você:
+o portal, o aplicativo, o link de convidado e a página pública mostram, **acima da interface**, uma tarja que diz que o
+dispositivo está offline e, fora da página pública, desde quando. Você não precisa escrever esse aviso, nem colocá-lo na
+sua página: a pessoa veria dois.
+
+O que só a sua interface sabe fazer continua com ela:
+
+- **desabilitar os controles**, porque nenhum comando chega à placa;
+- **marcar os valores que ficaram antigos**, por exemplo com `tf-muted` ou com a hora da última leitura.
+
+```js
+const liberar = () => {
+  const pode = dev.state === 'online' && dev.user.canSend; // um leitor só olha
+  for (const c of document.querySelectorAll('button, input')) c.disabled = !pode;
+};
+dev.on('state', liberar);
+dev.on('user', liberar);
+liberar(); // o estado de agora
+```
+
+A tarja não aparece em dois casos. Neles, o aviso é da sua página:
+
+- **no [modo local](modo-local.md)**, em que a própria placa serve a página e não há nada do ThingFace em volta;
+- **numa aplicação com vários dispositivos**, em que só a sua página sabe mostrar qual deles está offline.
+
+Com `dev.transport === 'local'`, a página sabe que está no modo local.
+
 ## Antes de publicar
 
 - Abra a interface pelo portal e pelo aplicativo, no tema claro e no escuro.
 - Troque o tema com a página aberta: tudo muda, sem recarregar.
 - Procure cores escritas à mão (`#fff`, `black`) no seu CSS e nos SVG. São elas que somem num dos temas.
-- Desligue a placa: a página diz "Offline" com a palavra, e os controles ficam desabilitados.
+- Desligue a placa: os controles ficam desabilitados, e a tarja do ThingFace aparece acima da interface.
 - Veja numa tela de 360 px de largura: nada rola de lado.

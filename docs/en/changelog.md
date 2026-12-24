@@ -1,4 +1,4 @@
-<!-- pt-BR: 37d6438177076703 -->
+<!-- pt-BR: cc6e6eb535eaeeb0 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -9,8 +9,13 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
-## Not versioned yet
+## 1.31.0 (24/12/2026), protocol 1.2
 
+- **The answer that only reads: `devui_reply_read_only`** (`DevUI.replyReadOnly` on Arduino, `reply_read_only` in Rust), on
+  the ESP32, on the ESP8266 and on a computer. A board that only read, and did nothing, answers with it, and the call of the
+  API or of another board leaves no record in the device's events: asking for the state every minute no longer hides the
+  commands. **Never use it for a request that did something.** `devui_reply` did not change, and an older firmware goes on
+  the same ([The answer that only reads](confirmacao.md#the-answer-that-only-reads)).
 - **CLI:** `devui app` publishes, releases in parts and withdraws the versions of an **Application Product**, the single
   UI of several devices of the same client ([the CLI](cli.md#devui-app)).
 - **CLI:** `devui publish --min-firmware V` publishes the UI only to boards on firmware V or newer; the others keep the
@@ -23,6 +28,8 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
   version (`/_devui/lib/thingface-ui@1/`), taking no room in the firmware, and an example page
   ([`visual/web`](../visual/web/index.html)). It also explains how to get the theme before the page is painted, from the
   `#theme=` in the address.
+- **Board offline:** the portal, the links and the app show, above the interface, the strip that says the device is
+  offline. What stays with your page is in [Appearance](aparencia.md#with-the-board-offline).
 - **Examples:** the pages of `led`, `ola`, `formulario`, `painel`, `ota`, `estado-da-placa`, `wifi-celular`,
   `app-duas-placas` and `computador` use those colors and follow the person's theme. What they do has not changed.
 

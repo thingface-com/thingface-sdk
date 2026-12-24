@@ -112,6 +112,7 @@ field Request.id | id: u32
 field Request.flags | flags: u8
 field Request.conn | conn: u32
 fn reply | pub fn reply(req: &Request, data: &[u8]) -> Result<()>
+fn reply_read_only | pub fn reply_read_only(req: &Request, data: &[u8]) -> Result<()>
 enum OfflineReason | #[non_exhaustive] pub enum OfflineReason
 derive OfflineReason.Debug | Debug
 derive OfflineReason.Clone | Clone
@@ -240,6 +241,7 @@ method Message::text | pub fn text(&self) -> Option<&str>
 method Message::is_request | pub fn is_request(&self) -> bool
 method Message::wants_ack | pub fn wants_ack(&self) -> bool
 method Message::reply | pub fn reply(&self, data: &[u8]) -> Result<()>
+method Message::reply_read_only | pub fn reply_read_only(&self, data: &[u8]) -> Result<()>
 method Message::request | pub fn request(&self) -> Request
 type LogFn | type LogFn = dyn Fn(Level, &str) + Send + Sync;
 type MsgFn | type MsgFn = dyn Fn(&Message<'_>) + Send + Sync;

@@ -758,6 +758,10 @@ def pagina_local(t):
     i = a.manda(0x20, b"pergunta", 0x24)
     q = a.quadro(0x20)
     assert (q[1], q[3], q[4]) == (0x44, i, b"pergunta"), q
+    p.cmd("eco 2")  # the answer that only read: to a local tab, as any other
+    i = a.manda(0x20, b"estado?", 0x24)
+    q = a.quadro(0x20)
+    assert (q[1], q[3], q[4]) == (0x44, i, b"estado?"), q
     c.sessao(3)
     p.espera("ev SESSION_OPEN s=3")
     assert p.cmd("enviar 0 a todos") == "0"
@@ -874,6 +878,10 @@ def cofre(t):
     assert p.espera("msg 4 ").endswith(" pergunta")
     f, _, _, m, _ = c.mensagem()
     assert f == E2E | 0x40 and aba.abre(m, f) == (4, b"pergunta"), f
+    p.cmd("eco 2")  # the answer that only read: sealed as any other
+    c.dado(4, aba.sela("estado?".encode(), flags=0x20), flags=E2E | 0x20)
+    f, _, _, m, _ = c.mensagem()
+    assert f == E2E | 0x40 and aba.abre(m, f) == (4, b"estado?"), f
     # for all: one copy for each session, each with its keys; the largest, less what the seal takes
     c.sessao(5, papel=2)
     outra = Aba(did, psk)
@@ -1167,6 +1175,47 @@ def quadro_antes_da_hora(t):
     n.antes = b""
     n.conexao(20)
     p.espera("ev ONLINE", 20)
+
+
+@cenario
+def resposta_so_leitura(t):
+    """devui_reply_read_only (P91, spec §3.1): the mark in every piece of the answer, and in nothing else."""
+    n = t.nuvem()
+    p = t.programa(n)
+    c = n.conexao()
+    p.espera("ev ONLINE")
+    c.sessao(2)
+    p.espera("ev SESSION_OPEN s=2")
+
+    def resposta():
+        marcas, corpo = [], b""
+        while True:
+            _, f, s, i, b = c.espera(0x20)
+            marcas.append(f)
+            corpo += b
+            if not f & 1:
+                return marcas, s, i, corpo
+
+    p.cmd("eco 2")
+    i = c.dado(2, b"estado?", 0x24)
+    assert resposta() == ([0xC4], 2, i, b"estado?")
+    grande = bytes(range(256)) * 78
+    i = c.dado(2, grande, 0x20)
+    marcas, s, rid, corpo = resposta()
+    assert (s, rid, corpo) == (2, i, grande) and len(marcas) > 2 and set(marcas[:-1]) == {0xC1} and marcas[-1] == 0xC0, marcas
+    # the others go as before
+    assert p.cmd("enviar 2 aviso") == "0" and resposta()[0] == [0x04]
+    p.cmd("eco 1")
+    c.dado(2, b"abrir", 0x24)
+    assert resposta()[0] == [0x44]
+    # kept, and answered after the callback; refused as devui_reply is
+    p.cmd("eco 0")
+    i = c.dado(2, b"estado?", 0x24)
+    p.espera("msg 2 ")
+    while p.espera("msg 2 ").split(" ")[2] != str(i):
+        pass
+    assert p.cmd("responder-leitura fechado") == "0" and resposta() == ([0xC4], 2, i, b"fechado")
+    assert p.cmd("parar") == "0" and p.cmd("responder-leitura tarde") == E["STALE"]
 
 
 @cenario

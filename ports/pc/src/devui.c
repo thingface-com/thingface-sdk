@@ -2318,12 +2318,24 @@ devui_err_t devui_send(uint16_t session, const void *data, size_t len, uint32_t 
     return queue_out(N_SEND, 0, session, 0, (uint8_t)(flags & (DEVUI_F_TEXT | DEVUI_F_STATE)), data, len);
 }
 
-devui_err_t devui_reply(const devui_msg_t *req, const void *data, size_t len)
+/* devui_reply and devui_reply_read_only: mark is 0 or DEVUI_F_READ_ONLY (P91), which a local tab never gets */
+static devui_err_t reply_out(const devui_msg_t *req, const void *data, size_t len, uint8_t mark)
 {
     if (!ready() || req == NULL || (req->flags & DEVUI_F_REQUEST) == 0 || (data == NULL && len > 0)) {
         return DEVUI_E_INVALID_ARG;
     }
-    return queue_out(N_REPLY, req->conn, req->session, req->id, (uint8_t)(req->flags & DEVUI_F_TEXT), data, len);
+    return queue_out(N_REPLY, req->conn, req->session, req->id, (uint8_t)((req->flags & DEVUI_F_TEXT) | mark), data,
+                     len);
+}
+
+devui_err_t devui_reply(const devui_msg_t *req, const void *data, size_t len)
+{
+    return reply_out(req, data, len, 0);
+}
+
+devui_err_t devui_reply_read_only(const devui_msg_t *req, const void *data, size_t len)
+{
+    return reply_out(req, data, len, DEVUI_F_READ_ONLY);
 }
 
 devui_err_t devui_session_info(uint16_t session, devui_session_info_t *out)

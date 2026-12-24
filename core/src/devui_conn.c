@@ -775,7 +775,8 @@ static int vault_enqueue(devui_conn_t *c, devui_vault_sess_t *s, uint8_t hflags,
 
 /* devui_conn_send and devui_conn_reply in the vault mode: a session READY only; a broadcast is one MSG per session
  * READY (each has its keys), all or none (the queue's room is checked for all first; the quota counts them as one
- * message of their bytes). TEXT and STATE go inside (iflags), E2E (and REPLY) in the header. */
+ * message of their bytes). TEXT and STATE go inside (iflags), E2E (and REPLY) in the header; READ_ONLY goes in
+ * neither (P91). */
 static int vault_queue(devui_conn_t *c, uint8_t flags, bool reply, uint16_t session, uint32_t rid,
                        const uint8_t *data, size_t len)
 {
@@ -860,7 +861,9 @@ int devui_conn_reply(devui_conn_t *c, uint32_t conn, uint16_t session, uint32_t 
     if (conn != c->conn_seq || c->state != DEVUI_CONN_READY) {
         return DEVUI_ERR_STALE;
     }
-    return tx_queue(c, (uint8_t)((flags & DEVUI_F_TEXT) | DEVUI_F_REPLY), true, session, request_id, data, len);
+    /* READ_ONLY stays in the queue's item with the rest, so each piece carries it (P91, spec §3.1) */
+    return tx_queue(c, (uint8_t)((flags & (DEVUI_F_TEXT | DEVUI_F_READ_ONLY)) | DEVUI_F_REPLY), true, session,
+                    request_id, data, len);
 }
 
 /* --- downstream credit (spec §8) ---------------------------------------------------------------------------------- */

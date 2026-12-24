@@ -1,4 +1,4 @@
-<!-- pt-BR: 2783202b0f346d10 -->
+<!-- pt-BR: 9e72cac19d08c3e1 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The Arduino library
 
@@ -32,6 +32,7 @@ The method is the C function's name **without the `devui_` prefix, in camelCase*
 | `onEvent(cb, ctx)` | `devui_on_event` | the callback of the events (after `begin`'s handler, which puts the code on the serial) |
 | `send(session, data, len, flags)` | `devui_send` | sends to a tab, or to all (`DEVUI_ALL`) |
 | `reply(req, data, len)` | `devui_reply` | answers a request of the page |
+| `replyReadOnly(req, data, len)` | `devui_reply_read_only` | answers a request that only read: the call of the API or of another board leaves no record ([Confirmation](confirmacao.md#the-answer-that-only-reads)) |
 | `sessionInfo(session, &info)` | `devui_session_info` | whether the session is open, its role and its kind |
 | `status()` | `devui_status` | stopped, connecting or online |
 | `pairBegin()` | `devui_pair_begin` | asks for a pairing code |

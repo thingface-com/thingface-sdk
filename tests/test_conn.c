@@ -1289,6 +1289,68 @@ static void test_send_pieces_and_uplink_credit(void)
     free(c);
 }
 
+/* The answer that only read (P91, spec §3.1): READ_ONLY goes in every piece of a reply, whole, in pieces and held for
+ * the credit, never in the reply that did not ask for it, and never in a send, whatever its flags. */
+static void test_reply_read_only(void)
+{
+    devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
+    static const uint8_t msg[20] = {0};
+    uint8_t cr[8], b4[4];
+    size_t u = 0;
+    int i;
+    setup();
+    CHECK(DEVUI_F_READ_ONLY == 0x80);
+    CHECK(devui_conn_init(c, &hal, &cfg, &ev) == DEVUI_OK);
+    to_ready(c, 16, 30); /* 8 B of payload per frame; 30 B of uplink window */
+    open_session(c, 1, 3);
+    f.n_sent = 0;
+    CHECK(devui_conn_reply(c, c->conn_seq, 1, 77, DEVUI_F_TEXT | DEVUI_F_READ_ONLY, msg, 2) == DEVUI_OK);
+    CHECK(f.n_sent == 1 && sent_hdr(0).id == 77 && sent_hdr(0).flags == 0xC4);
+    f.n_sent = 0;
+    CHECK(devui_conn_reply(c, c->conn_seq, 1, 78, DEVUI_F_READ_ONLY, msg, 20) == DEVUI_OK);
+    CHECK(f.n_sent == 3);
+    for (i = 0; i < 3; i++) {
+        CHECK(sent_hdr(i).id == 78 && sent_hdr(i).flags == (uint8_t)(0xC0 | (i < 2 ? DEVUI_F_MORE : 0)));
+    }
+    /* no credit for these: they wait, and each goes out with its own flags */
+    f.n_sent = 0;
+    CHECK(devui_conn_reply(c, c->conn_seq, 1, 79, DEVUI_F_READ_ONLY, msg, 12) == DEVUI_OK);
+    CHECK(devui_conn_reply(c, c->conn_seq, 1, 80, 0, msg, 2) == DEVUI_OK && f.n_sent == 0);
+    devui_put_u32(b4, 22);
+    (void)devui_tlv_put(cr, sizeof cr, &u, DEVUI_TLV_CREDIT_BYTES, b4, 4);
+    feed(c, DEVUI_T_CREDIT, 0, 0, 0, cr, u);
+    CHECK(f.n_sent == 3 && sent_hdr(0).flags == 0xC1 && sent_hdr(1).flags == 0xC0 && sent_hdr(1).id == 79);
+    CHECK(sent_hdr(2).id == 80 && sent_hdr(2).flags == DEVUI_F_REPLY);
+    u = 0;
+    devui_put_u32(b4, 14);
+    (void)devui_tlv_put(cr, sizeof cr, &u, DEVUI_TLV_CREDIT_BYTES, b4, 4);
+    feed(c, DEVUI_T_CREDIT, 0, 0, 0, cr, u);
+    /* refused by the transport in the middle: the rest goes out later with the mark too */
+    f.n_sent = 0;
+    f.again_on = 1;
+    f.room = 16; /* one frame */
+    CHECK(devui_conn_reply(c, c->conn_seq, 1, 82, DEVUI_F_READ_ONLY, msg, 20) == DEVUI_OK && f.n_sent == 1);
+    f.room = 1000;
+    devui_conn_tick(c);
+    CHECK(f.n_sent == 3);
+    for (i = 0; i < 3; i++) {
+        CHECK(sent_hdr(i).id == 82 && sent_hdr(i).flags == (uint8_t)(0xC0 | (i < 2 ? DEVUI_F_MORE : 0)));
+    }
+    f.again_on = 0;
+    /* only TEXT and READ_ONLY pass in a reply, and in a send READ_ONLY never does, to one session nor to all */
+    u = 0;
+    devui_put_u32(b4, 20);
+    (void)devui_tlv_put(cr, sizeof cr, &u, DEVUI_TLV_CREDIT_BYTES, b4, 4);
+    feed(c, DEVUI_T_CREDIT, 0, 0, 0, cr, u);
+    f.n_sent = 0;
+    CHECK(devui_conn_reply(c, c->conn_seq, 1, 81, 0xFF, msg, 2) == DEVUI_OK && sent_hdr(0).flags == 0xC4);
+    CHECK(devui_conn_send(c, 1, DEVUI_F_TEXT | DEVUI_F_READ_ONLY, msg, 2) == DEVUI_OK);
+    CHECK(devui_conn_send(c, 0, DEVUI_F_STATE | DEVUI_F_READ_ONLY, msg, 2) == DEVUI_OK);
+    CHECK(f.n_sent == 3 && sent_hdr(1).flags == DEVUI_F_TEXT && sent_hdr(2).flags == DEVUI_F_STATE);
+    devui_conn_deinit(c);
+    free(c);
+}
+
 /* A request is answered only on the connection it came on (decision of 16/10, F1 T3.5): the cloud's ids are per
  * connection, so the reply of a request of the connection that ended, sent on the next one, would answer another
  * request there. The data callback reads the connection's number, the reply carries it, and the core refuses (nothing
@@ -7792,6 +7854,7 @@ int main(void)
     test_invalid_frame_gets_error();
     test_data_ack_and_credit();
     test_send_pieces_and_uplink_credit();
+    test_reply_read_only();
     test_reply_only_on_its_connection();
     test_goaway_and_timeout();
     test_limbo();

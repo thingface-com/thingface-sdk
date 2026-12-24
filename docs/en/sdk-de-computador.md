@@ -1,4 +1,4 @@
-<!-- pt-BR: aadf50a3f5b20821 -->
+<!-- pt-BR: 003667c297a82a4e -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The SDK on a computer (Linux and Windows)
 
@@ -70,7 +70,7 @@ The crate is in the SDK's repository and compiles the C together with the progra
 
 ```toml
 [dependencies]
-devui-pc = { git = "https://github.com/thingface-com/thingface-sdk", tag = "v1.30.0", features = ["vendored"] }
+devui-pc = { git = "https://github.com/thingface-com/thingface-sdk", tag = "v1.31.0", features = ["vendored"] }
 ```
 
 ```rust

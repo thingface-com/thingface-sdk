@@ -68,7 +68,7 @@ A crate fica no repositório do SDK e compila o C junto com o programa:
 
 ```toml
 [dependencies]
-devui-pc = { git = "https://github.com/thingface-com/thingface-sdk", tag = "v1.30.0", features = ["vendored"] }
+devui-pc = { git = "https://github.com/thingface-com/thingface-sdk", tag = "v1.31.0", features = ["vendored"] }
 ```
 
 ```rust

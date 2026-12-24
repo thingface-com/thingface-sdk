@@ -460,6 +460,11 @@ impl Message<'_> {
     pub fn reply(&self, data: &[u8]) -> Result<()> {
         check(unsafe { sys::devui_reply(self.raw, data.as_ptr().cast(), data.len()) })
     }
+    /// [`Message::reply`], to a request the device did nothing for, only read (`devui_reply_read_only`): the cloud keeps
+    /// no record of that call. Never for a request that did something.
+    pub fn reply_read_only(&self, data: &[u8]) -> Result<()> {
+        check(unsafe { sys::devui_reply_read_only(self.raw, data.as_ptr().cast(), data.len()) })
+    }
     /// What `reply` needs, to answer after the callback.
     pub fn request(&self) -> Request {
         Request { session: self.raw.session, id: self.raw.id, flags: self.raw.flags, conn: self.raw.conn }
@@ -476,18 +481,28 @@ pub struct Request {
     pub conn: u32,
 }
 
+impl Request {
+    fn raw(&self) -> sys::devui_msg_t {
+        sys::devui_msg_t {
+            session: self.session,
+            id: self.id,
+            flags: self.flags,
+            conn: self.conn,
+            data: std::ptr::null(),
+            len: 0,
+        }
+    }
+}
+
 /// The answer to a request kept with [`Message::request`]; [`Error::StaleRequest`], with nothing sent, when the
 /// connection it came on ended (offline, or online again on a new one): its id would name another request.
 pub fn reply(req: &Request, data: &[u8]) -> Result<()> {
-    let m = sys::devui_msg_t {
-        session: req.session,
-        id: req.id,
-        flags: req.flags,
-        conn: req.conn,
-        data: std::ptr::null(),
-        len: 0,
-    };
-    check(unsafe { sys::devui_reply(&m, data.as_ptr().cast(), data.len()) })
+    check(unsafe { sys::devui_reply(&req.raw(), data.as_ptr().cast(), data.len()) })
+}
+
+/// [`reply`], to a request the device did nothing for, only read ([`Message::reply_read_only`]).
+pub fn reply_read_only(req: &Request, data: &[u8]) -> Result<()> {
+    check(unsafe { sys::devui_reply_read_only(&req.raw(), data.as_ptr().cast(), data.len()) })
 }
 
 /// Why the connection ended ([`Event::Offline`]; `devui_offline_reason_t`, F1 T3.4): the first cause the SDK saw.

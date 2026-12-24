@@ -29,6 +29,7 @@ devui_on_message
 devui_pair_begin
 devui_pair_confirm
 devui_reply
+devui_reply_read_only
 devui_send
 devui_session_close
 devui_session_info

@@ -813,11 +813,13 @@ bool devui_conn_tx_waiting(const devui_conn_t *c);
  * devui_conn_tick, which a port that answers DEVUI_ERR_AGAIN would otherwise wait for. */
 void devui_conn_tx_room(devui_conn_t *c);
 
-/* session 0 = every open session (broadcast). flags: TEXT, STATE. */
+/* session 0 = every open session (broadcast). flags: TEXT, STATE; any other is dropped. */
 int devui_conn_send(devui_conn_t *c, uint16_t session, uint8_t flags, const uint8_t *data, size_t len);
 /* Answer to a REQUEST: same session, the request's id. conn: the conn_seq the request came on. DEVUI_ERR_STALE, with
  * nothing sent, when that connection is not the one up now (it ended, or another one opened): the cloud's ids are per
- * connection, so the id would name another request, or none (decision of 16/10, F1 T3.5). */
+ * connection, so the id would name another request, or none (decision of 16/10, F1 T3.5). flags: TEXT, and READ_ONLY
+ * (P91, spec §3.1), which goes in every piece: the device did nothing for this request, and the cloud keeps no record
+ * of it. In the vault mode READ_ONLY is dropped, and the answer goes as any other. */
 int devui_conn_reply(devui_conn_t *c, uint32_t conn, uint16_t session, uint32_t request_id, uint8_t flags,
                      const uint8_t *data, size_t len);
 

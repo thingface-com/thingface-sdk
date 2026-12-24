@@ -64,11 +64,20 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
     f, s, _, m, _ = c.mensagem()
     assert s == 0 and f & 0x14 == 0x14 and m.startswith(b'{"no_ar_s":'), (f, s, m)
     i = c.dado(9, "olá".encode(), flags=0x24)
-    while True:
-        f, s, rid, m, _ = c.mensagem()
-        if f & 0x40:
-            break
-    assert (s, rid) == (9, i) and '"voce_disse":"olá"'.encode() in m, m
+
+    def resposta():
+        while True:
+            f, s, rid, m, _ = c.mensagem()
+            if f & 0x40:
+                return f, s, rid, m
+
+    f, s, rid, m = resposta()
+    assert (f, s, rid) == (0x44, 9, i) and '"voce_disse":"olá"'.encode() in m, (f, m)
+    # the two answers that only read: in the callback, and later (P91)
+    for pergunta in (b"versao", b"tempo"):
+        i = c.dado(9, pergunta, flags=0x24)
+        f, s, rid, m = resposta()
+        assert (f, s, rid) == (0xC4, 9, i) and m.replace(b".", b"").isdigit(), (f, m)
     c.manda(0x66, tlv(0x9B, b"America/Sao_Paulo") + tlv(0x9C, b"<-03>3") + tlv(0x9D, b"pt-BR"))
     assert "America/Sao_Paulo" in espera("Prefs(")
     # killed and up again: the same device, with its owner

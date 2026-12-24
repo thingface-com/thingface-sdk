@@ -667,6 +667,10 @@ static void test_tabs(void)
     CHECK(devui_local_reply(&L, 0x8000u, data_ev[2].conn, 3, DEVUI_F_TEXT, (const uint8_t *)"r", 1) == DEVUI_OK);
     CHECK(n_sent == 3 && devui_hdr_decode(sent[2].f, sent[2].len, &h) && h.type == DEVUI_T_DATA && h.id == 3 &&
           h.flags == (DEVUI_F_REPLY | DEVUI_F_TEXT) && sent[2].len == 9 && sent[2].f[8] == 'r');
+    /* the answer that only read (P91): a local tab gets it as any other */
+    CHECK(devui_local_reply(&L, 0x8000u, data_ev[2].conn, 3, DEVUI_F_TEXT | DEVUI_F_READ_ONLY, (const uint8_t *)"s", 1) ==
+          DEVUI_OK);
+    CHECK(n_sent == 4 && devui_hdr_decode(sent[3].f, sent[3].len, &h) && h.flags == (DEVUI_F_REPLY | DEVUI_F_TEXT));
     CHECK(devui_local_reply(&L, 0x8000u, data_ev[2].conn + 1u, 3, 0, (const uint8_t *)"r", 1) ==
           DEVUI_LOCAL_ERR_STALE);
     /* pieces (MORE), joined */

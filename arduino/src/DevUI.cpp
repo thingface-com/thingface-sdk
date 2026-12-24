@@ -472,6 +472,11 @@ devui_err_t DevUIClass::reply(const devui_msg_t *req, const void *data, size_t l
     return devui_reply(req, data, len);
 }
 
+devui_err_t DevUIClass::replyReadOnly(const devui_msg_t *req, const void *data, size_t len)
+{
+    return devui_reply_read_only(req, data, len);
+}
+
 devui_err_t DevUIClass::sessionInfo(uint16_t session, devui_session_info_t *out)
 {
     return devui_session_info(session, out);

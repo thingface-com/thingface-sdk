@@ -14,7 +14,8 @@ preprocessor that keeps only the code of that build (an #if on anything else kee
 The checks are also run against copies of the source with a case taken out, moved under another #if, or moved out of
 the run_call group: each must be refused (the control that the check finds what it looks for).
 
-And the order of the factory reset in this port and in the ESP8266's (ResetOrder)."""
+And the order of the factory reset in this port and in the ESP8266's (ResetOrder), and the answer that only read in
+both (ReadOnlyReply)."""
 
 import itertools
 import os
@@ -336,6 +337,25 @@ class ResetOrder(unittest.TestCase):
         self.assertNotIn("esp_websocket_client_destroy", self.body(src, "t_close"))
         closer = self.body(src, "closer_task")
         self.in_order(closer, "esp_websocket_client_close", "esp_websocket_client_destroy")
+
+
+class ReadOnlyReply(ResetOrder):
+    """devui_reply_read_only (P91, spec §3.1) is devui_reply with one mark more, in the two boards' ports: one body for
+    both, the mark handed to the core with the request's TEXT, and to a local tab never. What the core does with it is
+    in test_conn.c."""
+
+    test_the_order = test_inside_a_callback_it_waits_for_the_return = test_the_notice_leaves_before_the_socket_goes = None
+
+    def test_one_body_and_the_mark(self):
+        for path, out in ((PORT, "queue_out(EV_REPLY,"), (self.ESP8266, "devui_conn_reply(")):
+            with self.subTest(os.path.basename(path)), open(path, encoding="utf-8") as f:
+                src = strip_comments(f.read())
+                self.assertEqual(self.body(src, "devui_reply").split(), "return reply_out(req, data, len, 0);".split())
+                self.assertEqual(self.body(src, "devui_reply_read_only").split(),
+                                 "return reply_out(req, data, len, DEVUI_F_READ_ONLY);".split())
+                body = " ".join(self.body(src, "reply_out").split())
+                self.assertEqual(body.count("mark"), 1)
+                self.assertRegex(body, re.escape(out) + r"[^;]*\(uint8_t\)\(\(req->flags & DEVUI_F_TEXT\) \| mark\)")
 
 
 if __name__ == "__main__":

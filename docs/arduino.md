@@ -30,6 +30,7 @@ O método é o nome da função C **sem o prefixo `devui_`, em camelCase**: `dev
 | `onEvent(cb, ctx)` | `devui_on_event` | o callback dos eventos (depois do tratador do `begin`, que põe o código na serial) |
 | `send(sessao, dados, tamanho, flags)` | `devui_send` | manda a uma aba, ou a todas (`DEVUI_ALL`) |
 | `reply(pedido, dados, tamanho)` | `devui_reply` | responde a um pedido da página |
+| `replyReadOnly(pedido, dados, tamanho)` | `devui_reply_read_only` | responde a um pedido que só leu: a chamada da API ou de outra placa não vira registro ([Confirmação](confirmacao.md#a-resposta-que-é-só-leitura)) |
 | `sessionInfo(sessao, &info)` | `devui_session_info` | se a sessão está aberta, o papel e o tipo |
 | `status()` | `devui_status` | parado, conectando ou online |
 | `pairBegin()` | `devui_pair_begin` | pede um código de pareamento |

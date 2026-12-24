@@ -127,8 +127,8 @@ Cache-Control: no-store
   página mostra ao abrir (`lastKnown`): a última mensagem de **broadcast** com `DEVUI_STATE`, de até 4 KB, da época
   atual do dispositivo (um desvínculo ou uma troca de dono o apaga).
 - Sem o opt-in, ou sem estado guardado: `404` com `{"erro":"sem_estado"}`.
-- Cada leitura conta no limite de 60 chamadas por minuto da chave e aparece nos eventos do dispositivo, como uma
-  chamada.
+- Cada leitura conta no limite de 60 chamadas por minuto da chave. Ela não entra nos eventos do dispositivo, que
+  guardam os comandos ([A resposta que é só leitura](#a-resposta-que-é-só-leitura)).
 
 ## Os eventos ao vivo (SSE)
 
@@ -581,7 +581,8 @@ Cada chamada abre na placa uma **sessão de tipo API**, que dura um pedido:
 1. `DEVUI_EV_SESSION_OPEN` com `ev->session_kind == DEVUI_SESSION_API` (2), o papel da chave em `ev->role` e, em
    `ev->user`, um pseudônimo **da chave**, que nunca coincide com o de uma pessoa;
 2. a mensagem chega ao `devui_on_message` com `DEVUI_REQUEST`, como um pedido da página;
-3. o firmware responde com `devui_reply`, e a resposta vira o corpo do `200`;
+3. o firmware responde com `devui_reply`, e a resposta vira o corpo do `200`; se só leu, com `devui_reply_read_only`
+   ([A resposta que é só leitura](#a-resposta-que-é-só-leitura));
 4. a sessão fecha (`DEVUI_EV_SESSION_CLOSE`). O que a placa mandar por broadcast enquanto ela estiver aberta não vai
    ao chamador.
 
@@ -595,6 +596,37 @@ sem `..` precisa acrescentá-lo ([O que mudou](changelog.md)).
 A sessão da API ocupa uma das sessões da placa enquanto dura (4 no ESP8266 e nas placas sem PSRAM). O fluxo de
 eventos abre a mesma sessão de tipo 2, longa e sem mensagens
 ([O que o firmware faz pelo fluxo](#o-que-o-firmware-faz-pelo-fluxo)).
+
+## A resposta que é só leitura
+
+Cada mensagem ou ação pela API, e cada chamada de outra placa, vira um registro nos eventos do dispositivo, na página
+dele no portal: é lá que o dono vê quem acionou o quê, e quando. Um pedido que só pergunta ("o portão está aberto?"),
+repetido a cada minuto, enche essa lista e esconde os comandos.
+
+Desde o SDK 1.31.0, a placa que responde pode dizer que só leu. Troque `devui_reply` por `devui_reply_read_only`, com os
+mesmos argumentos e os mesmos erros, e a nuvem não grava aquela chamada, nem na página desta placa nem na da que chamou:
+
+```c
+if (pergunta_o_estado(m)) {
+    (void)devui_reply_read_only(m, estado, strlen(estado)); /* só leu: a chamada não vira registro */
+} else {
+    aciona(m);
+    (void)devui_reply(m, ok, sizeof ok - 1); /* agiu: o dono vê a chamada nos eventos */
+}
+```
+
+No Arduino, `DevUI.replyReadOnly(m, ...)`; em Rust, `m.reply_read_only(...)` ou `devui::reply_read_only(&pedido, ...)`.
+
+- **Nunca marque a resposta de um pedido que fez alguma coisa**, mesmo que só em parte: o comando sumiria dos eventos, e
+  o dono não saberia quem o deu. Na dúvida, use `devui_reply`.
+- **Quem diz é a placa que responde**, nunca quem chama: um pedido não consegue se esconder.
+- Quem chama recebe a mesma resposta, sem ver a marca. A chamada conta nos mesmos limites.
+- Uma chamada sem resposta (`424`, `DEVUI_CALL_NO_REPLY`) é sempre gravada: a placa pode ter agido. A que não espera a
+  resposta (`wait=delivered` ou `wait=accepted`) também, porque a marca vem na resposta.
+- As falhas iguais e seguidas em que a placa não recebeu o pedido (fora do ar, ocupada, no limite) somam num registro só,
+  com quantas foram e a hora da última.
+- Na resposta à aba de uma pessoa, no modo local e no modo cofre, a marca não muda nada.
+- Para saber só a presença, o último estado ou a lista de ações, a API tem os `GET` acima, que não viram registro.
 
 ## O firmware que não quer chamadas de máquina
 
@@ -726,7 +758,8 @@ Como na API, cada chamada abre na placa chamada uma sessão que dura um pedido, 
 1. `DEVUI_EV_SESSION_OPEN` com `ev->session_kind == DEVUI_SESSION_DEVICE` (3), o papel da ligação em `ev->role` e, em
    `ev->user`, um pseudônimo **da ligação**, que nunca coincide com o de uma pessoa nem com o de uma chave;
 2. a mensagem chega ao `devui_on_message` com `DEVUI_REQUEST`;
-3. o firmware responde com `devui_reply`, e a resposta volta ao callback da placa que chamou;
+3. o firmware responde com `devui_reply`, e a resposta volta ao callback da placa que chamou; se só leu, com
+   `devui_reply_read_only` ([A resposta que é só leitura](#a-resposta-que-é-só-leitura));
 4. a sessão fecha. O que a placa chamada mandar por broadcast enquanto ela estiver aberta vai às abas, não à chamada.
 
 O SDK novo atende a sessão de outro dispositivo **sempre** (bit 3 de `OPTIONS` no `HELLO`, como a API). O firmware que
@@ -745,6 +778,8 @@ No Arduino, os mesmos campos; em Rust, `SessionKind::Device`.
 - Placa chamada com o SDK anterior a 27/10/2026: não anuncia o bit 3 de `OPTIONS`, a nuvem não abre nela a sessão de
   tipo dispositivo, e quem chama recebe `DEVUI_CALL_UNSUPPORTED`. Placa que chama com o SDK novo e nuvem anterior a
   27/10/2026: a nuvem ignora a chamada, e o callback vem com `DEVUI_CALL_NO_REPLY` depois do prazo.
+- `devui_reply_read_only` numa nuvem que não a conhece, e a placa com o SDK anterior à 1.31.0: a chamada é gravada, como
+  antes.
 - No ESP8266, o `HELLO` cresce 7 bytes (o `OPTIONS`, quando o app não liga nenhuma opção): com o perfil "8266", o host
   mais longo que cabe com os demais campos no máximo cai de 48 para 41 caracteres. Desde 30/10/2026 o `HELLO` leva
   também o `KEY_STORE` (5 bytes, onde a chave mora; ver o changelog), e esse máximo cai para 36. O host do serviço tem

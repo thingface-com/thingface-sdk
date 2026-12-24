@@ -49,7 +49,9 @@ core/src/devui_conn.c :: delay = c->goaway_at > now ? (uint32_t)(c->goaway_at - 
 core/src/devui_conn.c :: delay = 600000u; /* clone: wait 10 min (scope §6.6) */ ==> delay = 1000u;
 core/src/devui_conn.c :: c->deadline = UINT64_MAX; /* close once; the port reports the close */ ==> (void)0;
 core/src/devui_conn.c :: p->effective_sessions = 0; /* limbo: no session (scope §6.11) */ ==> (void)0;
-core/src/devui_conn.c :: return tx_queue(c, (uint8_t)((flags & DEVUI_F_TEXT) | DEVUI_F_REPLY), true, session, request_id, data, len); ==> return tx_queue(c, (uint8_t)(flags & DEVUI_F_TEXT), true, session, request_id, data, len);
+core/src/devui_conn.c :: return tx_queue(c, (uint8_t)((flags & (DEVUI_F_TEXT | DEVUI_F_READ_ONLY)) | DEVUI_F_REPLY), true, session, ==> return tx_queue(c, (uint8_t)(flags & (DEVUI_F_TEXT | DEVUI_F_READ_ONLY)), true, session,
+core/src/devui_conn.c :: return tx_queue(c, (uint8_t)((flags & (DEVUI_F_TEXT | DEVUI_F_READ_ONLY)) | DEVUI_F_REPLY), true, session, ==> return tx_queue(c, (uint8_t)((flags & DEVUI_F_TEXT) | DEVUI_F_REPLY), true, session,
+core/src/devui_conn.c :: return tx_queue(c, (uint8_t)(flags & (DEVUI_F_TEXT | DEVUI_F_STATE)), false, session, 0, data, len); ==> return tx_queue(c, (uint8_t)(flags & (DEVUI_F_TEXT | DEVUI_F_STATE | DEVUI_F_READ_ONLY)), false, session, 0, data, len);
 core/src/devui_conn.c :: c->uplink_in_flight -= n; ==> (void)n;
 core/src/devui_conn.c :: memcpy(c->device_id, hash, 16); /* the first 128 bits (D7) */ ==> memcpy(c->device_id, hash + 1, 16);
 core/src/devui_backoff.c :: return DEVUI_BACKOFF_FLOOR_MS + devui_backoff_uniform(0, top, rnd); ==> return devui_backoff_uniform(0, top, rnd);

@@ -7,8 +7,13 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
-## Ainda sem versão
+## 1.31.0 (24/12/2026), protocolo 1.2
 
+- **A resposta que é só leitura: `devui_reply_read_only`** (`DevUI.replyReadOnly` no Arduino, `reply_read_only` em Rust),
+  no ESP32, no ESP8266 e no computador. A placa que só leu, sem fazer nada, responde com ela, e a chamada da API ou de outra
+  placa não vira registro nos eventos do dispositivo: perguntar o estado a cada minuto não esconde mais os comandos.
+  **Nunca a use para um pedido que fez alguma coisa.** O `devui_reply` não mudou, e um firmware antigo segue igual
+  ([A resposta que é só leitura](api-de-dispositivos.md#a-resposta-que-é-só-leitura)).
 - **CLI:** `devui app` publica, libera em partes e retira as versões de um **Produto de Aplicação**, a interface única
   de vários dispositivos do mesmo cliente ([a CLI](cli.md#devui-app)).
 - **CLI:** `devui publish --min-firmware V` publica a interface só para as placas no firmware V ou mais novo; as outras
@@ -21,6 +26,8 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
   componentes servidos pela nuvem, por versão (`/_devui/lib/thingface-ui@1/`), sem ocupar o firmware, e uma página de exemplo
   ([`visual/web`](../visual/web/index.html)). Conta também como saber o tema antes de a página aparecer, pelo `#theme=` do
   endereço.
+- **Placa offline:** o portal, os links e o aplicativo mostram, acima da interface, a tarja que diz que o dispositivo está
+  offline. O que continua com a sua página está em [Aparência](aparencia.md#com-a-placa-offline).
 - **Exemplos:** as páginas de `led`, `ola`, `formulario`, `painel`, `ota`, `estado-da-placa`, `wifi-celular`,
   `app-duas-placas` e `computador` usam essas cores e seguem o tema da pessoa. O que elas fazem não mudou.
 

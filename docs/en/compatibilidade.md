@@ -1,4 +1,4 @@
-<!-- pt-BR: 46367d8e0731fbd9 -->
+<!-- pt-BR: 0cde38644dbc00a7 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Compatibility: SDK, protocol and lib
 
@@ -102,7 +102,8 @@ removed or changes its signature or meaning, and only compatible additions go in
 `devui_trust_order_local` (in 1.2); `devui_audit` (26/10); `devui_session_close` and `devui_call` (27/10);
 `devui_local_secret`, `devui_local_secret_renew`, `devui_vault_psk_text`, `devui_vault_reset` and `devui_vault_enroll`
 (31/10); `devui_db_request`, `devui_db_insert`, `devui_db_update`, `devui_db_delete`, `devui_db_find`,
-`devui_db_aggregate`, `devui_db_queue` and `devui_get_prefs` (10/11). And the fields, events and constants that came
+`devui_db_aggregate`, `devui_db_queue` and `devui_get_prefs` (10/11); `devui_fetch` and `devui_fetch_get` (19/12);
+`devui_reply_read_only` (24/12). And the fields, events and constants that came
 with them: `session_kind` and `prefs` in `devui_event_t`, `kind` in `devui_session_info_t`, `provision_token` and
 `bundle_sig` (reserved before), `vault` and `manual_tz` in `devui_config_t`, the events `DEVUI_EV_PAIR_CODE_ACCEPTED`
 and `DEVUI_EV_PREFS`. In the Arduino library, each one got its method of the same name ([The Arduino

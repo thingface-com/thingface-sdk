@@ -14,6 +14,8 @@ void (*const api_on_message)(void (*cb)(const devui_msg_t *m, void *ctx), void *
 void (*const api_on_event)(void (*cb)(const devui_event_t *ev, void *ctx), void *ctx) = devui_on_event;
 devui_err_t (*const api_send)(uint16_t session, const void *data, size_t len, uint32_t flags) = devui_send;
 devui_err_t (*const api_reply)(const devui_msg_t *req, const void *data, size_t len) = devui_reply;
+devui_err_t (*const api_reply_read_only)(const devui_msg_t *req, const void *data, size_t len) =
+    devui_reply_read_only; /* P91, an addition (spec §3.1) */
 devui_err_t (*const api_session_info)(uint16_t session, devui_session_info_t *out) = devui_session_info;
 devui_status_t (*const api_status)(void) = devui_status;
 devui_err_t (*const api_pair_begin)(void) = devui_pair_begin;

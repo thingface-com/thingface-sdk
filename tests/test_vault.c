@@ -600,6 +600,14 @@ static void test_full_path(void)
     CHECK(fl == (DEVUI_F_E2E | DEVUI_F_REPLY));
     CHECK(len > 0 && devui_vault_open(&hal.crypto, V_OK.k_r2i, true, 1, p, len, fl, &iflags, out, &n) ==
                          DEVUI_VAULT_OPEN_OK && n == 2 && iflags == DEVUI_F_TEXT);
+    /* the answer that only read (P91) goes as any other: READ_ONLY neither in the header nor inside */
+    from = f.n_sent;
+    CHECK(devui_conn_reply(&C, f.data_conn, 1, f.data_id, DEVUI_F_TEXT | DEVUI_F_READ_ONLY, (const uint8_t *)"s", 1) ==
+          DEVUI_OK);
+    len = last_data(from, 1, &fl, &p);
+    CHECK(fl == (DEVUI_F_E2E | DEVUI_F_REPLY));
+    CHECK(len > 0 && devui_vault_open(&hal.crypto, V_OK.k_r2i, true, 2, p, len, fl, &iflags, out, &n) ==
+                         DEVUI_VAULT_OPEN_OK && n == 3 && iflags == DEVUI_F_TEXT);
 
     /* refusals: a replay (n 3 again, and a lower one), a forged AD, DATA without E2E, an unknown kind */
     feed_msg(1, V_OK.k_i2r, 3, DEVUI_F_REQUEST, DEVUI_F_REQUEST, DEVUI_F_TEXT, "q");

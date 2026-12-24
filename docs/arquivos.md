@@ -171,6 +171,11 @@ O `send` bloqueia: chame-o de uma thread do app com 8 KB de pilha. O `examples/r
 | Envios concluídos por placa | 24 por dia (UTC) |
 | Envio parado | abandonado depois de 24 h |
 | Envios ao mesmo tempo | um por placa |
+| Pedidos da interface (`list`, `url`, `download`) | 120 por minuto por pessoa em cada dispositivo, até 60 de uma vez; por um link de convidado, 60 por minuto, junto com o banco |
+| Arquivos apagados pela interface | 60 por minuto por pessoa em cada dispositivo, até 30 de uma vez |
+
+Acima disso, a lib rejeita o pedido com `limite` e o tempo de espera. Uma tela que mostra a lista não precisa pedi-la sem
+parar: peça de novo quando a placa avisar que mandou um arquivo.
 
 ## Quem baixa
 

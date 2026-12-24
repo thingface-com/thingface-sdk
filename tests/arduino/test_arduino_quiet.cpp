@@ -109,6 +109,10 @@ devui_err_t devui_reply(const devui_msg_t *, const void *, size_t)
 {
     return ESP_OK;
 }
+devui_err_t devui_reply_read_only(const devui_msg_t *, const void *, size_t)
+{
+    return ESP_OK;
+}
 devui_err_t devui_session_info(uint16_t, devui_session_info_t *)
 {
     return ESP_OK;

@@ -42,6 +42,7 @@ timeout, so the timeout may be left out (`devui_call(alias, data, len, timeout_m
 | `stop()` | `devui_stop` |
 | `onMessage(cb, ctx)`, `onEvent(cb, ctx)` | `devui_on_message`, `devui_on_event` |
 | `send(session, data, len, flags)`, `reply(req, data, len)` | `devui_send`, `devui_reply` |
+| `replyReadOnly(req, data, len)` | `devui_reply_read_only` (only for a request that did nothing: the call leaves no record) |
 | `sessionInfo(session, &out)`, `status()` | `devui_session_info`, `devui_status` |
 | `pairBegin()`, `pairConfirm()`, `factoryReset()` | `devui_pair_begin`, `devui_pair_confirm`, `devui_factory_reset` |
 | `local()`, `localSecret(out, size)`, `localSecretRenew()` | `devui_local`, `devui_local_secret`, `devui_local_secret_renew` |

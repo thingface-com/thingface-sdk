@@ -176,6 +176,11 @@ match devui_file::send(&devui_file::Options::new("log.bin", tamanho), &mut Log(a
 | Uploads finished per board | 24 a day (UTC) |
 | An upload left alone | abandoned after 24 h |
 | Uploads at the same time | one per board |
+| Requests of the interface (`list`, `url`, `download`) | 120 a minute per person on each device, up to 60 at once; through a guest link, 60 a minute, shared with the database |
+| Files deleted by the interface | 60 a minute per person on each device, up to 30 at once |
+
+Past that, the lib rejects the request with `limite` and how long to wait. A screen that shows the list does not need to
+ask for it nonstop: ask again when the board says it sent a file.
 
 ## Who downloads
 

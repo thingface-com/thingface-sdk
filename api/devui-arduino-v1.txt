@@ -27,6 +27,7 @@ method DevUIClass::onMessage(MessageCallback, void *) | void onMessage(MessageCa
 method DevUIClass::onEvent(EventCallback, void *) | void onEvent(EventCallback cb, void *ctx = nullptr);
 method DevUIClass::send(uint16_t, const void *, size_t, uint32_t) | devui_err_t send(uint16_t session, const void *data, size_t len, uint32_t flags = 0);
 method DevUIClass::reply(const devui_msg_t *, const void *, size_t) | devui_err_t reply(const devui_msg_t *req, const void *data, size_t len);
+method DevUIClass::replyReadOnly(const devui_msg_t *, const void *, size_t) | devui_err_t replyReadOnly(const devui_msg_t *req, const void *data, size_t len);
 method DevUIClass::sessionInfo(uint16_t, devui_session_info_t *) | devui_err_t sessionInfo(uint16_t session, devui_session_info_t *out);
 method DevUIClass::status() | devui_status_t status();
 method DevUIClass::pairBegin() | devui_err_t pairBegin();

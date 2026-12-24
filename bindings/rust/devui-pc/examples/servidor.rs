@@ -35,6 +35,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })));
     devui::on_message(Some(Box::new(move |m| {
         if let (true, Some(t)) = (m.is_request(), m.text()) {
+            // a question that only reads, answered as such: asked by a server or by another device again and again, it
+            // does not fill the device's events
+            if t == "versao" {
+                let _ = m.reply_read_only(devui::c_version().as_bytes());
+                return;
+            }
             let _ = tx.send(Work::Ask(m.request(), t.to_owned()));
         }
     })));
@@ -55,6 +61,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let begin = std::time::Instant::now();
     loop {
         match rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Work::Ask(r, text)) if text == "tempo" => {
+                // the same, from the program's own thread
+                let _ = devui::reply_read_only(&r, begin.elapsed().as_secs().to_string().as_bytes());
+            }
             Ok(Work::Ask(r, text)) => {
                 let answer = format!("{{\"voce_disse\":{:?},\"versao\":\"{}\"}}", text, devui::c_version());
                 if let Err(e) = devui::reply(&r, answer.as_bytes()) {

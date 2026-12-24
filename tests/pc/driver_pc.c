@@ -108,7 +108,7 @@ static void on_msg(const devui_msg_t *m, void *ctx)
         g_kept = *m;
         g_kept.data = NULL;
         if (g_echo) {
-            devui_err_t rc = devui_reply(m, m->data, m->len);
+            devui_err_t rc = g_echo == 2 ? devui_reply_read_only(m, m->data, m->len) : devui_reply(m, m->data, m->len);
             if (rc != DEVUI_OK) {
                 out("rc eco %x", (unsigned)rc);
             }
@@ -513,6 +513,8 @@ int main(void)
             free(b);
         } else if (strcmp(line, "responder") == 0) {
             rc = devui_reply(&g_kept, a, strlen(a));
+        } else if (strcmp(line, "responder-leitura") == 0) {
+            rc = devui_reply_read_only(&g_kept, a, strlen(a));
         } else if (strcmp(line, "sessao") == 0) {
             devui_session_info_t i;
             rc = devui_session_info((uint16_t)atoi(a), &i);

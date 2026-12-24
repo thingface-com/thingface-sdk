@@ -1,8 +1,8 @@
 #ifndef DEVUI_H
 #define DEVUI_H
 
-/* The public API of the SDK on ESP-IDF (scope §6.3): twelve functions when it was frozen at the end of the F1, 29 today
- * (besides devui_device_id), the other 17 added since (D21: only additions). This header is the contract: each function says
+/* The public API of the SDK on ESP-IDF (scope §6.3): twelve functions when it was frozen at the end of the F1, 32 today
+ * (besides devui_device_id), the other 20 added since (D21: only additions). This header is the contract: each function says
  * what it does, from which task it may be called and what each error means (the table below).
  *
  * Threads. Everything runs in the SDK's own task, which owns the connection. The callbacks (devui_on_message,
@@ -398,6 +398,13 @@ devui_err_t devui_send(uint16_t session, const void *data, size_t len, uint32_t 
  * then ESP_ERR_NO_MEM, ESP_ERR_INVALID_SIZE and DEVUI_ERR_OVER_QUOTA as devui_send. A reply taken (ESP_OK) whose
  * connection ends before it leaves the SDK is dropped, as a send is (D8). */
 devui_err_t devui_reply(const devui_msg_t *req, const void *data, size_t len);
+/* devui_reply, saying also that the answer only read: the device did nothing for this request (P91, spec §3.1). The
+ * cloud then keeps no record of that call in the device's events, for a call of the API and for one of another device
+ * (in the pages of both), so the state asked every minute does not fill them. Never for a request the device acted on,
+ * not even in part: its owner would not see it there. In doubt, devui_reply. The arguments and the errors are
+ * devui_reply's. To a person's tab, in the local mode and in the vault mode it is the same as devui_reply, and a cloud
+ * that does not know it records the call as before. */
+devui_err_t devui_reply_read_only(const devui_msg_t *req, const void *data, size_t len);
 /* 7. Whether a session is open, its role and its kind (a person's tab or a call of the API: F3 B18): ESP_OK,
  * ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_ARG for session 0. */
 devui_err_t devui_session_info(uint16_t session, devui_session_info_t *out);

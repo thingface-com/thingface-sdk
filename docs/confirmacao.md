@@ -21,6 +21,14 @@ barato ao único que diz "feito". O exemplo [Olá](exemplos.md) tem um botão pa
   resultado a página mostra. O app responde com `devui_reply` (no Arduino, `DevUI.reply`) depois de aplicar, com o que
   aconteceu, inclusive a recusa ("valor fora da faixa").
 
+## A resposta que é só leitura
+
+Um servidor (pela API) ou outra placa também pergunta ao firmware, e cada chamada dessas vira um registro nos eventos do
+dispositivo. Quando o firmware só leu, sem fazer nada, responda com `devui_reply_read_only` (no Arduino,
+`DevUI.replyReadOnly`; desde o SDK 1.31.0): a chamada não vira registro. **Nunca a use para um pedido que fez alguma
+coisa**, mesmo que só em parte: o dono não veria o comando. Na dúvida, `devui_reply`. Para a aba de uma pessoa, as duas são
+iguais. Quando usar, com exemplo: [API de dispositivos](api-de-dispositivos.md#a-resposta-que-é-só-leitura).
+
 ## O que um erro quer dizer
 
 - **`TIMEOUT` não prova que nada foi feito.** O pedido pode ter sido aplicado e a resposta ter se perdido numa queda.

@@ -1,4 +1,4 @@
-<!-- pt-BR: ae1cd87de867cdc7 -->
+<!-- pt-BR: c159e540043e09e5 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The confirmation levels
 
@@ -22,6 +22,25 @@ cheapest to the only one that says "done". The [Olá](exemplos.md) example has o
 - **`request`** is for what needs an answer: turning a relay on, saving a setting, any command whose result the page
   shows. The app answers with `devui_reply` (on Arduino, `DevUI.reply`) after applying it, with what happened,
   refusals included ("value out of range").
+
+## The answer that only reads
+
+A server (through the API) or another board also asks the firmware, and each of those calls becomes a record in the
+device's events. When the firmware only read, and did nothing, answer with `devui_reply_read_only` (on Arduino,
+`DevUI.replyReadOnly`; since SDK 1.31.0), and the call leaves no record:
+
+```c
+if (asks_the_state(m)) {
+    (void)devui_reply_read_only(m, state, strlen(state)); /* it only read: the call leaves no record */
+} else {
+    act(m);
+    (void)devui_reply(m, ok, sizeof ok - 1); /* it acted: the owner sees the call in the events */
+}
+```
+
+**Never use it for a request that did something**, not even in part: the owner would not see the command. In doubt,
+`devui_reply`. For a person's tab, the two are the same. More, in Portuguese:
+[Device API](api-de-dispositivos.md#a-resposta-que-é-só-leitura).
 
 ## What an error means
 

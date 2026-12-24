@@ -3421,7 +3421,8 @@ devui_err_t devui_send(uint16_t session, const void *data, size_t len, uint32_t 
                                     (const uint8_t *)data, len));
 }
 
-devui_err_t devui_reply(const devui_msg_t *req, const void *data, size_t len)
+/* devui_reply and devui_reply_read_only: mark is 0 or DEVUI_F_READ_ONLY (P91) */
+static devui_err_t reply_out(const devui_msg_t *req, const void *data, size_t len, uint8_t mark)
 {
     if (req == nullptr || (req->flags & DEVUI_F_REQUEST) == 0 || (data == nullptr && len > 0)) {
         return ESP_ERR_INVALID_ARG;
@@ -3440,8 +3441,18 @@ devui_err_t devui_reply(const devui_msg_t *req, const void *data, size_t len)
         return ESP_ERR_NO_MEM;
     }
     InCall busy;
-    return map_send(devui_conn_reply(s.conn, req->conn, req->session, req->id, (uint8_t)(req->flags & DEVUI_F_TEXT),
-                                     (const uint8_t *)data, len));
+    return map_send(devui_conn_reply(s.conn, req->conn, req->session, req->id,
+                                     (uint8_t)((req->flags & DEVUI_F_TEXT) | mark), (const uint8_t *)data, len));
+}
+
+devui_err_t devui_reply(const devui_msg_t *req, const void *data, size_t len)
+{
+    return reply_out(req, data, len, 0);
+}
+
+devui_err_t devui_reply_read_only(const devui_msg_t *req, const void *data, size_t len)
+{
+    return reply_out(req, data, len, DEVUI_F_READ_ONLY);
 }
 
 devui_err_t devui_session_info(uint16_t session, devui_session_info_t *out)

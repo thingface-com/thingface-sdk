@@ -1,6 +1,6 @@
 # devui.1: vetores de conformidade (T1.2)
 # GERADO por gen_vectors.py; não edite à mão. Formato: README.md desta pasta.
-# 1115 casos
+# 1119 casos
 
 case codec/header
   doc Os 8 bytes do cabeçalho em little-endian.
@@ -1582,6 +1582,52 @@ case cloud/reply/pieces-cross-request
   expect deliver session=1 id=2 flags=40 data=72317232
   recv 20 00 0100 06000000 6364
   expect deliver session=1 id=6 flags=00 data=61626364
+end
+
+case cloud/reply/read-only
+  doc REPLY com READ_ONLY, inteira: entregue como qualquer resposta (§3.1, P91).
+  role cloud
+  session 1
+  recv 20 c0 0100 02000000 72
+  expect deliver session=1 id=2 flags=40 data=72
+  recv 20 c4 0100 03000000 74
+  expect deliver session=1 id=3 flags=44 data=74
+end
+
+case cloud/reply/read-only-pieces
+  doc REPLY com READ_ONLY em todos os pedaços: uma resposta só (§3.1, P91).
+  role cloud
+  session 1
+  recv 20 c1 0100 02000000 7231
+  expect pending
+  recv 20 c1 0100 02000000 7232
+  expect pending
+  recv 20 c0 0100 02000000 7233
+  expect deliver session=1 id=2 flags=40 data=723172327233
+end
+
+case cloud/reply/read-only-some-pieces
+  doc READ_ONLY só em parte dos pedaços: não é erro, a resposta sai inteira e não conta como leitura (§3.1, P91).
+  role cloud
+  session 1
+  recv 20 c1 0100 02000000 7231
+  expect pending
+  recv 20 40 0100 02000000 7232
+  expect deliver session=1 id=2 flags=40 data=72317232
+  recv 20 41 0100 03000000 7331
+  expect pending
+  recv 20 c0 0100 03000000 7332
+  expect deliver session=1 id=3 flags=40 data=73317332
+end
+
+case cloud/data/read-only-without-reply
+  doc READ_ONLY fora de uma resposta: ignorado, também no estado (§3.1, P91).
+  role cloud
+  session 1
+  recv 20 80 0100 01000000 6869
+  expect deliver session=1 id=1 flags=00 data=6869
+  recv 20 90 0000 02000000 6869
+  expect deliver session=0 id=2 flags=10 data=6869
 end
 
 case cloud/ack/default-level

@@ -108,7 +108,7 @@ void esp_log_level_set(const char *tag, esp_log_level_t level)
 
 /* ---- the SDK ---- */
 static struct {
-    int starts, start_step, stops, pair_begins, pair_confirms, resets, locals, statuses, infos, replies;
+    int starts, start_step, stops, pair_begins, pair_confirms, resets, locals, statuses, infos, replies, replies_read_only;
     const uint8_t *order;
     size_t order_len;
     const char *audit_text;
@@ -206,6 +206,12 @@ devui_err_t devui_send(uint16_t session, const void *data, size_t len, uint32_t 
 devui_err_t devui_reply(const devui_msg_t *req, const void *data, size_t len)
 {
     f.replies++;
+    f.reply_req = req, f.send_data = data, f.send_len = len;
+    return f.rc;
+}
+devui_err_t devui_reply_read_only(const devui_msg_t *req, const void *data, size_t len)
+{
+    f.replies_read_only++;
     f.reply_req = req, f.send_data = data, f.send_len = len;
     return f.rc;
 }
@@ -641,6 +647,10 @@ static void test_thin()
     CHECK(f.send_session == 9 && f.send_data == data && f.send_len == 2 && f.send_flags == (DEVUI_TEXT | DEVUI_STATE));
     devui_msg_t req = {};
     CHECK(DevUI.reply(&req, data, 1) == DEVUI_ERR_OVER_QUOTA && f.reply_req == &req && f.send_len == 1);
+    CHECK(f.replies == 1 && f.replies_read_only == 0);
+    devui_msg_t ask = {};
+    CHECK(DevUI.replyReadOnly(&ask, data, 2) == DEVUI_ERR_OVER_QUOTA && f.reply_req == &ask && f.send_len == 2);
+    CHECK(f.replies == 1 && f.replies_read_only == 1 && f.send_data == data);
     devui_session_info_t info;
     CHECK(DevUI.sessionInfo(4, &info) == DEVUI_ERR_OVER_QUOTA && f.info_session == 4 && f.info_out == &info);
     CHECK(DevUI.status() == DEVUI_STATUS_CONNECTING && f.statuses == 1);

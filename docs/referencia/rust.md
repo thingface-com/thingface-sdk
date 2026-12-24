@@ -248,6 +248,14 @@ pub fn reply(&self, data: &[u8]) -> Result<()>
 
 6. The answer to this request, to the tab that asked only (`devui_reply`); `Error::StaleRequest` when its connection ended.
 
+#### `Message::reply_read_only`
+
+```rust
+pub fn reply_read_only(&self, data: &[u8]) -> Result<()>
+```
+
+`Message::reply`, to a request the device did nothing for, only read (`devui_reply_read_only`): the cloud keeps no record of that call. Never for a request that did something.
+
 #### `Message::request`
 
 ```rust
@@ -437,6 +445,14 @@ pub fn reply(req: &Request, data: &[u8]) -> Result<()>
 ```
 
 6. The answer to a request kept with `Message::request`; `Error::StaleRequest`, with nothing sent, when the connection it came on ended (offline, or online again on a new one): its id would name another request.
+
+### `reply_read_only`
+
+```rust
+pub fn reply_read_only(req: &Request, data: &[u8]) -> Result<()>
+```
+
+`reply`, to a request the device did nothing for, only read (`Message::reply_read_only`).
 
 ### `on_message`
 

@@ -98,6 +98,9 @@ public:
     /* devui_reply: in the callback, or later with a copy of req's session, id, flags and conn; a request of a
      * connection that ended is refused with DEVUI_ERR_STALE_REQUEST, and nothing is sent */
     devui_err_t reply(const devui_msg_t *req, const void *data, size_t len);
+    /* devui_reply_read_only: reply, to a request the board did nothing for (it only read): the cloud keeps no record of
+     * that call. Never for a request that did something */
+    devui_err_t replyReadOnly(const devui_msg_t *req, const void *data, size_t len);
     /* devui_session_info */
     devui_err_t sessionInfo(uint16_t session, devui_session_info_t *out);
     /* devui_status */
