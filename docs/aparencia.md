@@ -471,6 +471,77 @@ Só para interface em que a pessoa cadastra itens, como agendas ou sensores. É 
 mesmo fundo, contorno e sombra dela, e o "+" de 26 px em `--tf-accent-text`. A barra perde 74 px de largura:
 `--bar: min(100vw - 106px, 480px)`. Ele precisa de `pointer-events: auto`, porque o `.menu` deixa o toque passar.
 
+## Padrões de tela no celular
+
+A maioria das pessoas abre a interface pelo celular. Estes são os padrões do aplicativo do ThingFace que servem a qualquer
+interface de dispositivo. As peças são as [prontas](#os-componentes-prontos), menos as fichas de filtro, que têm o código abaixo.
+
+### A ordem da tela
+
+1. **Avisos**, se houver.
+2. **O estado de agora**: o que o dispositivo está fazendo e a medida principal.
+3. **Os controles** mais usados.
+4. **O resto**: programação, histórico, ajustes.
+
+- **Aviso não se esconde atrás de um toque.** Com mais de um, todos aparecem, do mais grave para o menos grave. Cada um diz o que
+  aconteceu, o que a pessoa pode fazer e, se houver, traz o botão que resolve.
+- **O que quase ninguém usa fica recolhido**, num "Avançado" no fim. Se algo de lá estiver ligado, mostre fora dele: quem usa
+  precisa saber.
+- **Muitos ajustes viram um índice**: uma linha por assunto, com ícone, nome e um resumo do que há dentro. Cada linha abre a sua tela.
+
+### Tela, janela ou folha
+
+| Use | Quando | Exemplo |
+|---|---|---|
+| Tela | há campo a preencher ou algo para ler antes de decidir | editar um horário |
+| Janela, no centro | uma pergunta de sim ou não | apagar o histórico |
+| Folha, que sobe de baixo | escolher entre poucas opções | o que fazer com um item da lista |
+
+Abra uma por vez, e deixe um botão visível para fechar cada uma.
+
+### Escolher e filtrar
+
+- **Chave** para o que liga e desliga na hora, sem "Salvar". Se o comando falhar, a chave volta ao que era e a tela diz por quê.
+- **`tf-segmented`** para duas ou três opções de nome curto.
+- **Lista de opções**, uma por linha e com uma frase de explicação, quando a pessoa precisa entender a diferença entre elas.
+- **Fichas numa linha que rola de lado** para filtrar uma lista por mais de três assuntos. Deixe a última aparecer cortada: é o que
+  diz que há mais.
+
+```html
+<div class="chips" role="group" aria-label="Filtrar o histórico">
+  <button type="button" aria-pressed="true">Tudo</button>
+  <button type="button" aria-pressed="false">Temperatura</button>
+  <button type="button" aria-pressed="false">Umidade</button>
+  <button type="button" aria-pressed="false">Alarmes</button>
+  <button type="button" aria-pressed="false">Energia</button>
+</div>
+```
+
+```css
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px; scrollbar-width: none; }
+.chips button {
+  flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--tf-border-control);
+  border-radius: 22px; background: transparent; color: var(--tf-text-muted); font: 600 14px/20px var(--tf-font-sans);
+}
+.chips button[aria-pressed="true"] { border-color: var(--tf-control); background: var(--tf-control); color: var(--tf-on-control); }
+.chips button:focus-visible { outline: none; box-shadow: var(--tf-focus-ring); }
+```
+
+O clique é o mesmo do `tf-segmented`.
+
+### Ações que apagam ou param algo
+
+- O botão diz a ação: "Apagar o histórico", nunca "Sim" ou "OK". A pergunta diz o que se perde e se dá para voltar atrás.
+- O botão de perigo é vermelho (`tf-button-danger-solid`), nunca o âmbar da ação principal.
+- **O que está travado continua à vista**, desabilitado, com o motivo escrito e onde se destrava.
+
+### Carregando, vazio e falha
+
+- **Falha não é vazio.** "Nenhum registro" só quando a placa respondeu que não há. Se a leitura falhou, diga, ofereça "Tentar de novo" e
+  mantenha o que já estava na tela, com a hora.
+- **Vazio explica** o que vai aparecer ali e quando.
+- **Uma parte que falha não derruba o resto** da tela.
+
 ## Com a cor da sua marca
 
 Dá para manter o conjunto e trocar só a cor de ação. Redefina as variáveis num CSS seu, carregado depois. **Repita todas

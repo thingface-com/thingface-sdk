@@ -1,4 +1,4 @@
-<!-- pt-BR: f8f7daeb347ddf2d -->
+<!-- pt-BR: 958c33a4ab6de84f -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Appearance: ThingFace's colors in your interface
 
@@ -473,6 +473,79 @@ the tab in use is filled with 24% of its own color.
 Only for an interface where people register items, such as schedules or sensors. It is a 64 px circle, 10 px from the bar, with
 the bar's background, outline and shadow, and a 26 px "+" in `--tf-accent-text`. The bar loses 74 px of width:
 `--bar: min(100vw - 106px, 480px)`. It needs `pointer-events: auto`, because `.menu` lets touches through.
+
+## Screen patterns on a phone
+
+Most people open the interface on a phone. These are the ThingFace app's patterns that suit any device interface. The pieces are
+the [ready-made ones](#the-ready-made-components), except the filter chips, whose code is below.
+
+### The order of the screen
+
+1. **Notices**, if there are any.
+2. **The state right now**: what the device is doing and the main reading.
+3. **The controls** used the most.
+4. **The rest**: schedule, history, settings.
+
+- **A notice is never hidden behind a tap.** With more than one, all of them show, the most serious first. Each says what happened,
+  what the person can do and, if there is one, brings the button that solves it.
+- **What almost nobody uses stays folded**, in an "Advanced" at the end. If something in there is on, show it outside: people need
+  to know.
+- **Many settings become an index**: one row per subject, with an icon, a name and a summary of what is inside. Each row opens its
+  own screen.
+
+### Screen, window or sheet
+
+| Use | When | Example |
+|---|---|---|
+| Screen | there is a field to fill in, or something to read before deciding | editing a schedule |
+| Window, in the center | a yes or no question | deleting the history |
+| Sheet, which comes up from the bottom | choosing among a few options | what to do with an item of the list |
+
+Open one at a time, and leave a visible button to close each one.
+
+### Choosing and filtering
+
+- **A switch** for what turns on and off right away, with no "Save". If the command fails, the switch goes back and the screen says
+  why.
+- **`tf-segmented`** for two or three options with short names.
+- **A list of options**, one per row and with a sentence of explanation, when the person needs to understand how they differ.
+- **Chips in a row that scrolls sideways** to filter a list by more than three subjects. Let the last one show cut off: that is what
+  says there is more.
+
+```html
+<div class="chips" role="group" aria-label="Filter the history">
+  <button type="button" aria-pressed="true">All</button>
+  <button type="button" aria-pressed="false">Temperature</button>
+  <button type="button" aria-pressed="false">Humidity</button>
+  <button type="button" aria-pressed="false">Alarms</button>
+  <button type="button" aria-pressed="false">Power</button>
+</div>
+```
+
+```css
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px; scrollbar-width: none; }
+.chips button {
+  flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--tf-border-control);
+  border-radius: 22px; background: transparent; color: var(--tf-text-muted); font: 600 14px/20px var(--tf-font-sans);
+}
+.chips button[aria-pressed="true"] { border-color: var(--tf-control); background: var(--tf-control); color: var(--tf-on-control); }
+.chips button:focus-visible { outline: none; box-shadow: var(--tf-focus-ring); }
+```
+
+The click is the same as `tf-segmented`'s.
+
+### Actions that delete or stop something
+
+- The button says the action: "Delete the history", never "Yes" or "OK". The question says what is lost and whether it can be undone.
+- The dangerous button is red (`tf-button-danger-solid`), never the amber of the main action.
+- **What is locked stays in sight**, disabled, with the reason written and where to unlock it.
+
+### Loading, empty and failed
+
+- **A failure is not empty.** "No records" only when the board answered that there are none. If the reading failed, say so, offer "Try
+  again" and keep what was already on the screen, with its time.
+- **Empty explains** what will show there, and when.
+- **One part that fails does not take down the rest** of the screen.
 
 ## With your brand's color
 
