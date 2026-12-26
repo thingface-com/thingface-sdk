@@ -1,4 +1,4 @@
-<!-- pt-BR: ecae431efdb572ca -->
+<!-- pt-BR: 57dc396880e635af -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The interface inside the CSP
 
@@ -7,7 +7,7 @@ publication (the same folder, published by `devui publish`). Either way, it is s
 its own, `https://<label>.thingface.com`, and runs inside the portal's frame. The cloud does not trust it: the bundle
 is hostile input, and the page runs held by a content security policy (CSP) and a `sandbox`. This page says what
 fits inside them, so the interface works on the first try. The colors and the light or dark theme are in
-[Appearance](aparencia.md).
+[Appearance](aparencia.md); the back, F5 and the shortcut on the phone, in [Route](rota.md).
 
 ## What the page can do
 
@@ -21,6 +21,7 @@ fits inside them, so the interface works on the first try. The colors and the li
   the state. The lib opens the channel at the page's own origin.
 - **Call over HTTPS the outside addresses the bundle declares** (up to 4), and only them: see
   [Outside addresses](#outside-addresses).
+- **Say which screen is open**, through the lib, so the back, the forward and F5 respect your screens ([Route](rota.md)).
 - **Workers** of its own bundle or from `blob:`, and WebAssembly.
 - **Open windows** (`window.open`, a link with `target=_blank`), download files and show `alert`/`confirm`.
 - **Keep data in this browser** through the lib (`dev.storage`): the portal keeps it per user and per device, up to
@@ -33,7 +34,8 @@ fits inside them, so the interface works on the first try. The colors and the li
   `addEventListener`. A `<script>` inline in the bundle's HTML may stay: the cloud computes the hash of each one when
   it gets the bundle and puts it in the CSP, so it has to be in the HTML that was uploaded, not built later by the page.
 - **An absolute path** (`/js/app.js`, `url(/font.woff2)`, `href="/"`): the cloud refuses the upload of a bundle that
-  has one outside `/_devui/`. Use relative paths.
+  has one outside `/_devui/`. Use relative paths. In the JS, any text in quotes or backticks that starts with `/` and a letter or a number
+  counts: that is why a [route](rota.md) is written with no slash at the start.
 - **Network outside its own origin and the declared addresses**: `fetch` to another site, a CDN, an external font,
   analytics. Scripts, styles, images and fonts go inside the bundle or come from `/_devui/` (the lib and `thingface-ui`),
   even with an address declared.
@@ -43,6 +45,9 @@ fits inside them, so the interface works on the first try. The colors and the li
 - **A frame inside the page** (`frame-src 'none'`), `<object>` and `<embed>`, and `<base>`.
 - **Camera, microphone, location, USB, serial, Bluetooth, full screen and the clipboard**: the `Permissions-Policy`
   blocks them all.
+- **Changing ThingFace's address**: the page runs inside a frame and sees only its own. The browser's history is within its reach, so do not
+  use `location.hash = ...`, `pushState` or `history.back()`: people would have to go back twice, or would leave the device. To change
+  screens, use the [route](rota.md).
 - **Being framed by another site**: only the market's portal may show the page.
 
 ## Outside addresses

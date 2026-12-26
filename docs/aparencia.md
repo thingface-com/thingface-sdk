@@ -104,8 +104,8 @@ dois:
 - **Pinte sempre o fundo.** Uma página sem `background` aparece sobre branco, também no tema escuro. O
   `thingface-ui.css` pinta o `<html>` e o `<body>`; sem ele, escreva
   `html { background: var(--tf-bg); color: var(--tf-text); }`.
-- **Se a página usa o `#` do endereço** para as próprias telas, leia o tema antes e não estranhe um `#theme=dark` na
-  primeira carga.
+- **Não use o `#` do endereço para as próprias telas.** Ele traz o tema e pode trazer mais, como em `#theme=dark&route=…`: por isso o
+  código acima procura só o `theme=`. Para o voltar e o F5 respeitarem as suas telas, use a [rota](rota.md).
 - **Se a interface tem mais de um arquivo HTML**, o `#theme=` só vem no primeiro. Ponha o tema em uso no link para os
   outros: `config.html#theme=dark`.
 
@@ -399,9 +399,12 @@ fora. Mudou o número de abas? Troque também o `--tabs` do estilo:
 </div>
 ```
 
-E a troca de tela, no `<script>` do fim do `<body>`:
+E a troca de tela, no `<script type="module">` do fim do `<body>`, **antes** do `connect()`. Mudou as abas? Troque também o `routes`. Se o seu
+script já importa a lib como `tf`, não repita a primeira linha:
 
 ```js
+import * as tf from '/_devui/v1.js';
+const routes = ['', 'historico', 'ajustes']; // a rota de cada aba, na ordem delas; '' é a primeira
 const bar = document.querySelector('.menu-bar');
 const tabs = [...bar.querySelectorAll('[role="tab"]')];
 const scrolls = tabs.map(() => 0); // cada tela volta para onde estava
@@ -421,16 +424,28 @@ function open(i) {
   at = i;
   window.scrollTo(0, scrolls[i]);
 }
-tabs.forEach((tab, i) => tab.addEventListener('click', () => open(i)));
+const go = (i) => tf.route ? tf.route.go(routes[i], { title: tabs[i].textContent.trim() }) : open(i);
+const show = (route) => {
+  const i = routes.indexOf(route);
+  if (i < 0) return tf.route.go('', { mode: 'replace' }); // rota desconhecida: a primeira aba
+  open(i);
+};
+tf.route?.on(show);
+show(tf.route?.current ?? '');
+tabs.forEach((tab, i) => tab.addEventListener('click', () => go(i)));
 bar.addEventListener('keydown', (e) => { // as setas do teclado trocam de aba
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (!step) return;
-  open((at + step + tabs.length) % tabs.length);
+  go((at + step + tabs.length) % tabs.length);
   tabs[at].focus();
 });
 ```
 
 Se a tela precisa se atualizar ao abrir, faça isso no fim da função `open`.
+
+**O `routes` dá a cada aba um endereço.** Com ele, o voltar e o F5 do navegador e o voltar do Android respeitam a aba aberta, e a pessoa pode
+criar um atalho para ela na tela inicial do celular. Onde a lib não tem esse recurso, o menu troca de aba do mesmo jeito. O ícone do atalho e as
+telas dentro de uma aba estão em [Rota](rota.md).
 
 ### As medidas do menu
 

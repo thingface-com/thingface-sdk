@@ -11,6 +11,15 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 
 ### Documentação
 
+- **[Rota](rota.md), guia novo:** a interface diz qual tela está aberta, e o voltar, o avançar e o F5 do navegador e o voltar do Android passam a
+  funcionar dentro dela. O endereço copiado abre na mesma tela, e o aplicativo cria um atalho para ela, com o nome e o ícone que a interface
+  sugerir. No código, a rota se escreve sem barra no começo: `agenda/2`. No aplicativo, o voltar e o atalho chegam na próxima versão da Google Play. O recurso é da lib da página: o firmware não muda, e uma interface que não o usa segue igual.
+- **Ícone do dispositivo:** o `<link rel="icon">` do `index.html`, com um PNG da sua pasta `web/`, vira o ícone do atalho no celular, a partir da
+  próxima versão do aplicativo na Google Play ([as medidas](rota.md#as-medidas-do-ícone)).
+- **Exemplo novo**, [`examples/rotas`](../examples/rotas/README.md): três telas, um editor e uma janela de confirmação com rota. Roda no computador,
+  sem placa.
+- **O menu no celular usa a rota:** quem copia o código agora ganha o voltar e o atalho de cada aba. **Já copiou?** O menu antigo continua
+  funcionando; para ganhar o recurso, troque só o `<script>`, que agora é `type="module"` ([o código](aparencia.md#o-código-do-menu)).
 - **Menu no celular:** [Aparência](aparencia.md#o-menu-no-celular) traz o menu inferior do aplicativo adaptado para a interface
   do dispositivo, com o código para copiar, as medidas e as cores.
   **Copiou o código antes desta correção?** No celular, a barra descia e voltava ao tocar numa aba à direita. Ponha as telas

@@ -1,4 +1,4 @@
-<!-- pt-BR: 958c33a4ab6de84f -->
+<!-- pt-BR: 80bdded940cc2c4e -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Appearance: ThingFace's colors in your interface
 
@@ -107,8 +107,8 @@ app, to the phone, and the two may differ. Your page learns it in two ways, and 
   is why the code above ignores `null`.
 - **Always paint the background.** A page with no `background` shows over white, in the dark theme too. `thingface-ui.css`
   paints `<html>` and `<body>`; without it, write `html { background: var(--tf-bg); color: var(--tf-text); }`.
-- **If the page uses the `#` of the address** for its own screens, read the theme first and expect a `#theme=dark` on the
-  first load.
+- **Do not use the `#` of the address for your own screens.** It brings the theme and may bring more, as in `#theme=dark&route=…`: that is
+  why the code above looks only for `theme=`. For the back and F5 to respect your screens, use the [route](rota.md).
 - **If the interface has more than one HTML file**, only the first one gets `#theme=`. Put the theme in use in the link to
   the others: `config.html#theme=dark`.
 
@@ -402,9 +402,12 @@ leaves the menu out. If you change the number of tabs, change the style's `--tab
 </div>
 ```
 
-And the change of screen, in the `<script>` at the end of the `<body>`:
+And the change of screen, in the `<script type="module">` at the end of the `<body>`, **before** `connect()`. If you change the tabs, change
+`routes` too. If your script already imports the lib as `tf`, do not repeat the first line:
 
 ```js
+import * as tf from '/_devui/v1.js';
+const routes = ['', 'history', 'settings']; // each tab's route, in the tabs' order; '' is the first
 const bar = document.querySelector('.menu-bar');
 const tabs = [...bar.querySelectorAll('[role="tab"]')];
 const scrolls = tabs.map(() => 0); // each screen goes back to where it was
@@ -424,16 +427,28 @@ function open(i) {
   at = i;
   window.scrollTo(0, scrolls[i]);
 }
-tabs.forEach((tab, i) => tab.addEventListener('click', () => open(i)));
+const go = (i) => tf.route ? tf.route.go(routes[i], { title: tabs[i].textContent.trim() }) : open(i);
+const show = (route) => {
+  const i = routes.indexOf(route);
+  if (i < 0) return tf.route.go('', { mode: 'replace' }); // unknown route: the first tab
+  open(i);
+};
+tf.route?.on(show);
+show(tf.route?.current ?? '');
+tabs.forEach((tab, i) => tab.addEventListener('click', () => go(i)));
 bar.addEventListener('keydown', (e) => { // the arrow keys change tab
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (!step) return;
-  open((at + step + tabs.length) % tabs.length);
+  go((at + step + tabs.length) % tabs.length);
   tabs[at].focus();
 });
 ```
 
 If a screen has to refresh when it opens, do it at the end of the `open` function.
+
+**`routes` gives each tab an address.** With it, the browser's back and F5 and Android's back respect the open tab, and people can create a
+shortcut to it on the phone's home screen. Where the lib does not have this feature, the menu changes tabs just the same. The shortcut's icon and
+the screens inside a tab are in [Route](rota.md).
 
 ### The menu's measures
 

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Irrigação</title>
+<!-- the device's icon: the app puts it in the shortcut on the phone's home screen -->
+<link rel="icon" href="icones/app.png">
+<!-- the theme, before anything is painted (docs/aparencia.md); the address may also bring &route=, which is the lib's -->
+<script>
+(function () {
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
+<style>
+  section, #campos { display: grid; gap: var(--tf-space-4); }
+  h2:focus { outline: none; box-shadow: none; } /* the focus goes there when the screen changes, for a screen reader */
+  .item { width: 100%; justify-content: space-between; }
+  dialog { max-width: 360px; }
+  dialog:not([open]) { display: none; }
+  dialog::backdrop { background: rgba(2, 6, 14, .5); }
+</style>
+</head>
+<body>
+<main class="tf-page">
+  <header class="tf-row">
+    <h1 class="tf-title">Irrigação</h1>
+    <span class="tf-badge" id="estado" role="status">Conectando</span>
+  </header>
+
+  <!-- data-ir: the screen each button opens, its route (see ir() below) -->
+  <nav class="tf-segmented" id="menu" aria-label="Telas">
+    <button type="button" data-ir="">Painel</button>
+    <button type="button" data-ir="agenda">Agenda</button>
+    <button type="button" data-ir="historico">Histórico</button>
+  </nav>
+
+  <section id="painel">
+    <div class="tf-card">
+      <h2 class="tf-heading" tabindex="-1">Umidade do solo</h2>
+      <div class="tf-value"><span id="umidade">--</span> <small>%</small></div>
+    </div>
+    <button type="button" class="tf-button tf-button-primary" id="regar" disabled>Regar agora</button>
+  </section>
+
+  <section id="agenda" hidden>
+    <div class="tf-card">
+      <h2 class="tf-heading" tabindex="-1">Agenda</h2>
+      <p class="tf-muted" id="agenda-vazia">Esperando a placa…</p>
+      <div id="horarios" style="display: grid; gap: 8px"></div>
+    </div>
+  </section>
+
+  <section id="editor" hidden>
+    <form class="tf-card" id="form">
+      <h2 class="tf-heading" tabindex="-1" id="editor-titulo">Horário</h2>
+      <div id="campos">
+        <label class="tf-field"><span class="tf-label">Começa às</span>
+          <input class="tf-input" type="time" id="hora" required></label>
+        <label class="tf-field"><span class="tf-label">Duração, em minutos</span>
+          <input class="tf-input" type="number" id="minutos" min="1" max="120" required></label>
+      </div>
+      <div class="tf-row">
+        <button type="button" class="tf-button" id="fechar">Fechar</button>
+        <button type="button" class="tf-button tf-button-danger" id="pedir-apagar">Apagar</button>
+        <button class="tf-button tf-button-primary" id="salvar" disabled>Salvar</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="historico" hidden>
+    <div class="tf-card">
+      <h2 class="tf-heading" tabindex="-1">Histórico</h2>
+      <p class="tf-muted" id="historico-vazio">Esperando a placa…</p>
+      <div id="regas"></div>
+    </div>
+  </section>
+
+  <p class="tf-muted" id="envio" role="status"></p>
+</main>
+
+<dialog class="tf-card" id="apagar" aria-labelledby="apagar-titulo">
+  <h2 class="tf-heading" id="apagar-titulo">Apagar este horário?</h2>
+  <p class="tf-muted">A rega dele deixa de acontecer. Não dá para desfazer.</p>
+  <div class="tf-row">
+    <button type="button" class="tf-button" id="cancelar">Cancelar</button>
+    <button type="button" class="tf-button tf-button-danger-solid" id="confirmar" disabled>Apagar o horário</button>
+  </div>
+</dialog>
+
+<script type="module">
+  import * as tf from '/_devui/v1.js'; // never `import { route }`: where the lib has none, it stops the whole page
+  const $ = (id) => document.getElementById(id);
+
+  // Where the lib has no route yet, the same thing in the page's memory: the screens change, the back leaves the page.
+  const route = tf.route ?? { current: '', go(r) { this.current = r; mostrar(r); }, on() {} };
+
+  let placa = null;   // the last state of the board; null: nothing came yet
+  let editando = null; // the item the form was filled with
+  let secaoAtual = null;
+
+  // The routes of this page: '' (the first screen), agenda, agenda/<id>, agenda/<id>/apagar and historico.
+  const ITEM = /^agenda\/(\d+)(\/apagar)?$/;
+  const itemDe = (tela) => placa?.agenda.find((x) => String(x.id) === ITEM.exec(tela)?.[1]);
+
+  // The name and the icon of each screen, for the shortcut the person makes in the app. Every go() passes by here: one
+  // without them would leave the screen with no name.
+  const ir = (tela, mode) => {
+    const item = itemDe(tela);
+    route.go(tela, {
+      mode,
+      title: item ? `Rega das ${item.hora}` : tela === 'historico' ? 'Histórico' : tela === '' ? null : 'Agenda',
+      icon: tela === 'historico' ? 'icones/historico.png' : tela === '' ? null : 'icones/agenda.png',
+    });
+  };
+
+  // Draws the screen of a route, and nothing else: no route ever sends a command to the board.
+  function mostrar(tela) {
+    const [, id, apagar] = ITEM.exec(tela) ?? [];
+    const secao = id ? 'editor' : tela === '' ? 'painel' : ['agenda', 'historico'].find((x) => x === tela);
+    if (!secao) return ir('', 'replace');                          // a route this page does not know
+    if (id && placa && !itemDe(tela)) return ir('agenda', 'back'); // an item that is gone
+
+    for (const s of document.querySelectorAll('section')) s.hidden = s.id !== secao;
+    for (const b of $('menu').children) b.setAttribute('aria-pressed', String(b.dataset.ir === (id ? 'agenda' : tela)));
+
+    if (!id) editando = null;
+    else if (placa && editando !== id) { // only on entering: a message of the board does not undo what is being typed
+      editando = id;
+      $('hora').value = itemDe(tela).hora;
+      $('minutos').value = itemDe(tela).minutos;
+    }
+    $('editor-titulo').textContent = placa ? 'Horário' : 'Esperando a placa…';
+    $('campos').hidden = !placa;
+
+    // the confirmation is a route too, so the back closes it, and only it
+    if (apagar && !$('apagar').open) $('apagar').showModal();
+    if (!apagar && $('apagar').open) $('apagar').close();
+
+    if (secaoAtual && secaoAtual !== secao) {
+      $('envio').textContent = '';
+      window.scrollTo(0, 0);
+      $(secao).querySelector('h2').focus();
+    }
+    secaoAtual = secao;
+  }
+
+  route.on(mostrar);      // a tap, the back and the forward all come by here
+  mostrar(route.current); // the screen the address asks for, before the connection
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ir]');
+    if (b) ir(b.dataset.ir);
+  });
+  $('fechar').addEventListener('click', () => ir('agenda', 'back'));
+  $('pedir-apagar').addEventListener('click', () => ir(`agenda/${editando}/apagar`));
+  $('cancelar').addEventListener('click', () => $('apagar').close());
+  $('apagar').addEventListener('close', () => { // by the button, by Esc or by the back
+    const [, id, apagar] = ITEM.exec(route.current) ?? [];
+    if (apagar) ir(`agenda/${id}`, 'back');
+  });
+
+  const dev = await tf.connect();
+
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema);
+
+  let enviando = false;
+  const controles = () => {
+    const pode = dev.state === 'online' && dev.user.canSend && !enviando && placa !== null;
+    for (const b of ['regar', 'salvar', 'pedir-apagar', 'confirmar']) $(b).disabled = !pode;
+  };
+  const estado = (st) => {
+    const [texto, classe] = {
+      online: ['Online', 'tf-badge tf-badge-ok'], offline: ['Offline', 'tf-badge'], closed: ['Encerrado', 'tf-badge tf-badge-danger'],
+    }[st] ?? ['Conectando', 'tf-badge tf-badge-warn'];
+    $('estado').textContent = texto;
+    $('estado').className = classe;
+    controles();
+  };
+  dev.on('state', estado);
+  dev.on('user', controles);
+  estado(dev.state);
+
+  const linha = (texto, valor) => {
+    const p = document.createElement('p');
+    p.className = 'tf-row tf-muted';
+    p.append(...[texto, valor].map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+    return p;
+  };
+  const receber = (m) => {
+    if (!Array.isArray(m?.agenda)) return;
+    placa = m;
+    $('umidade').textContent = m.umidade;
+    $('agenda-vazia').hidden = m.agenda.length > 0;
+    $('agenda-vazia').textContent = 'Nenhum horário na agenda.';
+    // the buttons stay the same ones, or the keyboard's focus would be lost at each message
+    const lista = $('horarios');
+    while (lista.children.length > m.agenda.length) lista.lastChild.remove();
+    m.agenda.forEach((x, i) => {
+      const b = lista.children[i] ?? lista.appendChild(Object.assign(document.createElement('button'), { type: 'button', className: 'tf-button item' }));
+      b.dataset.ir = `agenda/${x.id}`;
+      const texto = `${x.hora} · ${x.minutos} min`;
+      if (b.textContent !== texto) b.textContent = texto;
+    });
+    $('historico-vazio').hidden = m.regas.length > 0;
+    $('historico-vazio').textContent = 'Nenhuma rega ainda.';
+    $('regas').replaceChildren(...m.regas.map((r) => linha(r.quando, `${r.minutos} min`)));
+    mostrar(route.current); // the screen that was waiting for the data
+    controles();
+  };
+  if (dev.lastKnown) receber(dev.lastKnown.data);
+  dev.on('message', receber);
+
+  /** Sends a command; true once the board said it did it. */
+  const pedir = async (comando, feito) => {
+    enviando = true;
+    controles();
+    $('envio').textContent = 'Enviando…';
+    try {
+      const r = await dev.request(comando);
+      $('envio').textContent = r?.ok ? feito : 'A placa recusou.';
+      return !!r?.ok;
+    } catch (e) {
+      $('envio').textContent = `Não deu certo (${e.code}).`;
+      return false;
+    } finally {
+      enviando = false;
+      controles();
+    }
+  };
+  $('regar').addEventListener('click', () => pedir({ regar: true }, 'Regando.'));
+  // The editor closes when the board answers, unless the person already went elsewhere.
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const tela = route.current;
+    const ok = await pedir({ salvar: { id: Number(editando), hora: $('hora').value, minutos: Number($('minutos').value) } }, 'Salvo.');
+    if (ok && route.current === tela) ir('agenda', 'back');
+  });
+  $('confirmar').addEventListener('click', async () => {
+    const tela = route.current;
+    const ok = await pedir({ apagar: Number(editando) }, 'Apagado.');
+    if (ok && route.current === tela) ir('agenda', 'back');
+  });
+</script>
+</body>
+</html>

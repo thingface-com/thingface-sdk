@@ -5,7 +5,7 @@ produto (a mesma pasta, publicada pelo `devui publish`). Nos dois casos, ela é 
 dela, `https://<rótulo>.thingface.com`, e roda dentro da moldura do portal. A nuvem não confia nela: o bundle é
 entrada hostil, e a página roda presa por uma política de segurança de conteúdo (CSP) e por um
 `sandbox`. Esta página diz o que cabe dentro disso, para a interface funcionar na primeira tentativa.
-As cores e o tema claro ou escuro estão em [Aparência](aparencia.md).
+As cores e o tema claro ou escuro estão em [Aparência](aparencia.md); o voltar, o F5 e o atalho no celular, em [Rota](rota.md).
 
 ## O que a página pode
 
@@ -19,6 +19,7 @@ As cores e o tema claro ou escuro estão em [Aparência](aparencia.md).
   estado. A lib abre o canal na própria origem da página.
 - **Chamar por HTTPS os endereços de fora que o bundle declara** (até 4), e só eles: veja
   [Endereços de fora](#endereços-de-fora).
+- **Dizer qual tela está aberta**, pela lib, para o voltar, o avançar e o F5 respeitarem as suas telas ([Rota](rota.md)).
 - **Workers** do próprio bundle ou de `blob:`, e WebAssembly.
 - **Abrir janelas** (`window.open`, um link com `target=_blank`), baixar arquivos e mostrar `alert`/`confirm`.
 - **Guardar dados neste navegador** pela lib (`dev.storage`): o portal guarda por usuário e por dispositivo, até 64 KiB
@@ -30,7 +31,8 @@ As cores e o tema claro ou escuro estão em [Aparência](aparencia.md).
   `addEventListener`. Um `<script>` embutido no HTML do bundle pode: a nuvem calcula o hash de cada um ao receber o
   bundle e o põe na CSP, então ele tem de estar no HTML que subiu, não ser montado depois pela página.
 - **Caminho absoluto** (`/js/app.js`, `url(/fonte.woff2)`, `href="/"`): a nuvem recusa o upload do bundle que tem um
-  fora de `/_devui/`. Use caminhos relativos.
+  fora de `/_devui/`. Use caminhos relativos. No JS, conta todo texto entre aspas ou crases que comece com `/` e uma letra ou um
+  número: por isso a [rota](rota.md) se escreve sem barra no começo.
 - **Rede fora da própria origem e dos endereços declarados**: `fetch` a outro site, CDN, fonte externa, analytics.
   Scripts, estilos, imagens e fontes vão dentro do bundle ou vêm de `/_devui/` (a lib e o `thingface-ui`), mesmo com um
   endereço declarado.
@@ -40,6 +42,9 @@ As cores e o tema claro ou escuro estão em [Aparência](aparencia.md).
 - **Moldura dentro da página** (`frame-src 'none'`), `<object>` e `<embed>`, e `<base>`.
 - **Câmera, microfone, localização, USB, serial, Bluetooth, tela cheia e área de transferência**: a
   `Permissions-Policy` bloqueia todos.
+- **Mudar o endereço do ThingFace**: a página roda dentro de uma moldura e só enxerga o próprio. O histórico do navegador, ela alcança, e
+  por isso não use `location.hash = …`, `pushState` nem `history.back()`: a pessoa teria de voltar duas vezes, ou sairia do dispositivo. Para
+  mudar de tela, use a [rota](rota.md).
 - **Ser emoldurada por outro site**: só o portal do mercado pode mostrar a página.
 
 ## Endereços de fora
