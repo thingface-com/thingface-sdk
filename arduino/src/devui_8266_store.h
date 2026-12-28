@@ -24,7 +24,14 @@
  * (TAG_RESET) does even past half. A compaction of the limbo after it is still that risk, for a board whose product
  * knows it by its device_id (pre-registered): cut in its ~50 ms, the board is a new one for the product.
  * With both rules, a board with an owner writes nothing at a connection that changed nothing; the floor (a new gateway leaf)
- * and a change of owner are what remains. */
+ * and a change of owner are what remains.
+ *
+ * The owner account's preferences (1.32.2) are not in the log: they have the sector's last 512 B, a small log of their
+ * own (prefs_*, below), and the log ends before it. A tag of theirs would be, to a firmware of before, a record cut by
+ * a reset: a board that went back to it would lose what came after, the update's state included. There, that firmware
+ * reads its log whole and does not see them; if its log grows into them, one record fails its CRC, once. A compaction
+ * erases them, and the next connection after a boot brings them again: kept, they would cost the compaction's stack
+ * 170 B more. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -46,6 +53,9 @@ constexpr uint32_t ST_MAGIC = 0x31535742u; /* "BWS1" */
 constexpr uint32_t ST_SIZE = 4096u;
 constexpr uint32_t ST_CHUNK = 32u; /* the reads of a value, a piece at a time (aligned, on the stack) */
 constexpr uint8_t ST_TAGS = 18u;
+constexpr uint32_t ST_PREFS = ST_SIZE - 512u;   /* the preferences' part */
+constexpr uint32_t ST_LOG_END = ST_PREFS - 4u;  /* the log ends here: a free word always stops its walk before them */
+constexpr uint8_t PREFS_MARK = 0x50u;           /* a record of preferences, as the log's with this tag; 0: wiped */
 /* the tags: what the port keeps under each key of the core (devui_conn.h) */
 constexpr uint8_t TAG_KEY = 1u;      /* the P-256 key, 32 B */
 constexpr uint8_t TAG_WINDOW = 2u;   /* DEVUI_STORE_WINDOW_KEY, u32 little-endian */
@@ -116,6 +126,9 @@ constexpr uint32_t ST_IMAGE = 4u + (4u + 32u) + (4u + 4u) + (4u + 4u) + (4u + 4u
                                (4u + ((DEVUI_OTA_LEN_FLRING + 3u) & ~3u)) + (4u + PRODUCT_MARK_LEN) +
                                (4u + ((DEVUI_RESET_STORE_LEN + 3u) & ~3u));
 
+static_assert(ST_IMAGE <= ST_LOG_END, "a compacted log fits before the preferences");
+static_assert(DEVUI_PREFS_STORE_MAX <= 252u, "a record's length is one byte");
+
 struct Store {
     const StoreFlash *fl;
     uint32_t end; /* where the next record goes */
@@ -181,6 +194,13 @@ template <typename F> void store_walk(Store &st, F fn)
         off += 4 + padded(h[1]);
     }
     st.end = off;
+}
+
+/* How far the log may go: ST_LOG_END, or the whole sector for one of before that is past it already (no compaction, the
+ * one risk, only to make room for the preferences) */
+inline uint32_t log_limit(const Store &st)
+{
+    return st.end > ST_LOG_END ? ST_SIZE : ST_LOG_END;
 }
 
 inline void store_open(Store &st, const StoreFlash *fl)
@@ -319,6 +339,93 @@ inline bool reset_skips_key(uint8_t tag)
     return !reset_keeps(tag, true);
 }
 
+/* --- the preferences --- */
+
+/* Whether the sector's end is theirs: not while a log a firmware of before wrote still goes through it. */
+inline bool prefs_room(const Store &st)
+{
+    return st.open && st.end <= ST_LOG_END;
+}
+
+/* Walks them: fn(length, offset of the value, whole) for each record; where the next one goes, or ST_SIZE when a power
+ * cut left a head that says nothing (no more room until a compaction). */
+template <typename F> uint32_t prefs_walk(const Store &st, F fn)
+{
+    uint32_t off = ST_PREFS;
+    while (off + 4u <= ST_SIZE) {
+        uint32_t w = 0;
+        if (!st.fl->read(off, &w, 4)) {
+            return ST_SIZE;
+        }
+        if (w == 0xFFFFFFFFu) {
+            return off;
+        }
+        const uint8_t *h = (const uint8_t *)&w;
+        if (h[1] > DEVUI_PREFS_STORE_MAX || off + 4u + padded(h[1]) > ST_SIZE) {
+            return ST_SIZE;
+        }
+        uint16_t crc = crc16(0xFFFFu, h, 2);
+        fn(h[1], off + 4u,
+           h[0] == PREFS_MARK && value_crc(st, off + 4u, h[1], &crc) && crc == (uint16_t)(h[2] | h[3] << 8));
+        off += 4u + padded(h[1]);
+    }
+    return ST_SIZE;
+}
+
+/* The last whole ones into buf: their length, -1 when none, -2 when they do not fit cap or the flash did not read. */
+inline int prefs_get(const Store &st, uint8_t *buf, size_t cap)
+{
+    uint32_t at = 0, chunk[ST_CHUNK / 4];
+    int len = -1;
+    if (!prefs_room(st)) {
+        return -1;
+    }
+    (void)prefs_walk(st, [&](uint8_t l, uint32_t off, bool whole) {
+        if (whole) {
+            len = l;
+            at = off;
+        }
+    });
+    if (len > 0 && (size_t)len > cap) {
+        return -2;
+    }
+    for (uint32_t i = 0; len > 0 && i < (uint32_t)len; i += ST_CHUNK) {
+        uint32_t k = (uint32_t)len - i < ST_CHUNK ? (uint32_t)len - i : ST_CHUNK;
+        if (!st.fl->read(at + i, chunk, padded(k))) {
+            return -2;
+        }
+        memcpy(buf + i, chunk, k);
+    }
+    return len;
+}
+
+/* Every record turned to zeros where it is (no erase: a NOR flash turns 1 into 0), the oldest first: cut by a reset, the
+ * last one stays the last. The former owner's zone and language leave the chip. */
+inline bool prefs_wipe(const Store &st)
+{
+    const uint32_t zero[ST_CHUNK / 4] = {0};
+    bool ok = true;
+    if (!prefs_room(st)) {
+        return true;
+    }
+    (void)prefs_walk(st, [&](uint8_t l, uint32_t off, bool) {
+        uint32_t head = (uint32_t)l << 8, was = 0; /* the length stays: the walk goes on over it */
+        ok = st.fl->read(off - 4u, &was, 4) && ok;
+        if (was == head) {
+            return; /* wiped already */
+        }
+        for (uint32_t i = 0; i < padded(l); i += ST_CHUNK) {
+            ok = st.fl->write(off + i, zero, padded(l) - i < ST_CHUNK ? padded(l) - i : ST_CHUNK) && ok;
+        }
+        ok = st.fl->write(off - 4u, &head, 4) && ok;
+    });
+    return ok;
+}
+
+/* The preferences as the core stores them (DEVUI_STORE_PREFS_KEY; one byte 0: none). False when they are not kept. With
+ * no room, the old ones go too: a zone of before is worse than none, and the next connection says it. */
+inline bool prefs_set(Store &st, const uint8_t *val, uint8_t len);
+
 /* The factory reset's erase. With the key staying, no compaction (above, the one risk): an empty value is appended for
  * each value that goes, 4 B each, so a power cut never finds the sector without the key; only a log with no room, or
  * with a record cut, is compacted. What went stays in the sector's bytes until the next compaction, as any old value
@@ -332,7 +439,8 @@ inline bool store_reset(Store &st, bool new_key)
         for (uint8_t t = 1; t <= ST_TAGS; t++) {
             need += has[t] ? 4u : 0u;
         }
-        bool ok = !st.dirty && st.end + need <= ST_SIZE;
+        bool ok = !st.dirty && st.end + need <= log_limit(st);
+        ok = ok && prefs_wipe(st);
         for (uint8_t t = 1; t <= ST_TAGS && ok; t++) {
             uint32_t rec = 0;
             if (has[t]) {
@@ -369,7 +477,7 @@ inline bool store_set(Store &st, uint8_t tag, const uint8_t *val, uint8_t len)
      * the board its owner (that one appends, and the board has an owner with about half of the sector free), nor on the
      * factory reset's (store_reset) */
     bool early = st.end > ST_SIZE / 2 && tag != TAG_RESET && !(tag == TAG_OWNER && len == 1 && val[0] == OWNER_OWNED) && !store_owned(st);
-    if (!st.dirty && !early && st.end + need <= ST_SIZE) {
+    if (!st.dirty && !early && st.end + need <= log_limit(st)) {
         uint32_t rec[(4u + ST_VALUE_MAX) / 4u];
         if (len > 0) {
             memcpy((uint8_t *)rec + 4, val, len);
@@ -381,6 +489,34 @@ inline bool store_set(Store &st, uint8_t tag, const uint8_t *val, uint8_t len)
         }
     }
     return store_compact(st, tag, val, len, nullptr);
+}
+
+inline bool prefs_set(Store &st, const uint8_t *val, uint8_t len)
+{
+    const bool none = len == 0u || (len == 1u && val[0] == 0u);
+    if (!st.open || len > DEVUI_PREFS_STORE_MAX) {
+        return false;
+    }
+    const bool owned = store_owned(st); /* and st.end is of now */
+    if (!prefs_room(st) || (st.dirty && !none)) {
+        return none; /* a log with a record cut: its next store compacts, and would erase them */
+    }
+    uint32_t next = prefs_walk(st, [](uint8_t, uint32_t, bool) {});
+    if (none) {
+        /* in the limbo, where losing the sector costs no owner: room again for the next one's */
+        return !owned && next > ST_PREFS + 256u ? store_compact(st, 0, nullptr, 0, nullptr) : prefs_wipe(st);
+    }
+    uint32_t rec[(4u + ((DEVUI_PREFS_STORE_MAX + 3u) & ~3u)) / 4u];
+    int kept = prefs_get(st, (uint8_t *)rec, sizeof rec);
+    if (kept == len && memcmp(rec, val, len) == 0) {
+        return true; /* the same: the flash is not written again */
+    }
+    if (next + 4u + padded(len) > ST_SIZE) {
+        (void)prefs_wipe(st);
+        return false;
+    }
+    memcpy((uint8_t *)rec + 4, val, len);
+    return st.fl->write(next, rec, seal((uint8_t *)rec, PREFS_MARK, len));
 }
 
 /* Whether a RECONNECT_WINDOW_MS of now ms may leave the stored one as it is (above): within [stored / 2,

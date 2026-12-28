@@ -866,6 +866,7 @@ const char K_FW_PEND[] PROGMEM = DEVUI_OTA_KEY_PEND;
 const char K_FW_NORB[] PROGMEM = DEVUI_OTA_KEY_NORB;
 const char K_FW_FLRING[] PROGMEM = DEVUI_OTA_KEY_FLRING;
 const char K_RESET[] PROGMEM = DEVUI_STORE_RESET_KEY;
+const char K_PREFS[] PROGMEM = DEVUI_STORE_PREFS_KEY; /* not in the log: devui_8266_store.h, prefs_* */
 
 /* the core's keys and their tags (devui_8266_store.h) */
 const StoreKey KEYS[] PROGMEM = {
@@ -958,10 +959,14 @@ int s_load(void *ctx, const char *key, void *buf, size_t *len)
     if (!st.open) {
         return DEVUI_ERR;
     }
-    if (!key_of(key, &k)) {
+    int n;
+    if (strcmp_P(key, K_PREFS) == 0) {
+        n = devui8266::prefs_get(st, (uint8_t *)buf, *len);
+    } else if (key_of(key, &k)) {
+        n = store_get(k.tag, (uint8_t *)buf, *len);
+    } else {
         return DEVUI_ERR_NOT_FOUND; /* a key the port does not keep (the trust orders', compiled out here) */
     }
-    int n = store_get(k.tag, (uint8_t *)buf, *len);
     if (n == -1) {
         return DEVUI_ERR_NOT_FOUND;
     }
@@ -976,6 +981,10 @@ int s_store(void *ctx, const char *key, const void *buf, size_t len)
 {
     StoreKey k;
     (void)ctx;
+    if (st.open && strcmp_P(key, K_PREFS) == 0) {
+        return len <= DEVUI_PREFS_STORE_MAX && devui8266::prefs_set(st, (const uint8_t *)buf, (uint8_t)len) ? DEVUI_OK
+                                                                                                            : DEVUI_ERR;
+    }
     if (!st.open || !key_of(key, &k) || len > devui8266::tag_max(k.tag)) {
         return DEVUI_ERR;
     }

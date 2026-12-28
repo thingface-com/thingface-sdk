@@ -16,6 +16,9 @@
  *   - the mark of the firmware's product (1.24.0, TAG_PKEY): stored at the first boot with none, nothing at the same,
  *     a reset asked (and nothing written) at another, stored as it is with keep_on_product_change; the factory reset
  *     keeps it; a log of before (no tag 17) only stores it, the values before it whole;
+ *   - the account's preferences (1.32.2), in the sector's last 512 B: back after a reboot, the same never written again,
+ *     unseen by a firmware of before (its log reads whole, before and after it writes), zeros in the chip once wiped (the
+ *     limbo and the factory reset), and, cut at any byte, the old ones, the new ones or none, with the log untouched;
  *   - a board's life (pairing codes in the limbo, then connections with a window that moves with the fleet, a new
  *     gateway leaf every 60 days): the compactions with an owner, and the writes per connection, printed. */
 
@@ -271,7 +274,7 @@ void test_limbo_compacts_at_half()
     CHECK(erases == e);
     /* with an owner, past half, a store appends until the sector is full */
     uint32_t w = 0;
-    while (st.end + 8u <= ST_SIZE) {
+    while (st.end + 8u <= ST_LOG_END) {
         CHECK(put_u32(st, TAG_OGEN, ++w));
         CHECK(erases == e);
     }
@@ -727,13 +730,204 @@ void test_reset_cut_anywhere()
     CHECK(st.end == 4u + (4u + 32u) + (4u + 4u) + (4u + 8u) + (4u + 8u)); /* key, window, floor, reset */
     /* no room for them: it compacts, as before */
     fresh(st, OWNER_OWNED);
-    for (uint32_t g2 = 1; st.end + 8u <= ST_SIZE; g2++) {
+    for (uint32_t g2 = 1; st.end + 8u <= ST_LOG_END; g2++) {
         CHECK(put_u32(st, TAG_OGEN, g2));
     }
     unsigned e = erases;
     CHECK(store_reset(st, false) && erases == e + 1u);
     st = boot();
     CHECK(key_is(st, KEY) && !store_owned(st));
+}
+
+/* --- the preferences ------------------------------------------------------------------------------------------------ */
+
+/* The log as a firmware before 1.32.2 reads it: up to the sector's end; the records, and whether it is whole */
+int old_reads(bool *whole)
+{
+    uint32_t off = 4;
+    int n = 0;
+    *whole = true;
+    while (off + 4 <= ST_SIZE) {
+        const uint8_t *h = sector + off;
+        if (h[0] == 0xFF && h[1] == 0xFF && h[2] == 0xFF && h[3] == 0xFF) {
+            return n;
+        }
+        if (h[0] == 0 || h[0] > ST_TAGS || h[1] > tag_max(h[0]) || off + 4 + padded(h[1]) > ST_SIZE ||
+            crc16(crc16(0xFFFFu, h, 2), h + 4, h[1]) != (uint16_t)(h[2] | h[3] << 8)) {
+            *whole = false;
+            return n;
+        }
+        n++;
+        off += 4 + padded(h[1]);
+    }
+    return n;
+}
+
+const uint8_t PREFS_A[] = "\x11" "America/Sao_Paulo" "\x05" "<-03>3" "\x05" "pt-BR";
+const uint8_t PREFS_B[] = "\x0d" "Europe/Lisbon" "\x15" "WET0WEST,M3.5.0/1,M10" "\x05" "pt-PT";
+constexpr uint8_t LEN_A = sizeof PREFS_A - 1u, LEN_B = sizeof PREFS_B - 1u;
+const uint8_t NONE = 0;
+
+bool prefs_are(Store &st, const uint8_t *v, uint8_t len)
+{
+    uint8_t b[DEVUI_PREFS_STORE_MAX];
+    return prefs_get(st, b, sizeof b) == len && std::memcmp(b, v, len) == 0;
+}
+
+bool prefs_none(Store &st)
+{
+    uint8_t b[DEVUI_PREFS_STORE_MAX];
+    return prefs_get(st, b, sizeof b) == -1;
+}
+
+bool on_chip(const char *text)
+{
+    size_t n = std::strlen(text);
+    for (uint32_t i = 0; i + n <= ST_SIZE; i++) {
+        if (std::memcmp(sector + i, text, n) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void test_prefs()
+{
+    Store st{};
+    bool whole = false;
+    fresh(st, OWNER_OWNED);
+    CHECK(prefs_none(st));
+    int records = old_reads(&whole);
+    CHECK(whole && records > 0);
+    CHECK(prefs_set(st, PREFS_A, LEN_A));
+    st = boot();
+    CHECK(prefs_are(st, PREFS_A, LEN_A) && key_is(st, KEY) && !st.dirty);
+    unsigned w = writes;
+    CHECK(prefs_set(st, PREFS_A, LEN_A) && writes == w); /* at every connection: nothing written */
+    CHECK(prefs_set(st, PREFS_B, LEN_B));
+    st = boot();
+    CHECK(prefs_are(st, PREFS_B, LEN_B));
+    uint8_t small[8];
+    CHECK(prefs_get(st, small, sizeof small) == -2);
+    /* a firmware of before: the same log, and what is written after them is read by both */
+    CHECK(old_reads(&whole) == records && whole);
+    uint8_t pend[40] = {7};
+    CHECK(store_set(st, TAG_FW_PEND, pend, sizeof pend));
+    CHECK(old_reads(&whole) == records + 1 && whole);
+    /* the limbo: none, and nothing of them left in the chip; the log stays */
+    unsigned e = erases;
+    CHECK(prefs_set(st, &NONE, 1) && erases == e);
+    st = boot();
+    CHECK(prefs_none(st) && key_is(st, KEY) && !on_chip("Sao_Paulo") && !on_chip("Lisbon"));
+    w = writes;
+    CHECK(prefs_set(st, &NONE, 1) && writes == w); /* wiped already */
+    CHECK(prefs_set(st, PREFS_A, LEN_A) && prefs_are(st, PREFS_A, LEN_A)); /* the next owner's, after the zeros */
+    /* the longest, until there is no room: then none, never the ones of before */
+    uint8_t big[DEVUI_PREFS_STORE_MAX];
+    std::memset(big, 'x', sizeof big);
+    int kept = 0;
+    for (uint8_t i = 1; i < 9; i++) {
+        big[0] = i;
+        bool ok = prefs_set(st, big, sizeof big);
+        CHECK(ok ? prefs_are(st, big, sizeof big) : prefs_none(st));
+        kept += ok;
+    }
+    CHECK(kept >= 1 && erases == e && key_is(st, KEY)); /* with an owner, no compaction for them */
+    CHECK(old_reads(&whole) == records + 1 && whole);
+    /* the owner goes, and the limbo gives the room back */
+    uint8_t limbo = 1;
+    CHECK(store_set(st, TAG_OWNER, &limbo, 1) && prefs_set(st, &NONE, 1) && erases == e + 1u);
+    CHECK(prefs_set(st, PREFS_A, LEN_A));
+    st = boot();
+    CHECK(prefs_are(st, PREFS_A, LEN_A) && key_is(st, KEY));
+    /* the factory reset, with the key and with a new one */
+    CHECK(store_reset(st, false));
+    st = boot();
+    CHECK(prefs_none(st) && key_is(st, KEY) && !on_chip("Sao_Paulo"));
+    CHECK(prefs_set(st, PREFS_A, LEN_A) && store_reset(st, true));
+    st = boot();
+    CHECK(prefs_none(st) && !on_chip("Sao_Paulo"));
+}
+
+/* The log and the preferences side by side: the full log stops a free word before them; and one of a firmware of before,
+ * that went past that point, stays as it is, with no compaction and no preferences. */
+void test_prefs_and_a_full_log()
+{
+    Store st{};
+    bool whole = false;
+    fresh(st, OWNER_OWNED);
+    CHECK(prefs_set(st, PREFS_A, LEN_A));
+    uint32_t g = 1, v = 0;
+    for (; st.end + 8u <= ST_LOG_END; g++) {
+        CHECK(put_u32(st, TAG_OGEN, g));
+    }
+    st = boot();
+    CHECK(prefs_are(st, PREFS_A, LEN_A) && !st.dirty && st.end <= ST_LOG_END && get_u32(st, TAG_OGEN, &v) == 4 && v == g - 1u);
+    /* a firmware of before goes on over them: its record is lost once, and everything before it is whole */
+    st.end = ST_PREFS - 4u;
+    uint32_t rec[2];
+    le32((uint8_t *)rec + 4, 0xABCDEF01u);
+    (void)f_write(st.end, rec, seal((uint8_t *)rec, TAG_OGEN, 4));
+    st = boot();
+    CHECK(key_is(st, KEY) && get_u32(st, TAG_OGEN, &v) == 4 && v == g - 1u);
+    CHECK(put_u32(st, TAG_OGEN, g)); /* compacts */
+    st = boot();
+    CHECK(!st.dirty && key_is(st, KEY) && prefs_none(st) && prefs_set(st, PREFS_A, LEN_A));
+    /* the log of before, already past that point */
+    fresh(st, OWNER_OWNED);
+    for (g = 1; st.end + 8u <= ST_PREFS + 100u; g++) {
+        le32((uint8_t *)rec + 4, g);
+        uint32_t n = seal((uint8_t *)rec, TAG_OGEN, 4);
+        CHECK(f_write(st.end, rec, n));
+        st.end += n;
+    }
+    st = boot();
+    unsigned e = erases;
+    uint32_t end = st.end;
+    CHECK(end > ST_LOG_END && prefs_none(st) && !prefs_set(st, PREFS_A, LEN_A) && prefs_set(st, &NONE, 1));
+    CHECK(put_u32(st, TAG_OGEN, g) && erases == e && st.end == end + 8u);
+    CHECK(store_reset(st, false) && erases == e);
+    st = boot();
+    CHECK(key_is(st, KEY) && !store_owned(st) && !st.dirty);
+    (void)old_reads(&whole);
+    CHECK(whole);
+}
+
+/* The power cut at any byte of a store, of a change and of a wipe */
+void test_prefs_cut_anywhere()
+{
+    for (int step = 0; step < 3; step++) {
+        for (long cut = 0;; cut++) {
+            Store st{};
+            fresh(st, OWNER_OWNED);
+            if (step > 0) {
+                CHECK(prefs_set(st, PREFS_A, LEN_A));
+            }
+            budget = cut;
+            power_off = false;
+            bool done = step == 2 ? prefs_set(st, &NONE, 1) : prefs_set(st, step == 0 ? PREFS_A : PREFS_B, step == 0 ? LEN_A : LEN_B);
+            done = done && !power_off;
+            st = boot();
+            bool whole = false;
+            (void)old_reads(&whole);
+            CHECK(whole && key_is(st, KEY) && store_owned(st) && !st.dirty);
+            if (step == 0) {
+                CHECK(done ? prefs_are(st, PREFS_A, LEN_A) : prefs_none(st) || prefs_are(st, PREFS_A, LEN_A));
+            } else if (step == 1) {
+                CHECK(done ? prefs_are(st, PREFS_B, LEN_B) : prefs_are(st, PREFS_A, LEN_A) || prefs_are(st, PREFS_B, LEN_B));
+            } else {
+                CHECK(done ? prefs_none(st) : prefs_none(st) || prefs_are(st, PREFS_A, LEN_A));
+                CHECK(prefs_set(st, &NONE, 1)); /* the core asks again at the next boot */
+                st = boot();
+                CHECK(prefs_none(st) && !on_chip("Sao_Paulo"));
+            }
+            /* and the next ones are kept, or there are none: never a mix */
+            CHECK(prefs_set(st, PREFS_B, LEN_B) ? prefs_are(st, PREFS_B, LEN_B) : prefs_none(st));
+            if (done) {
+                break;
+            }
+        }
+    }
 }
 
 } // namespace
@@ -752,6 +946,9 @@ int main()
     test_limbo_compacts_at_half();
     test_window();
     test_life();
+    test_prefs();
+    test_prefs_and_a_full_log();
+    test_prefs_cut_anywhere();
     if (failures != 0) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

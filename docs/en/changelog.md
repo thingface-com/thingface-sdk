@@ -9,6 +9,17 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
+## 1.32.2 (28/12/2026), protocol 1.2
+
+- **ESP8266: the board now keeps the account's time zone and language,** as the others do. Before, at every start, the local time was only right
+  after connecting; with no internet, it came out in the firmware's zone. Now it starts in the account's zone, from the second start with this
+  version on.
+  - **What changes in your code:** `DEVUI_EV_PREFS` used to come at every start, and now comes only when something changes. If your firmware waits
+    for it to learn the zone or the language, also read `devui_get_prefs()` after `devui_start` ([The account's time zone and
+    language](preferencias.md)).
+  - **Going back to an earlier firmware** is still possible: it does not see this record, and reads the rest as before.
+  - When the board is unlinked, the former owner's zone and language are erased from the flash.
+
 ## 1.32.1 (28/12/2026), protocol 1.2
 
 - **ESP8266: the account's time zone no longer overflows the sketch's stack.** The SDK applied the zone and called `DEVUI_EV_PREFS` from inside a

@@ -7,6 +7,15 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.32.2 (28/12/2026), protocolo 1.2
+
+- **ESP8266: o fuso e o idioma da conta ficam guardados na placa,** como nas outras. Antes, a cada partida, a hora local só ficava certa depois de
+  conectar; sem internet, saía no fuso do firmware. Agora ela já parte no fuso da conta, desde a segunda partida com esta versão.
+  - **O que muda no seu código:** o `DEVUI_EV_PREFS` vinha a cada partida, e agora só vem quando algo muda. Se o seu firmware espera por ele para
+    saber o fuso ou o idioma, leia também `devui_get_prefs()` depois do `devui_start` ([Fuso e idioma da conta](preferencias.md)).
+  - **Voltar a um firmware anterior** continua possível: ele não vê esse registro e lê o resto como antes.
+  - Ao desvincular a placa, o fuso e o idioma do dono anterior são apagados da flash.
+
 ## 1.32.1 (28/12/2026), protocolo 1.2
 
 - **ESP8266: o fuso da conta não estoura mais a pilha do sketch.** O SDK aplicava o fuso e chamava o `DEVUI_EV_PREFS` de dentro de um `yield()` do
