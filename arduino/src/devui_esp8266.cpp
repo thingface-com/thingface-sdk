@@ -684,6 +684,8 @@ struct State {
     bool running;
     bool scheduled;      /* the recurrent function is in the core's list (once per program) */
     bool in_poll;        /* the SDK is running now (poll): a devui_stop from a callback waits for its end */
+    bool prefs_due;      /* the account's preferences changed: prefs_turn applies them and tells the app */
+    bool prefs_queued;   /* prefs_turn is in the core's list */
     bool in_call;        /* an app's call is inside the core: poll, which a delay() or yield() in it may run, waits */
     bool stop_asked;
     bool reset_asked;    /* devui_factory_reset inside a callback: poll runs it once the callback returned */
@@ -2435,6 +2437,12 @@ void tz_apply(const char *posix)
     if (s.cfg.manual_tz) {
         return;
     }
+    if (tz_applied) {
+        const char *now = getenv("TZ");
+        if (now != nullptr && strcmp(now, posix) == 0) {
+            return; /* the same zone, at every connection: tzset costs a stack and changes nothing */
+        }
+    }
     if (!tz_newlib_reads(posix)) {
         LOGW("fuso: a newlib não lê a regra %s (hora de transição com sinal): TZ fica o do firmware", posix);
         tz_restore();
@@ -2467,23 +2475,43 @@ void tz_restore()
     tz_applied = false;
 }
 
+/* The core keeps them (devui_conn_get_prefs) and says so in the middle of a turn, which may run inside a yield() of the
+ * sketch, over whatever it has on its stack: tzset (newlib's sscanf) and the app's callback do not fit there. On a test
+ * board, a web server sending from a 992 B buffer overflowed the sketch's 4 KB right after a connection (28/12/2026). */
 void e_prefs(void *ctx, const devui_prefs_frame_t *p)
 {
+    (void)ctx, (void)p;
+    s.prefs_due = true;
+}
+
+void after_callbacks();
+
+/* Between two loop() of the sketch (schedule_function: never inside a yield), with its stack empty. The last ones win. */
+void prefs_turn()
+{
+    s.prefs_queued = false;
+    if (!s.running || !s.prefs_due || s.in_poll || s.in_call) {
+        return; /* poll queues it again while it is due */
+    }
+    s.prefs_due = false;
+    devui_prefs_frame_t p;
     devui_event_t ev;
     devui_prefs_t copy;
-    (void)ctx;
     memset(&ev, 0, sizeof ev);
     ev.type = DEVUI_EV_PREFS;
-    if (p == nullptr) {
+    s.in_poll = true;
+    if (!devui_conn_get_prefs(s.conn, &p)) {
         LOGI("preferências da conta apagadas (limbo)");
         tz_restore();
     } else {
-        LOGI("preferências da conta: fuso %s, idioma %s", p->time_zone, p->locale);
-        tz_apply(p->posix_tz);
-        prefs_to_app(&copy, p);
+        LOGI("preferências da conta: fuso %s, idioma %s", p.time_zone, p.locale);
+        tz_apply(p.posix_tz);
+        prefs_to_app(&copy, &p);
         ev.prefs = &copy;
     }
     emit_ev(&ev);
+    s.in_poll = false;
+    after_callbacks();
 }
 
 void e_owner_changed(void *ctx, uint32_t owner_gen)
@@ -2833,6 +2861,19 @@ const devui_conn_contract_port_t *CtHost::port()
     return &CT_PORT;
 }
 
+/* What a callback of the app may have asked for, once the SDK is out of its turn. */
+void after_callbacks()
+{
+    if (s.reset_asked) {
+        devui_reset_t kind; /* the reset stops the SDK too */
+        (void)factory_reset(0u, &kind);
+    } else if (s.stop_asked) {
+        do_stop();
+    } else if (s.product_reset && s.running && s.status == DEVUI_STATUS_ONLINE) {
+        product_reset_now();
+    }
+}
+
 /* The recurrent function (Schedule.h): after each loop(), and inside the sketch's delay() and yield(). Always true: it
  * stays in the core's list for the program's life, idle while the SDK is stopped, and while the core's BearSSL runs
  * under it (on_core_bssl_stack). */
@@ -2852,14 +2893,10 @@ bool poll()
     s.in_poll = true;
     step();
     s.in_poll = false;
-    if (s.reset_asked) {
-        devui_reset_t kind; /* the reset stops the SDK too */
-        (void)factory_reset(0u, &kind);
-    } else if (s.stop_asked) {
-        do_stop();
-    } else if (s.product_reset && s.running && s.status == DEVUI_STATUS_ONLINE) {
-        product_reset_now();
+    if (s.prefs_due && !s.prefs_queued) {
+        s.prefs_queued = schedule_function(prefs_turn); /* no memory for it: the next turn asks again */
     }
+    after_callbacks();
     if (CtRestart::ready()) {
         ESP.restart(); /* into the new firmware: the contract's samples are in the cloud (restart_waits) */
     }
@@ -2894,6 +2931,7 @@ devui_err_t erase_data(devui_reset_t kind)
         s.conn->has_prefs = false;
     }
     tz_restore();
+    s.prefs_due = false; /* nothing left to tell: DEVUI_EV_UNPAIRED says it */
     LOGW("reset de fábrica: %S; o piso de relógio fica",
          kind == DEVUI_RESET_NEW_KEY ? PSTR("chave e dados do SDK apagados (identidade nova)")
                                      : PSTR("dados do SDK apagados; a identidade (device_id) fica"));
@@ -3420,7 +3458,7 @@ devui_err_t devui_start(const devui_config_t *cfg)
         s.first_reason = DEVUI_START_DELIBERATE; /* a start after a stop */
     }
     s.reported_gen = s.opened_gen = s.gen;
-    s.net_wait = s.ever_ready = s.close_pending = s.stop_asked = false;
+    s.net_wait = s.ever_ready = s.close_pending = s.stop_asked = false; /* prefs_due stays: a stop may have come before prefs_turn */
     s.link_up = WiFi.status() == WL_CONNECTED;
     s.ping_interval_s = 30; /* the spec's default, until the HELLO_ACK says otherwise (F1 T2.4) */
     s.silence_ms = P_SILENCE_MS;

@@ -7,6 +7,13 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.32.1 (28/12/2026), protocolo 1.2
+
+- **ESP8266: o fuso da conta não estoura mais a pilha do sketch.** O SDK aplicava o fuso e chamava o `DEVUI_EV_PREFS` de dentro de um `yield()` do
+  seu código. Com um buffer local grande nesse momento, como o de um servidor web enviando, a placa podia reiniciar logo depois de conectar
+  (`Stack smashing detected` ou `Exception (2)`). Agora os dois acontecem entre uma volta e outra do `loop()`. O evento continua vindo com o fuso já
+  aplicado. Se o seu `loop()` nunca retorna, ele não chega: deixe o `loop()` terminar cada volta.
+
 ## 1.32.0 (28/12/2026), protocolo 1.2
 
 - **[O contrato da tela e do histórico](contrato.md), com `devui_publish`** (`DevUI.publish` no Arduino), no ESP32, no ESP8266 e no
@@ -32,9 +39,9 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 
 - **[Rota](rota.md), guia novo:** a interface diz qual tela está aberta, e o voltar, o avançar e o F5 do navegador e o voltar do Android passam a
   funcionar dentro dela. O endereço copiado abre na mesma tela, e o aplicativo cria um atalho para ela, com o nome e o ícone que a interface
-  sugerir. No código, a rota se escreve sem barra no começo: `agenda/2`. No aplicativo, o voltar e o atalho chegam na próxima versão da Google Play. O recurso é da lib da página: o firmware não muda, e uma interface que não o usa segue igual.
+  sugerir. No código, a rota se escreve sem barra no começo: `agenda/2`. No aplicativo, o voltar e o atalho existem a partir da versão 0.1.17. O recurso é da lib da página: o firmware não muda, e uma interface que não o usa segue igual.
 - **Ícone do dispositivo:** o `<link rel="icon">` do `index.html`, com um PNG da sua pasta `web/`, vira o ícone do atalho no celular, a partir da
-  próxima versão do aplicativo na Google Play ([as medidas](rota.md#as-medidas-do-ícone)).
+  versão 0.1.17 do aplicativo ([as medidas](rota.md#as-medidas-do-ícone)).
 - **Exemplo novo**, [`examples/rotas`](../examples/rotas/README.md): três telas, um editor e uma janela de confirmação com rota. Roda no computador,
   sem placa.
 - **O menu no celular usa a rota:** quem copia o código agora ganha o voltar e o atalho de cada aba. **Já copiou?** O menu antigo continua

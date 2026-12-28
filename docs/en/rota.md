@@ -12,8 +12,8 @@ What people get:
 - **In the app**, Android's back goes back one screen at a time, instead of leaving the device.
 - **On the phone's home screen**, people can create a shortcut to a screen, with the name and the icon you suggest.
 
-**It already works in the browser. In the app, it arrives in the next Google Play version.** You can publish your interface with a route now: when that
-version is out, it gets the back and the shortcuts with nothing to change.
+**It works in the browser and in the app, from version 0.1.17 on** (on Google Play since 28 December 2026). An interface already published with a
+route gets the back and the shortcuts with nothing to change.
 
 It is optional. An interface with no route goes on working as before, and the app offers only the device's shortcut.
 
@@ -372,7 +372,7 @@ together give double steps.
 | [Local mode](modo-local.md), straight from the board | no | no | no | no |
 
 - **An application with several devices** follows the same rows as opening with the account.
-- **In the app**, going back by screens and the shortcuts arrive in the next Google Play version. In today's, the interface opens at its first
+- **In the app**, going back by screens and the shortcuts exist from version 0.1.17 on. In an earlier one, the interface opens at its first
   screen and the back leaves the device. The arrow in the top bar always leaves the device in one tap.
 - **In vault mode**, the address does not carry the route because a screen's name may reveal something. The shortcut exists, and the app warns that
   its name and icon are in plain sight.

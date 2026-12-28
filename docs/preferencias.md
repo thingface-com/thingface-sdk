@@ -46,6 +46,7 @@ if (devui_get_prefs(&p) == ESP_OK) {
 - **`DEVUI_EV_PREFS`** vem quando um dos três muda, a primeira vez também; quando ele chega, o SDK já guardou as
   preferências e já aplicou o `TZ`. Com `prefs` NULL, a placa foi para o limbo (desvinculada, também enquanto estava
   desligada, ou revendida): o SDK apagou as preferências do dono anterior, e o `TZ` voltou ao do firmware.
+  No ESP8266, o fuso e o evento vêm entre uma volta e outra do `loop()`: um `loop()` que nunca retorna não os recebe.
 - **`devui_get_prefs(&p)`** responde `ESP_OK` com as guardadas, também sem nuvem e de dentro de um callback;
   `ESP_ERR_NOT_FOUND` quando a placa ainda não as recebeu, depois do limbo ou do `devui_factory_reset()`, ou antes do
   `devui_start`.

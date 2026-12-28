@@ -317,7 +317,24 @@ class ResetOrder(unittest.TestCase):
         self.in_order(self.body(src, "devui_factory_reset"), "s.in_poll || s.in_call", "return reset_ask()",
                       "factory_reset(0u")
         self.in_order(self.body(src, "poll"), "s.reset_asked", "!s.running", "step()", "s.in_poll = false",
-                      "if (s.reset_asked)", "do_stop()")
+                      "after_callbacks()")
+        self.in_order(self.body(src, "after_callbacks"), "if (s.reset_asked)", "factory_reset(0u", "do_stop()")
+
+    def test_the_esp8266_applies_the_zone_out_of_the_yield(self):
+        """poll may run inside a yield() of the sketch, over what it has on its 4 KB stack: there the port only marks
+        the preferences. tzset and the app's callback run between two loop() (schedule_function), the zone first; and
+        a stop before that turn does not lose the event (devui_start keeps the mark; the factory reset drops it)."""
+        with open(self.ESP8266, encoding="utf-8") as f:
+            src = strip_comments(f.read())
+        take = self.body(src, "e_prefs")
+        self.assertIn("s.prefs_due = true", take)
+        self.assertNotRegex(take, r"tz_apply|tz_restore|tzset|emit")
+        self.in_order(self.body(src, "poll"), "s.in_poll = false", "schedule_function(prefs_turn)", "after_callbacks()")
+        self.assertNotRegex(self.body(src, "poll"), r"prefs_turn\(\)")
+        self.in_order(self.body(src, "prefs_turn"), "s.in_poll || s.in_call", "s.prefs_due = false", "s.in_poll = true",
+                      "tz_apply(", "emit_ev(", "s.in_poll = false", "after_callbacks()")
+        self.assertNotIn("prefs_due", self.body(src, "devui_start"))
+        self.assertIn("s.prefs_due = false", self.body(src, "erase_data"))
 
     def test_the_notice_leaves_before_the_socket_goes(self):
         """The UNPAIR of a reset made offline goes in the SDK's own turn, right before the close (devui_conn.c,

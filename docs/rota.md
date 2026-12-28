@@ -10,8 +10,8 @@ O que a pessoa ganha:
 - **No aplicativo**, o voltar do Android volta uma tela por vez, em vez de sair do dispositivo.
 - **Na tela inicial do celular**, a pessoa pode criar um atalho para uma tela, com o nome e o ícone que você sugerir.
 
-**No navegador já funciona. No aplicativo, chega na próxima versão da Google Play.** Você já pode publicar a sua interface com rota: quando essa
-versão sair, ela ganha o voltar e os atalhos sem mudar nada.
+**Funciona no navegador e no aplicativo, a partir da versão 0.1.17** (na Google Play desde 28/12/2026). Uma interface já publicada com rota ganha
+o voltar e os atalhos sem mudar nada.
 
 É opcional. Uma interface sem rota continua funcionando como antes, e o aplicativo oferece só o atalho do dispositivo.
 
@@ -370,7 +370,7 @@ dois juntos dão passos em dobro.
 | [Modo local](modo-local.md), direto na placa | não | não | não | não |
 
 - **Uma aplicação com vários dispositivos** segue as mesmas linhas de quem abre com a conta.
-- **No aplicativo**, o voltar por telas e os atalhos chegam na próxima versão da Google Play. Na de hoje, a interface abre na tela inicial dela e o
+- **No aplicativo**, o voltar por telas e os atalhos existem a partir da versão 0.1.17. Numa anterior, a interface abre na tela inicial dela e o
   voltar sai do dispositivo. A seta da barra de cima sempre sai do dispositivo em um toque.
 - **No modo cofre**, o endereço não leva a rota porque o nome de uma tela pode revelar algo. O atalho existe, e o aplicativo avisa que o nome e o
   ícone dele ficam à vista.

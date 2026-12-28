@@ -224,6 +224,9 @@ class Conexao:
             self.s.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
+        # the reader out of it first (its own call comes with fim set): closed under it, the number goes to the next socket of
+        # the test, and what its TLS still reads and writes lands there
+        self.fim.wait(3)
         self.s.close()
 
     def fecha(self, code):

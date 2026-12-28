@@ -49,6 +49,8 @@ if (devui_get_prefs(&p) == ESP_OK) {
 - **`DEVUI_EV_PREFS`** comes when one of the three changes, the first time too; when it comes, the SDK has already
   kept the preferences and applied `TZ`. With `prefs` NULL, the board went to the limbo (unlinked, also while it was
   off, or sold): the SDK erased the former owner's preferences, and `TZ` is back to the firmware's.
+  On the ESP8266, the zone and the event come between two turns of `loop()`: a `loop()` that never returns does not
+  get them.
 - **`devui_get_prefs(&p)`** answers `ESP_OK` with the kept ones, also with no cloud and from inside a callback;
   `ESP_ERR_NOT_FOUND` when the board has not got them yet, after the limbo or `devui_factory_reset()`, or before
   `devui_start`.

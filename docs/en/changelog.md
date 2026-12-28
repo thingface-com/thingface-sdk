@@ -9,6 +9,13 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
+## 1.32.1 (28/12/2026), protocol 1.2
+
+- **ESP8266: the account's time zone no longer overflows the sketch's stack.** The SDK applied the zone and called `DEVUI_EV_PREFS` from inside a
+  `yield()` of your code. With a large local buffer at that moment, such as that of a web server sending, the board could restart right after
+  connecting (`Stack smashing detected` or `Exception (2)`). Both now happen between two `loop()`. The event still comes with the zone already
+  applied. If your `loop()` never returns, it does not come: let `loop()` end each turn.
+
 ## 1.32.0 (28/12/2026), protocol 1.2
 
 - **[The contract of the screen and the history](contrato.md), with `devui_publish`** (`DevUI.publish` on Arduino), on the ESP32, on the ESP8266 and
@@ -34,9 +41,9 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
 
 - **[Route](rota.md), a new guide:** the interface says which screen is open, and the browser's back, forward and F5 and Android's back now work
   inside it. A copied address opens on the same screen, and the app creates a shortcut to it, with the name and the icon the interface
-  suggests. In the code, a route is written with no slash at the start: `schedule/2`. In the app, the back and the shortcut arrive in the next Google Play version. The feature belongs to the page's lib: the firmware does not change, and an interface that does not use it goes on the same.
+  suggests. In the code, a route is written with no slash at the start: `schedule/2`. In the app, the back and the shortcut exist from version 0.1.17 on. The feature belongs to the page's lib: the firmware does not change, and an interface that does not use it goes on the same.
 - **The device's icon:** the `<link rel="icon">` of `index.html`, with a PNG of your `web/` folder, becomes the icon of the shortcut on the
-  phone, from the next Google Play version of the app on ([the measures](rota.md#the-icons-measures)).
+  phone, from version 0.1.17 of the app on ([the measures](rota.md#the-icons-measures)).
 - **A new example**, [`examples/rotas`](../examples/rotas/README.md): three screens, an editor and a confirmation window with routes. It runs on a
   computer, with no board (its texts are in Portuguese).
 - **The menu on a phone uses the route:** whoever copies the code now gets the back and a shortcut for each tab. **Already copied it?** The old
