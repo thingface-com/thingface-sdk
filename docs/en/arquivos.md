@@ -1,4 +1,4 @@
-<!-- pt-BR: 4df120cdac881690 -->
+<!-- pt-BR: fdafdf33825f5f58 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Files: the board sends a file to the cloud
 

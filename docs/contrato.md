@@ -65,7 +65,7 @@ Um ponto no nome junta campos num grupo (`heat.relay` é `state.heat.relay` no f
 | `buffer` | a memória da placa para as amostras não confirmadas, ou `app` | obrigatória |
 | `send` | `now`, ou o limite do pacote: `{"time": "5min"}`, `samples`, `bytes` | com `every` menor que 1 min, pacotes de 1 min; senão, `now` |
 | `live` | com alguém vendo, manda na hora mesmo com pacote | `true` |
-| `guest` | se o convidado lê o histórico: `none` ou `read` | `none` |
+| `guest` | se o convidado que não é administrador lê o histórico: `none` ou `read` | `none` |
 
 As durações levam a unidade: `ms`, `s`, `min`, `h` ou `d`. Com tela e histórico, uma das duas `every` é múltipla da outra.
 
@@ -247,7 +247,7 @@ lista de campos.
 | `gap` | o último trecho sem amostras |
 | `error` | por que a nuvem não respondeu; `UNAVAILABLE` na página da própria placa |
 
-Leem o histórico o dono, o administrador e o membro da conta. O convidado, só com `"guest": "read"`. Na rede local não há histórico: ele mora na
+Leem o histórico o dono, quem é da conta dele e quem ele convidou como administrador. Os outros convidados, só com `"guest": "read"`. Na rede local não há histórico: ele mora na
 nuvem.
 
 ## Versões
@@ -322,6 +322,10 @@ Acima disso nenhuma das páginas recebe a tela até uma delas fechar, e o log da
 | sem contrato | qualquer uma | tudo como antes |
 | com contrato | com o histórico ligado no produto e a versão registrada | tela e histórico |
 | com contrato | com o histórico desligado, ou versão não registrada | a tela funciona; as amostras esperam na placa |
+
+**O histórico nasce desligado, e é você que o liga:** no portal, em **Desenvolvedor** > o produto > a aba **Mensagens e histórico**, marque "Guardar o
+histórico dos dispositivos deste produto". Vale para as placas do produto em até um minuto, sem firmware novo. Desligar não apaga o que já está guardado.
+O modo cofre não guarda histórico.
 
 Antes de migrar um produto:
 

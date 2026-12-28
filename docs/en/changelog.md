@@ -1,4 +1,4 @@
-<!-- pt-BR: 5261366af62f6fd3 -->
+<!-- pt-BR: 2bbe6caa2113f1cb -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,16 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## Not versioned yet
+
+### Documentation
+
+- [The contract](contrato.md) says clearly who reads the history: a guest invited as an administrator does too.
+- **The history is now turned on in the portal,** by whoever edits the product, on the "Messages and history" tab. Before, it had to be requested.
+- **Webhook with the history measurements:** when creating a webhook, check "Send the history measurements too", and the cloud sends each
+  measurement as soon as it stores it ([the device API](api-de-dispositivos.md#as-medições-do-histórico)). It belongs to the cloud: the firmware
+  does not change.
 
 ## 1.32.2 (28/12/2026), protocol 1.2
 

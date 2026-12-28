@@ -7,6 +7,15 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## Ainda sem versão
+
+### Documentação
+
+- [O contrato](contrato.md) diz com clareza quem lê o histórico: o convidado como administrador também lê.
+- **O histórico agora se liga no portal,** por quem edita o produto, na aba "Mensagens e histórico". Antes, era preciso pedir.
+- **Webhook com as medições do histórico:** ao criar um webhook, marque "Mandar também as medições do histórico", e a nuvem manda cada medição
+  assim que a guarda ([a API de dispositivos](api-de-dispositivos.md#as-medições-do-histórico)). É da nuvem: o firmware não muda.
+
 ## 1.32.2 (28/12/2026), protocolo 1.2
 
 - **ESP8266: o fuso e o idioma da conta ficam guardados na placa,** como nas outras. Antes, a cada partida, a hora local só ficava certa depois de

@@ -1,4 +1,4 @@
-<!-- pt-BR: 1c2861244f7aa087 -->
+<!-- pt-BR: 27e91b00af20c7cb -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The SDK on a computer (Linux and Windows)
 

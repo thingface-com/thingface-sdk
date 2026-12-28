@@ -1,4 +1,4 @@
-<!-- pt-BR: b1b8ce19356ce1d2 -->
+<!-- pt-BR: 328087009eb5bc2a -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The account's preferences: time zone and language
 

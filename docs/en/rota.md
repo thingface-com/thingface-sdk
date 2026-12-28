@@ -1,4 +1,4 @@
-<!-- pt-BR: 8a240ad49b4901aa -->
+<!-- pt-BR: dd7551b47759a5e3 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Route: the back, the address and the shortcut inside your interface
 

@@ -419,7 +419,9 @@ publica e a cada mudança de **presença**. Não precisa de chave de acesso.
   - o estado: cada mensagem que a placa manda **por broadcast com `DEVUI_STATE`** (`devui_send(DEVUI_ALL,
     DEVUI_TEXT | DEVUI_STATE, ...)`, a mesma que vira o último estado). Broadcast sem `DEVUI_STATE` não vai ao
     webhook;
-  - a presença: a placa entrou ou caiu.
+  - a presença: a placa entrou ou caiu;
+  - o histórico, só se você marcar "Mandar também as medições do histórico" ao criar: as medições que a nuvem acabou de guardar, numa
+    placa cujo [contrato](contrato.md) tem histórico.
 - **A sessão na placa:** como a placa só manda o estado a quem está aberto, enquanto houver webhook e a placa estiver
   online a nuvem mantém **uma sessão de API** aberta nela (`ev->session_kind == DEVUI_SESSION_API`, papel de leitor),
   igual à do fluxo de eventos: ela ocupa uma vaga, **nunca derruba a aba de uma pessoa** (com as vagas cheias, a nuvem
@@ -445,9 +447,29 @@ ThingFace-Signature: t=1793440323,v1=5b0c...e1
 |---|---|---|
 | `estado` | `text` (o estado com `DEVUI_TEXT`, em UTF-8 válido) ou `base64` (os bytes) | cada broadcast com `DEVUI_STATE` |
 | `presenca` | `online` (`true`/`false`) | a placa entrou ou caiu; `em` é quando |
+| `historico` | `series` e `contract` | a nuvem guardou medições novas; só no webhook que as pediu |
 | `teste` | (nenhum) | o botão "Testar" da página |
 
 Todos levam `device_id` e `em` (ISO 8601, UTC). Responda com qualquer `2xx` logo (em menos de 5 s) e processe depois.
+
+### As medições do histórico
+
+```json
+{"tipo":"historico","device_id":"<id>","em":"2026-12-28T20:12:24Z",
+ "contract":{"version":2,"name":"heatlatch","hash":"…"},
+ "series":[{"series":1683126819,"first":7,"version":2,
+            "t":[1798488623324,1798488683324],"n":[7,8],
+            "v":{"temperature":[27.5,27.75],"cool.relay":[false,false]}}]}
+```
+
+A lista `series` tem a mesma forma da consulta do histórico, para o seu programa usar um leitor só: na posição `k` de `t`, `n` e de cada campo de `v`
+está a mesma medição. `t` é a hora em milissegundos UTC, ou `null` se a placa ainda não sabia a hora. Vai sempre em JSON, também no webhook em
+binário.
+
+- **Chegam em pacotes**, quando a placa os manda: a cada `send` do contrato, e de uma vez depois de um tempo sem rede.
+- **Uma medição pode vir de novo.** Ignore a que tiver a mesma `series` e o mesmo `n`.
+- **Um salto em `n` é uma medição que o seu servidor não recebeu**, ou que a placa perdeu. Para buscar as que faltam, faça a consulta `history` do
+  banco de dados com uma chave que tenha `db:read`. A `series` muda a cada partida da placa, e o `n` recomeça do 1.
 
 ### As regras da entrega
 

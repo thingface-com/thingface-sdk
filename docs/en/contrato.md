@@ -1,4 +1,4 @@
-<!-- pt-BR: 60218d5d2cbc49ea -->
+<!-- pt-BR: bba3d83adcfe4518 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The contract of the screen and the history
 
@@ -69,7 +69,7 @@ sends the change right away.
 | `buffer` | the board's memory for the samples not confirmed yet, or `app` | required |
 | `send` | `now`, or the packet's limit: `{"time": "5min"}`, `samples`, `bytes` | with `every` under 1 min, packets of 1 min; otherwise, `now` |
 | `live` | with somebody watching, send right away even with a packet | `true` |
-| `guest` | whether a guest reads the history: `none` or `read` | `none` |
+| `guest` | whether a guest who is not an administrator reads the history: `none` or `read` | `none` |
 
 Durations carry their unit: `ms`, `s`, `min`, `h` or `d`. With screen and history, one of the two `every` is a multiple
 of the other.
@@ -252,7 +252,7 @@ fields.
 | `gap` | the last stretch with no samples |
 | `error` | why the cloud did not answer; `UNAVAILABLE` on the board's own page |
 
-The account's owner, administrator and member read the history. A guest, only with `"guest": "read"`. There is no history on the local network: it
+The history is read by the owner, by the people of the owner's account and by whoever the owner invited as an administrator. The other guests, only with `"guest": "read"`. There is no history on the local network: it
 lives in the cloud.
 
 ## Versions
@@ -328,6 +328,10 @@ Above that none of the pages gets the screen until one of them closes, and the b
 | no contract | any | everything as before |
 | with a contract | the history on in the product, and the version registered | screen and history |
 | with a contract | the history off, or a version not registered | the screen works; the samples wait on the board |
+
+**The history starts off, and you turn it on:** in the portal, under **Developer** > the product > the **Messages and history** tab, check "Keep the history of
+this product's devices". It reaches the product's boards within a minute, with no new firmware. Turning it off deletes nothing already kept. Vault mode
+keeps no history.
 
 Before migrating a product:
 
