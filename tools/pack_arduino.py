@@ -138,6 +138,7 @@ SHELL = ["DevUI.h", "ThingFace.h", "DevUI.cpp", "devui_arduino.h", "devui_esp_ar
          # the Wi-Fi set up from a phone (proposal 2026-12-17-wifi-pelo-celular of the hub): the API and the ESP32's
          # wrapper of the ESP-IDF component devui_wifi; and the QR code of a text (devui_qr), header only
          "DevUIWifi.h", "DevUIWifi.cpp", "devui_wifi_arduino.c", "DevUIQr.h",
+         "devui_8266_contract.h",  # the binary contract on the ESP8266 (P95)
          "DevUIOta.h", "DevUIOta.cpp", "devui_ota_arduino.c", "devui_8266_ota.h", "devui_8266_ota.cpp"]
 # what devui.h includes from the ESP-IDF, for the ESP8266's core, which has none (arduino/compat), beside devui.h; and
 # the stand-in of the header the devui_ota component's CMakeLists.txt writes from its Kconfig (no ring from a config)

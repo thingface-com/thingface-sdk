@@ -79,6 +79,7 @@
 
 #include <new>
 
+#include "devui_8266_contract.h"
 #include "devui_8266_ota.h"
 #include "devui_8266_stack.h"
 #include "devui_8266_store.h"
@@ -231,6 +232,7 @@ uint32_t devui_8266_stack_max_usage();
  * the linker drops them, and the Ed25519 with them, from every sketch that does not call them */
 int devui_8266_bench_curve(void);
 int devui_8266_bench_ed25519(void);
+bool devui_8266_bench_lose(void);
 }
 
 static_assert(offsetof(devui8266::Stack, bot) == DEVUI_8266_STK_BOT &&
@@ -711,14 +713,18 @@ struct State {
     bool stack_shrink_due; /* it just did (e_state): the stack shrinks at the end of a turn (step) */
     bool stack_hold;       /* a curve ended a connection for lack of its stack (stack_short): the next one keeps the big
                             * stack P_STACK_HOLD_MS past its HELLO_ACK */
+    uint16_t ping_interval_s; /* here, in the hole the bools leave: the pointer below then costs no byte */
     uint32_t stack_ready_ms; /* when the HELLO_ACK came */
-    uint16_t ping_interval_s;
+    /* the binary contract (P95): NULL until the first devui_publish, the only one that names the engine */
+    devui_conn_contract_t *contract;
     uint32_t silence_ms;
     /* trust (T4.2): the clock floor, and the next value of it from the chain verified in this attempt */
     int64_t clock_floor;
     int64_t floor_candidate, leaf_nb, int_na;
     /* the name of the attempt: dns_found (lwIP's thread) writes them, for the attempt that asked (gen) only */
     volatile uint8_t dns_state; /* 0 waiting, 1 found (dns_ip), 2 not found */
+    bool restart_due;           /* the update's restart waits for the samples (CtRestart) */
+    uint16_t restart_ms;        /* since when: the low half of millis() */
     ip_addr_t dns_ip;
     uint8_t cert_i;
     /* the key */
@@ -1891,6 +1897,15 @@ bool tls_begin()
         LOGE("sem memória para o TLS (%u B livres)", (unsigned)ESP.getFreeHeap());
         return false;
     }
+    /* The core's X509List allocates with the plain operator new, which ends the program when the heap refuses
+     * ("Unhandled C++ exception: OOM"): on a test board, a reconnection with 6 to 7 KB free restarted it (27/12/2026).
+     * What comes right after the roots needs more than they do, so without room for it the opening fails here, as it
+     * would a few lines below, and the board tries again. */
+    if (ESP.getMaxFreeBlockSize() < DEVUI_8266_BSSL_STACK ||
+        ESP.getFreeHeap() < DEVUI_8266_BSSL_STACK + sizeof(br_x509_minimal_context)) {
+        LOGE("sem memória para a abertura (%u B livres)", (unsigned)ESP.getFreeHeap());
+        return false;
+    }
     if (!roots_load()) {
         return false;
     }
@@ -2648,6 +2663,9 @@ void step()
     if (!s.running) {
         return;
     }
+    if (s.contract != nullptr) {
+        devui_conn_contract_attach(s.conn, s.contract); /* the first devui_publish came since the last turn */
+    }
     devui_conn_tick(s.conn); /* it may start an opening (t_connect): its steps go from the next turn on */
     if (s.close_pending) {
         s.close_pending = false;
@@ -2789,6 +2807,32 @@ void product_reset_now()
     ESP.restart();
 }
 
+/* What devui_8266_contract.h needs of the port */
+struct CtHost {
+    typedef InCall Call;
+    static State &st() { return s; }
+    static devui_conn_t *conn() { return s.conn; }
+    static bool running() { return s.running; }
+    static bool online() { return s.status == DEVUI_STATUS_ONLINE; }
+    static bool from_sys() { return ::from_sys(); }
+    static bool busy() { return s.in_poll || s.in_call; }
+    static void turn() { delay(10); }
+    static uint32_t ms() { return millis(); }
+    static const devui_conn_contract_port_t *port();
+    static void random(uint8_t *p, size_t n) { ESP.random(p, n); }
+    static void emit(const devui_event_t *ev) { emit_ev(ev); }
+};
+typedef devui8266::ContractRestart<CtHost> CtRestart;
+typedef devui8266::Contract<CtHost> Ct;
+/* in the struct's order: ctx, now_ms, lock, unlock, tx_pending, tx_take, tx_done, local, record, want, stored; in the
+ * flash, where the core reads it by whole words */
+const devui_conn_contract_port_t CT_PORT PROGMEM = {nullptr, k_now,   nullptr,       nullptr,     nullptr,      nullptr,
+                                                    nullptr, nullptr, Ct::on_record, Ct::on_want, Ct::on_stored};
+const devui_conn_contract_port_t *CtHost::port()
+{
+    return &CT_PORT;
+}
+
 /* The recurrent function (Schedule.h): after each loop(), and inside the sketch's delay() and yield(). Always true: it
  * stays in the core's list for the program's life, idle while the SDK is stopped, and while the core's BearSSL runs
  * under it (on_core_bssl_stack). */
@@ -2798,6 +2842,9 @@ bool poll()
         devui_reset_t kind; /* by a callback of an app's call, maybe one that stopped the SDK */
         (void)factory_reset(0u, &kind);
         return true;
+    }
+    if (!s.running && !s.in_poll && !s.in_call && CtRestart::ready()) {
+        ESP.restart(); /* the app stopped the SDK while the update's restart waited */
     }
     if (!s.running || s.in_poll || s.in_call || on_core_bssl_stack()) {
         return true;
@@ -2812,6 +2859,9 @@ bool poll()
         do_stop();
     } else if (s.product_reset && s.running && s.status == DEVUI_STATUS_ONLINE) {
         product_reset_now();
+    }
+    if (CtRestart::ready()) {
+        ESP.restart(); /* into the new firmware: the contract's samples are in the cloud (restart_waits) */
     }
     return true;
 }
@@ -3143,6 +3193,11 @@ void fw_hooks(const devui_conn_fw_t *fw)
     s_fw = fw;
 }
 
+bool restart_waits()
+{
+    return CtRestart::waits();
+}
+
 } // namespace devui8266
 
 /* --- public API (devui.h) ---------------------------------------------------------------------------------------------- */
@@ -3340,7 +3395,10 @@ devui_err_t devui_start(const devui_config_t *cfg)
     /* the connections are numbered on from the last one of the earlier start (s.conn is zeroed once, at its
      * allocation): a request kept across devui_stop and devui_start never matches a connection of the new start */
     in->cc.conn_seq_base = s.conn->conn_seq;
+    /* and the cloud's clock outlives a stop (devui_time_ms): the core reads its offset only after a CHALLENGE of its own */
+    const uint64_t cloud_offset = s.conn->server_offset;
     int rc = devui_conn_init(s.conn, &in->hal, &in->cc, &in->ev);
+    s.conn->server_offset = cloud_offset;
     if (rc != DEVUI_OK) {
         LOGE("a conexão não iniciou (%d)", rc);
         /* the manifest names another container: the hash of devui_bundle.h edited by hand (F2 T11.2) */
@@ -3368,6 +3426,9 @@ devui_err_t devui_start(const devui_config_t *cfg)
     s.silence_ms = P_SILENCE_MS;
     s.status = DEVUI_STATUS_CONNECTING;
     s.running = true;
+    if (s.contract != nullptr) {
+        devui_conn_contract_attach(s.conn, s.contract); /* published before: the first HELLO announces it */
+    }
     devui_conn_start(s.conn, s.first_reason);
     LOGI("device_id %s; conexão %u B, setor da flash 0x%06x", s.conn->device_id_b32, (unsigned)sizeof *s.conn,
          (unsigned)st_base);
@@ -3877,7 +3938,66 @@ const char *devui_device_id(void)
     return s.conn != nullptr ? s.conn->device_id_b32 : "";
 }
 
+/* The cloud's time (contrato-1.md, P95): 0 before the first CHALLENGE of this boot */
+int64_t devui_time_ms(void)
+{
+    return s.conn != nullptr && s.conn->server_offset != 0u ? (int64_t)(k_now(nullptr) + s.conn->server_offset) : 0;
+}
+
 } /* extern "C" */
+
+/* --- the binary contract of the screen and the history (contrato-1.md, P95): devui_8266_contract.h ---------------------- */
+
+extern "C" {
+
+devui_err_t devui_publish(const devui_contract_t *c, const void *state)
+{
+    return Ct::publish(c, state);
+}
+
+devui_err_t devui_history_status(devui_history_status_t *out)
+{
+    return Ct::status(out);
+}
+
+devui_err_t devui_history_flush(uint32_t timeout_ms)
+{
+    return Ct::flush(timeout_ms);
+}
+
+devui_err_t devui_history_give(uint32_t id, const void *records, size_t len, size_t *used)
+{
+    return Ct::give(id, records, len, used);
+}
+
+} /* extern "C" */
+
+/* A loss on purpose (examples/Contrato, `lose`): the next message of a contract with only what changed, no sample in it,
+ * is taken from the core as sent and dropped, so the open pages find a number missing and ask for the whole state. The
+ * way out is swapped for this one frame; the linker drops both from every sketch that does not call it. The id it took is
+ * a hole the cloud allows (spec §3.3); in a DATA (a cloud with no PUBLISH) its few bytes of credit are gone until the next
+ * connection. */
+static int t_send_lose(void *ctx, const uint8_t *frame, size_t len)
+{
+    devui_hdr_t h;
+    if (len > DEVUI_HDR_SIZE + 5u && devui_hdr_decode(frame, len, &h) &&
+        (h.type == DEVUI_T_PUBLISH || (h.type == DEVUI_T_DATA && (h.flags & DEVUI_F_TEXT) == 0)) &&
+        frame[DEVUI_HDR_SIZE] == (DEVUI_CONTRACT_MARKS | DEVUI_CONTRACT_M_SCREEN)) {
+        s.conn->hal.transport.send = t_send;
+        LOGW("teste: uma mensagem do contrato perdida de propósito (%u B)", (unsigned)(len - DEVUI_HDR_SIZE));
+        return DEVUI_OK;
+    }
+    return t_send(ctx, frame, len);
+}
+
+extern "C" bool devui_8266_bench_lose(void)
+{
+    if (!s.running || s.contract == nullptr || from_sys()) {
+        return false;
+    }
+    s.conn->hal.transport.send = t_send_lose;
+    return true;
+}
 
 /* The test P-256 (devui_8266_bench_curve): the device's key signs a fixed digest and its public key checks the
  * signature, by the HAL's two functions, as the HELLO's signature and an owner's are. 0 when it verified; -1 with no

@@ -62,6 +62,15 @@ extern "C" {
 #define DEVUI_T_FETCH_CHUNK 0x2Au
 #define DEVUI_T_FETCH_WANT 0x2Bu
 #define DEVUI_T_RTC 0x2Cu /* the direct channel (§13p, P90): known only to a build with DEVUI_DIRECT, the computer's */
+/* The binary contract of the screen and the history (contrato-1.md, P95; devui_contract.h), frames of session 0, only
+ * after the HELLO_ACK and only for a device whose HELLO set bit 10 of OPTIONS (DEVUI_OPT_CONTRACT); to any other the
+ * three are unknown types. PUBLISH goes up (from the cloud: 4400), one whole message of the contract with no TLV, in one
+ * frame, with no uplink credit; PUBLISH_ACK comes down (from the device: 4400), with HISTORY_ACK and RETRY_AFTER_MS;
+ * CONTRACT goes both ways: up with CONTRACT_ID, HISTORY_BASE and HISTORY_LIMITS, down with CONTRACT_RESULT,
+ * CONTRACT_RATES, WATCH and WANT_WHOLE, only what changed. */
+#define DEVUI_T_PUBLISH 0x2Du
+#define DEVUI_T_PUBLISH_ACK 0x2Eu
+#define DEVUI_T_CONTRACT 0x2Fu
 #define DEVUI_FETCH_PAYLOAD_MAX 8192u
 #define DEVUI_FETCH_URL_MIN 9u
 #define DEVUI_FETCH_URL_MAX 1024u
@@ -189,6 +198,9 @@ extern "C" {
 #define DEVUI_OPT_FORGET_WIFI 0x100u
 /* Bit 9, DIRECT (P90, spec §13p): the device opens direct channels with the pages. Set by the port, never by the app. */
 #define DEVUI_OPT_DIRECT 0x200u
+/* Bit 10, CONTRACT (P95, contrato-1.md §4): the firmware uses a contract, and the SDK speaks PUBLISH and CONTRACT. Set by
+ * the core when a contract is in use on the connection (devui_conn_contract.h), never in the vault mode. */
+#define DEVUI_OPT_CONTRACT 0x400u
 #define DEVUI_TLV_ORDER_SEQ 0x26u /* u32 in the HELLO: the highest SEQ of a trust order accepted (F2, 1.2, §13b.6, P59) */
 /* u32 (F3 T4.10, §13c.8, P72): in the HELLO of a device with the build's owner keys, the highest OWNER_KEY sequence it
  * accepted (0: none); in OWNER_KEY, the sequence of the key it brings */
@@ -281,6 +293,21 @@ extern "C" {
 #define DEVUI_TLV_AUDIT_DEVICE_MS 0x81u
 #define DEVUI_TLV_AUDIT_QUOTA 0x82u
 #define DEVUI_AUDIT_TEXT_MAX 128u
+/* The binary contract (contrato-1.md §4, P95). PUBLISH_QUOTA in the HELLO_ACK, only to who set DEVUI_OPT_CONTRACT. */
+#define DEVUI_TLV_PUBLISH_QUOTA 0x84u   /* 4 B: messages per second (u16), the largest payload (u16) */
+#define DEVUI_TLV_CONTRACT_ID 0x85u     /* 35 to 66 B: version (u16), SHA-256 of the contract, its name */
+#define DEVUI_TLV_HISTORY_BASE 0x86u    /* 20 B: series, next number, owner's generation (u32), reference (u64) */
+#define DEVUI_TLV_HISTORY_LIMITS 0x87u  /* 8 B: largest sample (u16), memory (u32), largest block (u16) */
+#define DEVUI_TLV_CONTRACT_RESULT 0x88u /* u8, DEVUI_CONTRACT_OK ... of devui_contract.h */
+#define DEVUI_TLV_CONTRACT_RATES 0x89u  /* 33 B: eight u32 in the order of devui_contract_rates_t, and `live` (u8) */
+#define DEVUI_TLV_WATCH 0x8Au           /* u8: 0 nobody watches, 1 somebody */
+#define DEVUI_TLV_WANT_WHOLE 0x8Bu      /* 0 B: send the whole state */
+#define DEVUI_TLV_HISTORY_ACK 0x8Cu     /* 1 to 8 of 13 B: result (u8), series, first, last (u32 each) */
+#define DEVUI_CONTRACT_ID_MIN 35u
+#define DEVUI_CONTRACT_ID_MAX 66u
+#define DEVUI_CONTRACT_RATES_LEN 33u
+#define DEVUI_HISTORY_ACK_LEN 13u
+#define DEVUI_HISTORY_ACKS_MAX 8u
 /* The call of one device to another (F3 B18 stage 4, §13f, P73). */
 #define DEVUI_TLV_CALL_ALIAS 0x90u      /* 1 to 32 B of a-z, 0-9 and '-': the link's alias at the caller */
 #define DEVUI_TLV_CALL_FLAGS 0x91u      /* u8: only TEXT counts; the others are ignored */

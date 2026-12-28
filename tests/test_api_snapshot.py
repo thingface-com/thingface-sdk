@@ -107,7 +107,7 @@ try:
     fails("um evento no meio do enum (os seguintes mudam de valor)", "mudou: enumerator devui_event_type_t.DEVUI_EV_PAIR_CODE",
           header=plant(HEADER, "    DEVUI_EV_PAIR_CODE,", "    DEVUI_EV_NEW,\n    DEVUI_EV_PAIR_CODE,", "enum meio"))
     passes("um evento novo no fim do enum", "adição: enumerator devui_event_type_t.DEVUI_EV_NEW",
-           header=plant(HEADER, "    DEVUI_EV_PREFS\n", "    DEVUI_EV_PREFS,\n    DEVUI_EV_NEW\n", "enum fim"))
+           header=plant(HEADER, "    DEVUI_EV_HISTORY_STORED\n", "    DEVUI_EV_HISTORY_STORED,\n    DEVUI_EV_NEW\n", "enum fim"))
     fails("tirar um campo de devui_config_t (task_wdt)", "removido: field devui_config_t.task_wdt",
           header=plant(HEADER, "    bool task_wdt;\n", "", "campo"))
     fails("mudar o tipo de um campo (devui_msg_t.len, size_t → uint32_t)", "mudou: field devui_msg_t.len",

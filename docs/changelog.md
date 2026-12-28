@@ -7,7 +7,26 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
-## Ainda sem versão
+## 1.32.0 (28/12/2026), protocolo 1.2
+
+- **[O contrato da tela e do histórico](contrato.md), com `devui_publish`** (`DevUI.publish` no Arduino), no ESP32, no ESP8266 e no
+  computador. O firmware preenche um struct, e o SDK manda sozinho só o que mudou, em binário, sem os nomes dos campos. O mesmo contrato
+  pode dizer quais valores viram **histórico**: a placa guarda as amostras até a nuvem confirmar. O histórico só funciona quando a nuvem o liga no
+  produto; sem isso, a tela funciona e as amostras esperam. **O JSON continua, sem data para acabar,** e um firmware que não chama
+  `devui_publish` segue igual.
+- **Funções novas:** `devui_publish`, `devui_time_ms` (a hora da nuvem), `devui_history_status`, `devui_history_flush` e
+  `devui_history_give`; e os eventos `DEVUI_EV_HISTORY_SAMPLE`, `DEVUI_EV_HISTORY_WANT` e `DEVUI_EV_HISTORY_STORED`, para quem guarda as
+  amostras no próprio programa.
+- **CLI:** `devui contract` confere o contrato, gera o cabeçalho do firmware e o módulo da página, registra a versão no produto e ajusta as
+  frequências sem firmware novo ([a CLI](cli.md#devui-contract)).
+- **Modo local:** a placa serve também o `/_devui/contract.js`, a parte da lib que lê o contrato, e a cópia do `/_devui/v1.js` está em dia
+  com a da nuvem.
+- **`tools/contract-sim`:** um dispositivo com contrato na linha de comando, para testar sem placa.
+- **SDK de computador em ARM de 32 bits (armv7):** a crate de Rust compila numa placa como a Orange Pi One, em que antes parava nos testes de
+  medida. Não há pacote pronto para ela: [compile do código](sdk-de-computador.md#sistemas).
+- **ESP8266: reconectar com pouca memória não reinicia mais a placa.** Com cerca de 6 a 7 KB de heap livre na hora de abrir a conexão, a
+  leitura dos certificados derrubava o programa (`Unhandled C++ exception: OOM`). Agora a abertura falha, o log diz `sem memória para a
+  abertura`, e a placa tenta de novo. A memória que a conexão pede não mudou.
 
 ### Documentação
 

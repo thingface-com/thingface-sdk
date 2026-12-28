@@ -159,6 +159,11 @@ static bool secret_ok(const uint8_t *s, size_t n)
     return true;
 }
 
+void devui_local_on_want(devui_local_t *l, void (*cb)(void *ctx))
+{
+    l->want = cb;
+}
+
 int devui_local_secret_init(devui_local_t *l)
 {
     uint8_t s[DEVUI_LOCAL_SECRET_CHARS + 1];
@@ -744,6 +749,9 @@ devui_local_route_t devui_local_route(devui_local_t *l, const devui_local_req_t 
     if (strcmp(path, "/_devui/v1.js") == 0) {
         return DEVUI_LOCAL_R_LIB;
     }
+    if (strcmp(path, "/_devui/contract.js") == 0) {
+        return DEVUI_LOCAL_R_LIB_CONTRACT;
+    }
     if (strncmp(path, "/_devui/", 8) == 0 || strncmp(path, "/.well-known/", 13) == 0 || path[0] != '/' ||
         strstr(path, "..") != NULL) {
         return DEVUI_LOCAL_R_404;
@@ -1061,7 +1069,8 @@ void devui_local_feed(devui_local_t *l, int handle, const uint8_t *frame, size_t
         send_error(l, t, DEVUI_CODE_TOO_LARGE, h.id); /* step 2 */
         return;
     }
-    if (h.type != DEVUI_T_DATA && h.type != DEVUI_LOCAL_T_PING && h.type != DEVUI_LOCAL_T_TOKEN) {
+    if (h.type != DEVUI_T_DATA && h.type != DEVUI_LOCAL_T_PING && h.type != DEVUI_LOCAL_T_TOKEN &&
+        h.type != DEVUI_LOCAL_T_WANT_STATE) {
         if (relay_only(h.type)) {
             send_error(l, t, DEVUI_CODE_BAD_FRAME, h.id); /* step 5: not from this side */
         }
@@ -1073,6 +1082,12 @@ void devui_local_feed(devui_local_t *l, int handle, const uint8_t *frame, size_t
     }
     if (h.type == DEVUI_LOCAL_T_PING) {
         send_frame(l, t, DEVUI_LOCAL_T_PONG, 0, 0, NULL, 0);
+        return;
+    }
+    if (h.type == DEVUI_LOCAL_T_WANT_STATE) { /* it has no id of its own, as the PING; the engine limits how often */
+        if (l->want != NULL) {
+            l->want(l->ev.ctx);
+        }
         return;
     }
     /* origin ids rise (step 7): a piece of the message in progress repeats its id */

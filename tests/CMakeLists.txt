@@ -143,7 +143,7 @@ add_test(NAME amostras COMMAND test_amostras)
 # ports/esp-idf/devui/devui_why.h, with devui.h and the stubs of the ESP-IDF's headers.
 add_executable(test_why test_why.c)
 target_include_directories(test_why PRIVATE ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui
-                           ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui/include api/stub)
+                           ${PROJECT_SOURCE_DIR}/ports/esp-idf/devui/include ${PROJECT_SOURCE_DIR}/core/include api/stub)
 target_compile_options(test_why PRIVATE ${DEVUI_WARNINGS})
 add_test(NAME why COMMAND test_why)
 
@@ -229,6 +229,42 @@ endif()
 add_test(NAME fw_vectors COMMAND test_fw_vec ${CMAKE_CURRENT_SOURCE_DIR}/vectors/firmware-1.vec)
 add_test(NAME ax_vectors COMMAND test_ax_vec ${CMAKE_CURRENT_SOURCE_DIR}/vectors/attachment-1.vec)
 add_test(NAME ota COMMAND test_ota)
+# The binary contract of the screen and the history (contrato-1.md, P95): the messages of contrato-1.vec (a byte-for-byte
+# copy of the hub's), the rules of the engine, and hours of a board with a cloud that fails, against a model; and the
+# same with the core built as on the ESP8266, whose fields' table is in the flash.
+foreach(devui_contract_core devui_core devui_core_8266)
+    string(REPLACE devui_core test_contract devui_contract_test ${devui_contract_core})
+    add_executable(${devui_contract_test} test_contract.c)
+    target_link_libraries(${devui_contract_test} PRIVATE ${devui_contract_core} $<$<BOOL:${UNIX}>:m>)
+    target_compile_options(${devui_contract_test} PRIVATE ${DEVUI_WARNINGS})
+    if(MSVC)
+        target_compile_definitions(${devui_contract_test} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+    string(REPLACE test_ "" devui_contract_name ${devui_contract_test})
+    add_test(NAME ${devui_contract_name} COMMAND ${devui_contract_test} ${CMAKE_CURRENT_SOURCE_DIR}/vectors/contrato-1.vec)
+endforeach()
+# The same contract on the device's connection (devui_conn_contract.c), with the generated header of tests/contract; and what
+# a device with no contract sends, against the frames of the SDK 1.31.0
+foreach(devui_contract_core devui_core devui_core_8266)
+    string(REPLACE devui_core test_conn_contract devui_contract_test ${devui_contract_core})
+    add_executable(${devui_contract_test} test_conn_contract.c sha256.c)
+    target_include_directories(${devui_contract_test} PRIVATE contract)
+    target_link_libraries(${devui_contract_test} PRIVATE ${devui_contract_core})
+    target_compile_options(${devui_contract_test} PRIVATE ${DEVUI_WARNINGS})
+    if(MSVC)
+        target_compile_definitions(${devui_contract_test} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+    string(REPLACE test_ "" devui_contract_name ${devui_contract_test})
+    add_test(NAME ${devui_contract_name} COMMAND ${devui_contract_test})
+endforeach()
+add_executable(test_conn_frames test_conn_frames.c sha256.c)
+target_link_libraries(test_conn_frames PRIVATE devui_core)
+target_compile_options(test_conn_frames PRIVATE ${DEVUI_WARNINGS})
+if(MSVC)
+    target_compile_definitions(test_conn_frames PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+add_test(NAME conn_frames COMMAND test_conn_frames ${CMAKE_CURRENT_SOURCE_DIR}/frames-1.31.0.txt)
+
 # The trust orders (F2 T10.3): the vectors of the role order and the tests of what the device keeps of them need P-256,
 # by OpenSSL 3 (tests/p256.c), as the POSIX port; without it the vectors of the role order are skipped, and said so.
 find_package(OpenSSL 3.0 QUIET)
@@ -270,6 +306,14 @@ if(Python3_FOUND)
     add_test(NAME pack COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_pack.py)
     # the publishing CLI (F2 T4.4): pack is the packer's, publish against a fake API of the standard library
     add_test(NAME devui_cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_cli.py)
+    # `devui contract` and its generator (P95): the vectors, the refusals, and the generated header compiled
+    add_test(NAME devui_contract COMMAND ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}"
+             ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_contract.py)
+    # a program with no contract does not carry its engine
+    if(CMAKE_NM)
+        add_test(NAME contract_link COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_contract_link.py
+                 ${CMAKE_NM} $<TARGET_FILE:test_conn_contract> $<TARGET_FILE:test_conn> $<TARGET_FILE:test_conn_frames>)
+    endif()
     # `devui units register`: the board's identity from a fake serial port, and the pre-registration in a fake API
     add_test(NAME devui_units COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_units.py)
     # the named actions of the manifest (F3 B18 etapa 3): acoes.json in the packer, the CLI and devui_add_bundle
@@ -337,10 +381,10 @@ endif()
 # DEVUI_API_HEADER_DIR points elsewhere for the control: the header of 13/10 must fail it.
 set(DEVUI_API_HEADER_DIR "${PROJECT_SOURCE_DIR}/ports/esp-idf/devui/include" CACHE PATH "devui.h to check")
 add_library(devui_api_check OBJECT api/api_check.c)
-target_include_directories(devui_api_check PRIVATE "${DEVUI_API_HEADER_DIR}" api/stub)
+target_include_directories(devui_api_check PRIVATE "${DEVUI_API_HEADER_DIR}" ${PROJECT_SOURCE_DIR}/core/include api/stub)
 target_compile_options(devui_api_check PRIVATE ${DEVUI_WARNINGS})
 add_library(devui_hello_check OBJECT ${PROJECT_SOURCE_DIR}/examples/hello/main/hello.c)
-target_include_directories(devui_hello_check PRIVATE "${DEVUI_API_HEADER_DIR}" api/stub)
+target_include_directories(devui_hello_check PRIVATE "${DEVUI_API_HEADER_DIR}" ${PROJECT_SOURCE_DIR}/core/include api/stub)
 # the snippet of the scope as it is: ctx unused, and app_main's statements before a declaration (C99)
 if(MSVC)
     target_compile_options(devui_hello_check PRIVATE ${DEVUI_WARNINGS} /wd4100)
@@ -440,6 +484,20 @@ if(CMAKE_CXX_COMPILER)
     set_target_properties(test_ota8266 PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     target_compile_options(test_ota8266 PRIVATE ${arduino_warnings})
     add_test(NAME ota8266 COMMAND test_ota8266)
+    # and the binary contract's calls (P95, devui_8266_contract.h), over the real engine of both profiles
+    foreach(contract_core devui_core devui_core_8266)
+        set(contract_name contract8266)
+        if(contract_core STREQUAL "devui_core_8266")
+            set(contract_name contract8266_pgm)
+        endif()
+        add_executable(test_${contract_name} arduino/test_contract8266.cpp)
+        target_include_directories(test_${contract_name} PRIVATE ${PROJECT_SOURCE_DIR}/arduino/src "${arduino_inc}"
+                                   api/stub contract)
+        target_link_libraries(test_${contract_name} PRIVATE ${contract_core})
+        set_target_properties(test_${contract_name} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+        target_compile_options(test_${contract_name} PRIVATE ${arduino_warnings})
+        add_test(NAME ${contract_name} COMMAND test_${contract_name})
+    endforeach()
     # and the way in of its WebSocket: a message in fragments joined, the limit, what the server must not send
     add_executable(test_ws8266 arduino/test_ws8266.cpp)
     target_include_directories(test_ws8266 PRIVATE ${PROJECT_SOURCE_DIR}/arduino/src)
@@ -498,7 +556,7 @@ if(CMAKE_CXX_COMPILER)
     # #include <ThingFace.h> alone (arduino-lint LS008, decision of 16/10): the same shell as DevUI.h
     add_library(arduino_thingface_h OBJECT arduino/thingface_h.cpp)
     target_include_directories(arduino_thingface_h PRIVATE ${PROJECT_SOURCE_DIR}/arduino/src "${arduino_inc}"
-                               arduino/stub api/stub)
+                               arduino/stub api/stub ${PROJECT_SOURCE_DIR}/core/include)
     set_target_properties(arduino_thingface_h PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     target_compile_options(arduino_thingface_h PRIVATE ${arduino_warnings})
     foreach(ex Ola Formulario Painel)
@@ -506,7 +564,7 @@ if(CMAKE_CXX_COMPILER)
         add_library(arduino_example_${ex} OBJECT arduino/example_ino.cpp ${twin_c_${ex}})
         target_compile_definitions(arduino_example_${ex} PRIVATE "DEVUI_SKETCH=\"${ex}.ino\"")
         target_include_directories(arduino_example_${ex} PRIVATE "${ex_dir}" ${PROJECT_SOURCE_DIR}/arduino/src
-                                   "${arduino_inc}" arduino/stub api/stub ${PROJECT_SOURCE_DIR}/examples/comum
+                                   "${arduino_inc}" arduino/stub api/stub ${PROJECT_SOURCE_DIR}/examples/comum ${PROJECT_SOURCE_DIR}/core/include
                                    ${PROJECT_SOURCE_DIR}/examples/formulario/main
                                    ${PROJECT_SOURCE_DIR}/examples/painel/main)
         set_target_properties(arduino_example_${ex} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON

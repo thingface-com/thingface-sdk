@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
     p.kill()
     p.wait()
     check(look(d)[0] == 3, "programa morto: a trava se solta")
-    rnd, seen, bad, cut = random.Random(7), [], 0, 0
+    rnd, seen, had, bad, cut = random.Random(7), [], False, 0, 0
     for _ in range(40):
         p = start("hammer", d)
         time.sleep(rnd.uniform(0.0, 0.12))
@@ -51,7 +51,9 @@ with tempfile.TemporaryDirectory() as tmp:
         p.wait()
         cut += os.path.exists(os.path.join(d, "valor.bin.tmp"))
         rc, out = look(d)
-        bad += rc != 0 and not (rc == 3 and not seen)
+        # no value (3) is right only until the first whole one: on a slow machine more than one death comes before it
+        bad += rc != 0 and not (rc == 3 and not had)
+        had = had or rc == 0
         seen.append(out)
     check(bad == 0, f"40 mortes no meio da gravação: o valor sempre inteiro ({bad} ruins)")
     check(cut > 0, f"controle: {cut} das mortes pegaram uma gravação no meio")

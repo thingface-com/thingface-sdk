@@ -152,7 +152,7 @@ O `devui_send` copia para uma fila e volta na hora. Com a fila cheia, responde `
 | Wi-Fi pelo celular, Improv, OTA | sim | não |
 | [Canal direto](canal-direto.md) com a página, para vídeo e arquivos | não | sim |
 
-O resto é igual: [banco de dados](banco-de-dados.md), [preferências da conta](preferencias.md),
+O resto é igual: o [contrato da tela e do histórico](contrato.md), [banco de dados](banco-de-dados.md), [preferências da conta](preferencias.md),
 [requisições pela nuvem](requisicoes-pela-nuvem.md), [arquivos](arquivos.md), eventos de negócio, chamada a outro
 dispositivo, [níveis de confirmação](confirmacao.md) e o modo cofre.
 
@@ -187,6 +187,7 @@ senha são as do [modo local](modo-local.md#a-senha-local).
 | Linux x64 | sim | glibc 2.31 ou mais nova (Debian 11, Ubuntu 20.04) |
 | Linux ARM64 | sim | glibc 2.31 ou mais nova (Raspberry Pi OS de 64 bits) |
 | Windows x64 | sim | Windows 10 ou mais novo |
+| Linux ARM de 32 bits (armv7) | não: compile do código, em C ou pela crate de Rust | OpenSSL 3 e, para o canal direto, um compilador de C++17 (Orange Pi One, Raspberry Pi OS de 32 bits) |
 
 Em outro sistema, como o Alpine (musl), compile do código: `cmake -B build -DDEVUI_PC_SHARED=ON` na raiz do repositório, com o
 OpenSSL 3 instalado, e depois `cmake --build build --target devui_shared`.

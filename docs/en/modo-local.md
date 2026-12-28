@@ -1,4 +1,4 @@
-<!-- pt-BR: 59e9c9f6d8dc8fac -->
+<!-- pt-BR: 4f543d7ba37403e6 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Local mode: the interface on the local network
 
@@ -63,7 +63,8 @@ The password survives a restart and goes with `devui_factory_reset()`. Five wron
   interface in the cloud: see [Firmware without an interface](quickstart.md#firmware-without-an-interface)) has no
   interface on the local network: the board answers 404 to the pages. Whoever wants the local mode in such a product
   flashes the `web/` folder in the firmware too.
-- **The lib** (`/_devui/v1.js`), the same as the cloud's.
+- **The lib** (`/_devui/v1.js`), the same as the cloud's, and `/_devui/contract.js`, which it loads in a page with a
+  [contract](contrato.md); a firmware with no contract answers 404 to it. There is no history here: it lives in the cloud.
 - **`/_devui/env`**, with `mode: "local"`, for the interface to know where it runs; it also says the owner account's
   `locale` and `time_zone`, or `null` ([The account's preferences](preferencias.md)).
 

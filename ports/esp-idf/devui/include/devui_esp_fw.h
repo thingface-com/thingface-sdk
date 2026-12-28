@@ -14,6 +14,11 @@ extern "C" {
 /* The hooks of the next devui_start (NULL: none, no OTA). They must live while the SDK runs. */
 void devui_esp_fw_hooks(const devui_conn_fw_t *fw);
 
+/* The restart of an update, with the samples of a contract's history still to go (P95): true, and `restart` is called by
+ * the SDK's task once the cloud answered for them, 5 s later at most; false: nothing to wait for (always with no contract),
+ * and the caller restarts now. From another task than the SDK's it waits here for the same 5 s, and answers false. */
+bool devui_esp_restart_later(void (*restart)(void));
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "thermostat",
+  "version": 1,
+  "screen": {"every": "2s", "alive": "30s", "whole": "60s"},
+  "history": {"every": "2min", "keep": "30d", "buffer": "2KB"},
+  "fields": [
+    {"name": "temperature", "type": "decimal", "scale": 100, "null": true, "tolerance": 0.1, "to": ["screen", "history"]},
+    {"name": "target", "type": "decimal", "scale": 10},
+    {"name": "heat.relay", "type": "bool", "urgent": true, "to": ["screen", "history"]},
+    {"name": "heat.state", "type": "enum", "values": ["off", "waiting", "on"], "urgent": true},
+    {"name": "heat.wait_s", "type": "countdown"},
+    {"name": "uptime_s", "type": "countup"},
+    {"name": "wifi_rssi", "type": "int8", "tolerance": 4}
+  ]
+}

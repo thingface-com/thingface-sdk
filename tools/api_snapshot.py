@@ -345,6 +345,10 @@ def c_decl(decl, cond):
 # ---------------------------------------------------------------- the Arduino shell: DevUI.h
 
 CLASS = re.compile(r"\bclass (\w+) ?\{(.*?)\} ?;", re.S)
+# outside the classes: the body of a method that is a template (its declaration in the class is the API), and a class
+# template only declared (devui_contract_of, which the headers of `devui contract gen` specialize)
+TEMPLATE_BODY = re.compile(r"\btemplate ?<[^<>;{}]*>[^;{}]*\b\w+::\w+ ?\([^;{}]*\)\s*\{[^{}]*\}")
+TEMPLATE_DECL = re.compile(r"\btemplate ?<[^<>;{}]*>\s*(?:struct|class) (\w+) ?;")
 
 
 def arduino_items(text):
@@ -358,7 +362,9 @@ def arduino_items(text):
         classes.append((m.group(1), m.group(2)))
         return ""
 
-    items = c_items(CLASS.sub(take, text))
+    text = TEMPLATE_BODY.sub("", CLASS.sub(take, text))
+    templates = [(f"template {m.group(1)}", squash(m.group(0))) for m in TEMPLATE_DECL.finditer(text)]
+    items = c_items(TEMPLATE_DECL.sub("", text)) + templates
     for cls, body in classes:
         items.append((f"class {cls}", f"class {cls}"))
         parts = re.split(r"\b(public|private|protected)\s*:", body)

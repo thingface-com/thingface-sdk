@@ -108,6 +108,9 @@ namespace devui8266 {
  * (NULL: none). */
 bool ota_hal(devui_hal_t *out);
 void fw_hooks(const devui_conn_fw_t *fw);
+/* Before the restart into the new image: true when a contract's samples (P95) still wait for the cloud. They go now, and
+ * the port restarts the board by itself, within 5 s. False at once with no contract or nothing to wait for. */
+bool restart_waits();
 } // namespace devui8266
 #endif
 

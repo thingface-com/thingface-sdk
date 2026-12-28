@@ -452,6 +452,9 @@ typedef struct {
     void *ctx;
 } devui_conn_fw_t;
 
+/* The binary contract in use on the connection (P95; devui_conn_contract.h). */
+struct devui_conn_contract_s;
+
 /* A health value the port could not measure (devui_conn_config_t.heap_min, stack_slack). */
 #define DEVUI_HEALTH_UNKNOWN 0xFFFFFFFFu
 
@@ -593,6 +596,9 @@ typedef struct devui_conn_s {
     uint32_t uplink_in_flight;
     uint32_t retry_after_ms; /* from the last ERROR, for the next close */
     uint32_t reconnects;
+    /* devui_conn_contract_attach; NULL: no contract, and nothing of it is linked. Here it takes the room of a padding on the
+     * 32-bit chips: the structure has the size it had before the contract */
+    struct devui_conn_contract_s *contract;
     /* the number of the connection the transport has now, or had last: one more at each devui_conn_on_open, from
      * cfg.conn_seq_base, never 0 (a request id is valid on its own connection only; decision of 16/10) */
     uint32_t conn_seq;

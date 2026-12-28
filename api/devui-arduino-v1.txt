@@ -13,6 +13,7 @@ field struct DevUIBundle.manifest | const uint8_t *manifest
 field struct DevUIBundle.manifest_size | size_t manifest_size
 field struct DevUIBundle.bundle_sig | const uint8_t *bundle_sig
 variable DevUI | extern DevUIClass DevUI;
+template devui_contract_of | template <typename State> struct devui_contract_of;
 class DevUIClass | class DevUIClass
 typedef DevUIClass::MessageCallback | typedef void (*MessageCallback)(const devui_msg_t *m, void *ctx);
 typedef DevUIClass::EventCallback | typedef void (*EventCallback)(const devui_event_t *ev, void *ctx);
@@ -53,6 +54,12 @@ method DevUIClass::vaultPskText(char *, size_t) | devui_err_t vaultPskText(char 
 method DevUIClass::vaultReset(bool) | devui_err_t vaultReset(bool newPsk);
 method DevUIClass::vaultEnroll(bool) | devui_err_t vaultEnroll(bool open);
 method DevUIClass::getPrefs(devui_prefs_t *) | devui_err_t getPrefs(devui_prefs_t *out);
+method DevUIClass::publish(const State &) | template <typename State> devui_err_t publish(const State &state);
+method DevUIClass::publish(const devui_contract_t *, const void *) | devui_err_t publish(const devui_contract_t *contract, const void *state);
+method DevUIClass::timeMs() | int64_t timeMs();
+method DevUIClass::historyStatus(devui_history_status_t *) | devui_err_t historyStatus(devui_history_status_t *out);
+method DevUIClass::historyFlush(uint32_t) | devui_err_t historyFlush(uint32_t timeoutMs);
+method DevUIClass::historyGive(uint32_t, const void *, size_t, size_t *) | devui_err_t historyGive(uint32_t id, const void *records, size_t len, size_t *used = nullptr);
 method DevUIClass::deviceId() | const char *deviceId();
 devui_arduino.h: include "sdkconfig.h" | #include "sdkconfig.h"
 devui_arduino.h: macro CONFIG_DEVUI_TASK_STACK [!defined(CONFIG_DEVUI_TASK_STACK)] | #define CONFIG_DEVUI_TASK_STACK 6144

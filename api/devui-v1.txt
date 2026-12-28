@@ -5,6 +5,7 @@
 include <stdbool.h> | #include <stdbool.h>
 include <stddef.h> | #include <stddef.h>
 include <stdint.h> | #include <stdint.h>
+include "devui/devui_contract.h" | #include "devui/devui_contract.h"
 include "esp_err.h" | #include "esp_err.h"
 include "sdkconfig.h" | #include "sdkconfig.h"
 typedef devui_err_t | typedef esp_err_t devui_err_t;
@@ -49,6 +50,9 @@ enumerator devui_event_type_t.DEVUI_EV_OWNER_CHANGED | DEVUI_EV_OWNER_CHANGED = 
 enumerator devui_event_type_t.DEVUI_EV_TRUST_ORDER | DEVUI_EV_TRUST_ORDER = 15
 enumerator devui_event_type_t.DEVUI_EV_PAIR_CODE_ACCEPTED | DEVUI_EV_PAIR_CODE_ACCEPTED = 16
 enumerator devui_event_type_t.DEVUI_EV_PREFS | DEVUI_EV_PREFS = 17
+enumerator devui_event_type_t.DEVUI_EV_HISTORY_SAMPLE | DEVUI_EV_HISTORY_SAMPLE = 18
+enumerator devui_event_type_t.DEVUI_EV_HISTORY_WANT | DEVUI_EV_HISTORY_WANT = 19
+enumerator devui_event_type_t.DEVUI_EV_HISTORY_STORED | DEVUI_EV_HISTORY_STORED = 20
 macro DEVUI_ORDER_APPLIED | #define DEVUI_ORDER_APPLIED 1u
 macro DEVUI_ORDER_PENDING | #define DEVUI_ORDER_PENDING 2u
 macro DEVUI_ORDER_REFUSED | #define DEVUI_ORDER_REFUSED 3u
@@ -82,6 +86,16 @@ field devui_event_t.order_seq | uint32_t order_seq
 field devui_event_t.session_kind | uint8_t session_kind
 field devui_event_t.prefs | const struct devui_prefs *prefs
 field devui_event_t.forget_wifi | bool forget_wifi
+field devui_event_t.history | const struct devui_history *history
+struct devui_history_t | typedef struct devui_history devui_history_t
+field devui_history_t.record | const uint8_t *record
+field devui_history_t.len | size_t len
+field devui_history_t.series | uint32_t series
+field devui_history_t.number | uint32_t number
+field devui_history_t.bytes | uint32_t bytes
+field devui_history_t.id | uint32_t id
+field devui_history_t.stored | bool stored
+macro DEVUI_HISTORY_RECORD_HEADER | #define DEVUI_HISTORY_RECORD_HEADER 28u
 struct devui_prefs_t | typedef struct devui_prefs devui_prefs_t
 field devui_prefs_t.time_zone | char time_zone[65]
 field devui_prefs_t.posix_tz | char posix_tz[65]
@@ -242,6 +256,24 @@ function devui_vault_psk_text | devui_err_t devui_vault_psk_text(char *out, size
 function devui_vault_reset | devui_err_t devui_vault_reset(bool new_psk);
 function devui_vault_enroll | devui_err_t devui_vault_enroll(bool open);
 function devui_get_prefs | devui_err_t devui_get_prefs(devui_prefs_t *out);
+function devui_publish | devui_err_t devui_publish(const devui_contract_t *contract, const void *state);
+function devui_time_ms | int64_t devui_time_ms(void);
+macro DEVUI_HISTORY_OFFLINE | #define DEVUI_HISTORY_OFFLINE 0u
+macro DEVUI_HISTORY_WAITING | #define DEVUI_HISTORY_WAITING 1u
+macro DEVUI_HISTORY_ON | #define DEVUI_HISTORY_ON 2u
+struct devui_history_status_t | typedef struct devui_history_status_t
+field devui_history_status_t.state | uint8_t state
+field devui_history_status_t.pending | bool pending
+field devui_history_status_t.series | uint32_t series
+field devui_history_status_t.first | uint32_t first
+field devui_history_status_t.unsent | uint32_t unsent
+field devui_history_status_t.next | uint32_t next
+field devui_history_status_t.used | uint32_t used
+field devui_history_status_t.dropped | uint32_t dropped
+field devui_history_status_t.refused | uint32_t refused
+function devui_history_status | devui_err_t devui_history_status(devui_history_status_t *out);
+function devui_history_flush | devui_err_t devui_history_flush(uint32_t timeout_ms);
+function devui_history_give | devui_err_t devui_history_give(uint32_t id, const void *records, size_t len, size_t *used);
 function devui_device_id | const char *devui_device_id(void);
 devui_bundle.h: variable devui_bundle | extern const unsigned char devui_bundle[];
 devui_bundle.h: variable devui_bundle_size | extern const unsigned long devui_bundle_size;

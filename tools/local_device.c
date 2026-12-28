@@ -397,17 +397,20 @@ static bool http(client_t *c, size_t head_len)
     case DEVUI_LOCAL_R_ENV:
         respond(c->fd, 200, "application/json", "no-store", NULL, DEVUI_LOCAL_ENV, strlen(DEVUI_LOCAL_ENV), false);
         return false;
-    case DEVUI_LOCAL_R_LIB: {
+    case DEVUI_LOCAL_R_LIB:
+    case DEVUI_LOCAL_R_LIB_CONTRACT: {
+        const bool lib = rt == DEVUI_LOCAL_R_LIB;
         char etag[67];
         uint8_t h[32];
         size_t i;
         for (i = 0; i < 32; i++) {
             unsigned v;
-            sscanf(devui_local_lib_sha256 + 2 * i, "%2x", &v);
+            sscanf((lib ? devui_local_lib_sha256 : devui_local_contract_sha256) + 2 * i, "%2x", &v);
             h[i] = (uint8_t)v;
         }
         hex_etag(etag, h);
-        gz(c->fd, head, "text/javascript; charset=utf-8", etag, devui_local_lib_gz, devui_local_lib_gz_len,
+        gz(c->fd, head, "text/javascript; charset=utf-8", etag, lib ? devui_local_lib_gz : devui_local_contract_gz,
+           lib ? devui_local_lib_gz_len : devui_local_contract_gz_len,
            strcmp(method, "HEAD") == 0);
         return false;
     }

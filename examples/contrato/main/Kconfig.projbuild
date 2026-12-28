@@ -1,0 +1,12 @@
+menu "devui example: the binary contract"
+    config CONTRATO_PUBLICAR
+        bool "Publish the state by the contract (devui_publish)"
+        default y
+        help
+            Off only to measure what the contract costs: the same firmware, with nothing sent to the page (README.md,
+            "Quanto custa").
+    config CONTRATO_DESCANSO_S
+        int "Seconds a relay rests before it goes on again"
+        range 5 600
+        default 60
+endmenu

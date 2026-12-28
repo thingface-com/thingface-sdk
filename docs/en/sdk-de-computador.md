@@ -1,4 +1,4 @@
-<!-- pt-BR: 003667c297a82a4e -->
+<!-- pt-BR: 1c2861244f7aa087 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The SDK on a computer (Linux and Windows)
 
@@ -154,7 +154,7 @@ wait for the other for ever.
 | Wi-Fi from the phone, Improv, OTA | yes | no |
 | [Direct channel](canal-direto.md) with the page, for video and files | no | yes |
 
-The rest is the same: [database](banco-de-dados.md), [account preferences](preferencias.md),
+The rest is the same: the [contract of the screen and the history](contrato.md), [database](banco-de-dados.md), [account preferences](preferencias.md),
 [requests through the cloud](requisicoes-pela-nuvem.md), [files](arquivos.md), business events, calls to another device,
 [confirmation levels](confirmacao.md) and the vault mode.
 
@@ -190,6 +190,7 @@ password's rules are those of the [local mode](modo-local.md#the-local-password)
 | Linux x64 | yes | glibc 2.31 or later (Debian 11, Ubuntu 20.04) |
 | Linux ARM64 | yes | glibc 2.31 or later (64-bit Raspberry Pi OS) |
 | Windows x64 | yes | Windows 10 or later |
+| 32-bit Linux ARM (armv7) | no: build from the source, in C or with the Rust crate | OpenSSL 3 and, for the direct channel, a C++17 compiler (Orange Pi One, 32-bit Raspberry Pi OS) |
 
 On another system, such as Alpine (musl), compile from the source: `cmake -B build -DDEVUI_PC_SHARED=ON` at the repository's
 root, with OpenSSL 3 installed, and then `cmake --build build --target devui_shared`.

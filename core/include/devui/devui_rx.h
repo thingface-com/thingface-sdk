@@ -63,6 +63,9 @@ typedef struct {
      * and 3, whose bits 2 and 3 the HELLO then leaves out) is refused as an unknown kind. False: E2E is 4400, as since
      * the F0. */
     bool vault;
+    /* The HELLO announced CONTRACT, bit 10 of OPTIONS (P95): PUBLISH, PUBLISH_ACK and CONTRACT are known, and so is the
+     * PUBLISH_QUOTA of the HELLO_ACK. False: unknown types and an unknown TLV, ignored as before the P95. */
+    bool contract;
 } devui_rx_config_t;
 
 typedef struct {

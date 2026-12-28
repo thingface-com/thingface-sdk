@@ -60,6 +60,7 @@ extern "C" {
 #define DEVUI_LOCAL_T_TOKEN 0x72u
 #define DEVUI_LOCAL_T_PING 0x73u
 #define DEVUI_LOCAL_T_PONG 0x74u
+#define DEVUI_LOCAL_T_WANT_STATE 0x76u /* a reader that lost a message of the contract (contrato-1.md §6) */
 #define DEVUI_LOCAL_TLV_CAN_SEND 0x77u
 #define DEVUI_LOCAL_TLV_PRESENCE 0x78u
 
@@ -143,11 +144,16 @@ typedef struct {
     uint8_t closed_next;
     uint16_t last_session;
     uint32_t conn_seq;
+    void (*want)(void *ctx); /* devui_local_on_want */
 } devui_local_t;
 
 /* Sets the module up; nothing is sent. cfg is copied (the bundle it points to must outlive the module). */
 void devui_local_init(devui_local_t *l, const devui_hal_t *hal, const devui_local_events_t *ev,
                       const devui_local_config_t *cfg);
+/* A tab that lost a message of the contract asks for the whole state (WANT_STATE): cb, with the events' ctx. The port hands it
+ * to the connection as a DATA of the one byte DEVUI_CONTRACT_WANT (devui_conn_contract_local_data), never to the app. Set
+ * after devui_local_init; without it the frame is ignored, as with no contract. */
+void devui_local_on_want(devui_local_t *l, void (*cb)(void *ctx));
 /* Loads the password from the storage, or makes one (crypto.random, under the entropy guard) and stores it. DEVUI_OK;
  * DEVUI_ERR_NO_ENTROPY; DEVUI_ERR when it cannot be stored. */
 int devui_local_secret_init(devui_local_t *l);
@@ -184,6 +190,7 @@ typedef enum {
     DEVUI_LOCAL_R_LOGOUT,         /* POST /_devui/logout */
     DEVUI_LOCAL_R_ENV,            /* GET /_devui/env: DEVUI_LOCAL_ENV */
     DEVUI_LOCAL_R_LIB,            /* GET /_devui/v1.js: the lib the firmware carries (devui_local_lib.h) */
+    DEVUI_LOCAL_R_LIB_CONTRACT,   /* GET /_devui/contract.js: its second file, which a page with a contract imports */
     DEVUI_LOCAL_R_FILE,           /* a file of the bundle: *file says where */
     DEVUI_LOCAL_R_WS,             /* the upgrade to devui-web.1: the port accepts it and calls devui_local_open */
     DEVUI_LOCAL_R_401,            /* no login */

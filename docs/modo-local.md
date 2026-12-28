@@ -59,7 +59,8 @@ login por 30 s, e a trava dobra a cada nova série, até 15 min. Um login vale 3
   produto, que mora na nuvem. Um firmware sem `web/` (o recomendado num produto com a interface na nuvem: veja
   [Firmware sem interface](quickstart.md#firmware-sem-interface)) não tem interface na rede local: a placa responde
   404 às páginas. Quem quer o modo local num produto assim grava também a pasta `web/` no firmware.
-- **A lib** (`/_devui/v1.js`), a mesma da nuvem.
+- **A lib** (`/_devui/v1.js`), a mesma da nuvem, e o `/_devui/contract.js`, que ela carrega numa página com
+  [contrato](contrato.md); um firmware sem contrato responde 404 a ele. O histórico não existe aqui: ele mora na nuvem.
 - **O `/_devui/env`**, com `mode: "local"`, para a interface saber onde roda; ele diz também o `locale` e o
   `time_zone` da conta dona, ou `null` ([Preferências da conta](preferencias.md)).
 

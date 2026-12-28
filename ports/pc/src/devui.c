@@ -3,6 +3,7 @@
  * is copied under one mutex. */
 #include "devui.h"
 
+#include "contract.h"
 #include "crypto.h"
 #include "devui/devui_cb.h"
 #include "devui/devui_conn.h"
@@ -50,6 +51,9 @@
 #define CALL_WAIT_MS 14500u      /* devui_pair_begin and _confirm: a send stuck (10 s), and a callback */
 #define RESET_WAIT_MS 17500u
 #define LOCAL_ROOM (4u << 20)    /* what waits for the local tabs, on its way to the SDK's thread */
+#ifndef HISTORY_ROOM             /* the test's is smaller */
+#define HISTORY_ROOM (4u << 20)  /* the history's events, on their way to the program (buffer "app") */
+#endif
 #define CLOSE_LINGER_MS 1000u
 #define UNPAIR_LINGER_MS 3000u
 #define KEY_FILE "identity"
@@ -57,7 +61,7 @@
 
 typedef struct node {
     struct node *next;
-    enum { N_SEND, N_REPLY, N_CALL, N_SESSION_CLOSE, N_JOB, N_RTC } kind;
+    enum { N_SEND, N_REPLY, N_CALL, N_SESSION_CLOSE, N_JOB, N_RTC, N_HISTORY } kind;
 } node_t;
 
 typedef struct { /* N_SEND, N_REPLY, N_SESSION_CLOSE */
@@ -88,6 +92,14 @@ typedef struct { /* N_JOB: a function run in the SDK's thread, with somebody wai
     bool done, left; /* left: who waited gave up; the SDK's thread frees it */
 } job_t;
 
+typedef struct { /* N_HISTORY: an event of the history. They all go by the queue: a sample is made in any thread, and the program
+                  * hears of it before the SDK asks for it or tells what became of it */
+    node_t n;
+    devui_event_type_t type;
+    devui_history_t h;
+    uint8_t record[1]; /* SAMPLE: h.len bytes */
+} history_t;
+
 typedef struct rec { /* a request of the program in the core: its callback */
     struct rec *prev, *next;
     union {
@@ -103,6 +115,7 @@ static struct {
     os_mutex_t *mu;   /* the fields marked below */
     os_mutex_t *logmu;
     os_mutex_t *cbmu;
+    os_mutex_t *ctmu; /* the contract's engine; mu may be taken inside it, never the other way */
     os_cond_t *answered;
     os_waker_t wake;
     bool ready;
@@ -122,6 +135,12 @@ static struct {
         uint32_t conn;
     } locals[DEVUI_LOCAL_TABS_MAX]; /* the tabs of the local page */
     size_t local_pending;
+    devui_conn_contract_t *contract; /* NULL until the first devui_publish */
+    size_t history_pending;
+    bool history_lost;
+    uint32_t history_dropped; /* samples that found no room: the engine counts only its own ring's */
+    uint32_t owner_gen;     /* the connection's, for contract_owner */
+    uint64_t utc, utc_at;   /* the cloud's time, and when it was so on the machine's clock; 0: not known yet */
     uint32_t live_conn;
     uint32_t owner_event; /* of the SDK's thread: inside OWNER_CHANGED, its generation */
     size_t tx_max; /* the largest message this connection takes */
@@ -208,12 +227,13 @@ static void once(void)
     s.mu = os_mutex_new();
     s.logmu = os_mutex_new();
     s.cbmu = os_mutex_new();
+    s.ctmu = os_mutex_new();
     s.answered = os_cond_new();
     s_cbs.sync.lock = cb_lock;
     s_cbs.sync.unlock = cb_unlock;
     s_cbs.sync.self = cb_self;
     s_cbs.sync.pause = cb_pause;
-    s.ready = s.life != NULL && s.mu != NULL && s.logmu != NULL && s.cbmu != NULL && s.answered != NULL && os_net_init() &&
+    s.ready = s.life != NULL && s.mu != NULL && s.logmu != NULL && s.cbmu != NULL && s.ctmu != NULL && s.answered != NULL && os_net_init() &&
               os_waker_open(&s.wake);
 }
 
@@ -367,6 +387,19 @@ static void set_status(devui_status_t st)
     os_mutex_unlock(s.mu);
 }
 
+/* What any thread reads of the connection, from the SDK's own. */
+static void look(void)
+{
+    uint64_t utc = devui_conn_time_ms(s.conn), now = os_mono_ms();
+    os_mutex_lock(s.mu);
+    s.owner_gen = s.conn->owner_gen;
+    if (utc != 0) { /* after a devui_start, the last one still tells the time until the cloud does */
+        s.utc = utc;
+        s.utc_at = now;
+    }
+    os_mutex_unlock(s.mu);
+}
+
 static void why(uint8_t reason, uint16_t code)
 {
     devui_why_note(&s.why, s.gen, reason, code);
@@ -382,6 +415,7 @@ static void e_state(void *ctx, devui_conn_state_t st)
              (unsigned long long)(s.conn->deadline > now ? s.conn->deadline - now : 0u));
     }
     s.online = st == DEVUI_CONN_READY;
+    look();
     set_status(s.online ? DEVUI_STATUS_ONLINE : DEVUI_STATUS_CONNECTING);
     if (s.online && !was) {
         LOGI("conexão: pronta");
@@ -816,6 +850,7 @@ static void l_session(void *ctx, uint16_t session, bool open, const uint8_t *use
     uint32_t conn = 0;
     bool known = open;
     (void)ctx;
+    devui_conn_contract_local(s.conn, open);
     (void)page_session(session, &conn);
     os_mutex_lock(s.mu);
     for (i = 0; i < DEVUI_LOCAL_TABS_MAX; i++) {
@@ -844,6 +879,9 @@ static void l_data(void *ctx, uint16_t session, uint32_t id, uint8_t flags, uint
     devui_msg_t m;
     bool open;
     (void)ctx;
+    if (devui_conn_contract_local_data(s.conn, flags, data, len)) {
+        return; /* a reader of the contract asks for the whole state: the engine's, never the program's */
+    }
     os_mutex_lock(s.mu);
     open = local_find(session, NULL);
     os_mutex_unlock(s.mu);
@@ -858,6 +896,13 @@ static void l_data(void *ctx, uint16_t session, uint32_t id, uint8_t flags, uint
     m.data = data;
     m.len = len;
     deliver(&m);
+}
+
+static void l_want(void *ctx)
+{
+    static const uint8_t WANT = DEVUI_CONTRACT_WANT;
+    (void)ctx;
+    (void)devui_conn_contract_local_data(s.conn, 0, &WANT, 1);
 }
 
 static bool l_prefs(devui_prefs_frame_t *out)
@@ -893,6 +938,7 @@ static devui_err_t j_local(void *arg)
     k.cfg.bundle_hash = s.cfg.bundle != NULL ? s.conn->bundle_hash : NULL;
     k.session = l_session;
     k.data = l_data;
+    k.want = l_want;
     k.prefs = l_prefs;
     k.log = log_line;
     if (page_running()) {
@@ -939,6 +985,18 @@ static void session_close_now(uint16_t session, uint16_t reason, uint32_t conn)
     }
 }
 
+static void history_tell(const history_t *h)
+{
+    devui_event_t ev;
+    memset(&ev, 0, sizeof ev);
+    ev.type = h->type;
+    ev.history = &h->h;
+    os_mutex_lock(s.mu);
+    s.history_pending -= sizeof *h + h->h.len;
+    os_mutex_unlock(s.mu);
+    emit_ev(&ev);
+}
+
 static void run(node_t *n)
 {
     if (n->kind == N_JOB) {
@@ -958,6 +1016,8 @@ static void run(node_t *n)
     }
     if (n->kind == N_CALL) {
         call_run((call_t *)n);
+    } else if (n->kind == N_HISTORY) {
+        history_tell((history_t *)n);
 #ifdef DEVUI_DIRECT
     } else if (n->kind == N_RTC) {
         out_t *o = (out_t *)n;
@@ -967,7 +1027,9 @@ static void run(node_t *n)
         out_t *o = (out_t *)n;
         if (o->local) {
             if (n->kind == N_SESSION_CLOSE) {
-                page_close(o->session, o->reason);
+                if (page_close(o->session, o->reason)) {
+                    devui_conn_contract_local(s.conn, false);
+                }
             } else if (n->kind == N_REPLY) {
                 (void)page_reply(o->session, o->conn, o->id, o->flags, o->data, o->len);
             } else {
@@ -1019,6 +1081,223 @@ static void push_locked(node_t *n)
     }
     s.tail = n;
     os_wake(&s.wake);
+}
+
+/* --- the binary contract (contract.c has devui_publish) --------------------------------------------------------------- */
+
+bool contract_ready(void)
+{
+    return ready();
+}
+
+void contract_lock(void *ctx)
+{
+    (void)ctx;
+    os_mutex_lock(s.ctmu);
+}
+
+void contract_unlock(void *ctx)
+{
+    (void)ctx;
+    os_mutex_unlock(s.ctmu);
+}
+
+uint32_t contract_owner(void)
+{
+    uint32_t gen;
+    os_mutex_lock(s.mu);
+    gen = s.owner_gen;
+    os_mutex_unlock(s.mu);
+    return gen;
+}
+
+void contract_use(devui_conn_contract_t *k)
+{
+    os_mutex_lock(s.mu);
+    s.contract = k;
+    os_wake(&s.wake);
+    os_mutex_unlock(s.mu);
+}
+
+static size_t k_tx_pending(void *ctx)
+{
+    size_t n;
+    (void)ctx;
+    os_mutex_lock(s.mu);
+    n = s.tx_pending;
+    os_mutex_unlock(s.mu);
+    return n;
+}
+
+static bool k_tx_take(void *ctx, size_t need)
+{
+    bool fits;
+    (void)ctx;
+    os_mutex_lock(s.mu);
+    s.core_txq = s.conn->txq_len;
+    fits = s.tx_pending + s.core_txq + need <= DEVUI_CONN_TXQ;
+    s.tx_pending += fits ? need : 0u;
+    os_mutex_unlock(s.mu);
+    return fits;
+}
+
+static void k_tx_done(void *ctx, size_t need)
+{
+    (void)ctx;
+    tx_took(need);
+}
+
+static bool k_local(void *ctx, const uint8_t *msg, size_t len, bool state)
+{
+    (void)ctx;
+    return page_send(DEVUI_ALL, state ? DEVUI_F_STATE : 0u, msg, len) == DEVUI_OK;
+}
+
+static void history_push(devui_event_type_t type, const devui_history_t *what)
+{
+    const size_t size = sizeof(history_t) + what->len;
+    history_t *h = (history_t *)calloc(1, size);
+    bool lost = false;
+    if (h != NULL) {
+        h->n.kind = N_HISTORY;
+        h->type = type;
+        h->h = *what;
+        if (what->len > 0) {
+            memcpy(h->record, what->record, what->len);
+            h->h.record = h->record;
+        }
+    }
+    os_mutex_lock(s.mu);
+    /* an answer of the cloud never comes again, and is small: it goes in with no room left too */
+    if (h != NULL && (type == DEVUI_EV_HISTORY_STORED || s.history_pending + size <= HISTORY_ROOM)) {
+        s.history_pending += size;
+        push_locked(&h->n);
+        h = NULL;
+        s.history_lost = s.history_lost && type != DEVUI_EV_HISTORY_SAMPLE;
+    } else if (type == DEVUI_EV_HISTORY_SAMPLE) { /* the question comes again by itself */
+        lost = !s.history_lost;
+        s.history_lost = true;
+        s.history_dropped++;
+    }
+    os_mutex_unlock(s.mu);
+    free(h);
+    if (lost) {
+        LOGW("histórico: o programa não recebe as amostras (SDK parado, ou o callback preso): as novas se perdem");
+    }
+}
+
+static void k_record(void *ctx, const uint8_t *record, uint32_t len)
+{
+    devui_history_t h;
+    (void)ctx;
+    memset(&h, 0, sizeof h);
+    h.record = record;
+    h.len = len;
+    h.series = devui_get_u32(record + 4); /* the record's head: devui_contract.h */
+    h.number = devui_get_u32(record + 8);
+    history_push(DEVUI_EV_HISTORY_SAMPLE, &h);
+}
+
+static void k_want(void *ctx, const devui_contract_ask_t *ask)
+{
+    devui_history_t h;
+    (void)ctx;
+    memset(&h, 0, sizeof h);
+    h.series = ask->series;
+    h.number = ask->after;
+    h.bytes = ask->bytes;
+    h.id = ask->id;
+    history_push(DEVUI_EV_HISTORY_WANT, &h);
+}
+
+static void k_stored(void *ctx, uint32_t series, uint32_t last, bool stored)
+{
+    devui_history_t h;
+    (void)ctx;
+    memset(&h, 0, sizeof h);
+    h.series = series;
+    h.number = last;
+    h.stored = stored;
+    history_push(DEVUI_EV_HISTORY_STORED, &h);
+}
+
+const devui_conn_contract_port_t contract_port = {NULL, h_now, contract_lock, contract_unlock, k_tx_pending, k_tx_take, k_tx_done,
+                                                  k_local, k_record, k_want, k_stored};
+
+/* The contract of the last devui_publish on this connection, with the tabs that opened before it. */
+static void contract_attach(void)
+{
+    devui_conn_contract_t *k;
+    size_t i;
+    os_mutex_lock(s.mu);
+    k = s.contract;
+    os_mutex_unlock(s.mu);
+    if (k == NULL || s.conn->contract == k) {
+        return;
+    }
+    devui_conn_contract_attach(s.conn, k);
+    for (i = page_tabs(); i > 0; i--) {
+        devui_conn_contract_local(s.conn, true);
+    }
+}
+
+typedef struct {
+    uint32_t id, len, used;
+    const uint8_t *records;
+} give_t;
+
+static devui_err_t j_give(void *arg)
+{
+    give_t *g = (give_t *)arg;
+    if (s.conn->contract == NULL || !s.conn->contract->e.c->history_app) {
+        return DEVUI_E_NOT_FOUND;
+    }
+    switch (devui_conn_contract_give(s.conn, g->id, g->records, g->len, &g->used)) {
+    case DEVUI_CONTRACT_GIVE_BUILT:
+    case DEVUI_CONTRACT_GIVE_END: return DEVUI_OK;
+    case DEVUI_CONTRACT_GIVE_BAD: return DEVUI_E_INVALID_ARG;
+    default: return DEVUI_E_INVALID_STATE;
+    }
+}
+
+static devui_err_t j_flush(void *arg)
+{
+    devui_contract_status_t st;
+    (void)arg;
+    if (!devui_conn_contract_status(s.conn, &st) || !st.pending) {
+        return DEVUI_OK;
+    }
+    if (devui_conn_contract_flush(s.conn)) {
+        return DEVUI_E_TIMEOUT; /* not yet */
+    }
+    /* just connected, and the cloud did not say yet whether it takes the samples: worth the wait */
+    return st.mode == DEVUI_CONTRACT_MODE_SCREEN && s.conn->contract->per_s != 0 && s.conn->contract->result == 0
+               ? DEVUI_E_TIMEOUT
+               : DEVUI_E_INVALID_STATE;
+}
+
+static devui_err_t j_history(void *arg)
+{
+    devui_history_status_t *out = (devui_history_status_t *)arg;
+    devui_contract_status_t st;
+    if (!devui_conn_contract_status(s.conn, &st) || st.series == 0) { /* 0: no history, by the contract or by the vault */
+        return DEVUI_E_NOT_FOUND;
+    }
+    memset(out, 0, sizeof *out);
+    out->state = st.mode == DEVUI_CONTRACT_MODE_OFFLINE ? DEVUI_HISTORY_OFFLINE
+                 : st.mode == DEVUI_CONTRACT_MODE_ALL   ? DEVUI_HISTORY_ON
+                                                        : DEVUI_HISTORY_WAITING;
+    out->pending = st.pending;
+    out->series = st.series;
+    out->first = st.first;
+    out->unsent = st.unsent;
+    out->next = st.next;
+    out->used = st.used;
+    os_mutex_lock(s.mu);
+    out->dropped = st.dropped + s.history_dropped;
+    os_mutex_unlock(s.mu);
+    out->refused = st.refused;
+    return DEVUI_OK;
 }
 
 #ifdef DEVUI_DIRECT
@@ -1612,7 +1891,9 @@ static void thread_main(void *arg)
             break;
         }
         tell_closed();
+        contract_attach();
         devui_conn_tick(s.conn);
+        look();
         for (i = 0; i < SESSIONS; i++) {
             if (s.owed[i].session != 0) {
                 uint16_t sess = s.owed[i].session;
@@ -2046,6 +2327,8 @@ static devui_err_t start_locked(const devui_config_t *cfg)
         return rc;
     }
     prefs_keep(devui_conn_get_prefs(s.conn, &p) ? &p : NULL);
+    look();
+    contract_attach(); /* published before: the first HELLO announces it */
     os_mutex_lock(s.mu);
     memcpy(s.device_id, s.conn->device_id_b32, sizeof s.device_id);
     s.status = DEVUI_STATUS_CONNECTING;
@@ -2593,6 +2876,55 @@ devui_err_t devui_db_aggregate(uint8_t scope, const char *table, const char *que
                                void (*cb)(const devui_db_result_t *r, void *ctx), void *ctx)
 {
     return db_call(scope, "aggregate", table, NULL, NULL, NULL, query, cb, ctx);
+}
+
+int64_t devui_time_ms(void)
+{
+    uint64_t t = 0;
+    if (ready()) {
+        os_mutex_lock(s.mu);
+        t = s.utc != 0 ? s.utc + (os_mono_ms() - s.utc_at) : 0u;
+        os_mutex_unlock(s.mu);
+    }
+    return (int64_t)t;
+}
+
+devui_err_t devui_history_give(uint32_t id, const void *records, size_t len, size_t *used)
+{
+    give_t g;
+    devui_err_t rc;
+    memset(&g, 0, sizeof g);
+    if (used != NULL) {
+        *used = 0;
+    }
+    if (records == NULL && len > 0) {
+        return DEVUI_E_INVALID_ARG;
+    }
+    g.id = id;
+    g.records = (const uint8_t *)records;
+    g.len = len > DEVUI_CONN_TXQ ? DEVUI_CONN_TXQ : (uint32_t)len; /* far more than a block takes */
+    rc = run_there(j_give, &g, 0);
+    if (used != NULL) {
+        *used = g.used;
+    }
+    return rc;
+}
+
+devui_err_t devui_history_flush(uint32_t timeout_ms)
+{
+    uint64_t end = os_mono_ms() + timeout_ms;
+    for (;;) {
+        devui_err_t rc = run_there(j_flush, NULL, 0);
+        if (rc != DEVUI_E_TIMEOUT || in_sdk_thread() || os_mono_ms() >= end) {
+            return rc;
+        }
+        os_sleep_ms(20);
+    }
+}
+
+devui_err_t devui_history_status(devui_history_status_t *out)
+{
+    return out == NULL ? DEVUI_E_INVALID_ARG : run_there(j_history, out, 0);
 }
 
 devui_err_t devui_db_queue(uint8_t where, uint16_t max_records, size_t max_bytes)

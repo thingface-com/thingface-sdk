@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "demo",
+  "version": 2,
+  "screen": {"every": "1s"},
+  "history": {"every": "5s", "keep": "8h", "send": {"time": "1min"}, "buffer": "64KB"},
+  "fields": [
+    {"name": "temperature", "type": "decimal", "scale": 100, "null": true, "tolerance": 0.05, "to": ["screen", "history"]},
+    {"name": "humidity", "type": "decimal", "scale": 10, "tolerance": 0.5, "to": ["screen", "history"]},
+    {"name": "heat.relay", "type": "bool", "urgent": true, "to": ["screen", "history"]},
+    {"name": "heat.state", "type": "enum", "values": ["off", "waiting", "on", "fault"]},
+    {"name": "heat.wait_s", "type": "countdown"},
+    {"name": "run_s", "type": "uint32", "tolerance": 10, "to": ["screen", "history"]},
+    {"name": "uptime_s", "type": "countup"},
+    {"name": "wifi_rssi", "type": "int8", "tolerance": 4},
+    {"name": "energy_wh", "type": "decimal32", "scale": 1000, "tolerance": 1, "to": ["screen", "history"]},
+    {"name": "adc_raw", "type": "uint16", "to": ["history"]},
+    {"name": "note", "type": "text", "max": 24}
+  ]
+}

@@ -50,7 +50,13 @@ size_t devui_esp_local_tabs(void);
 esp_err_t devui_esp_local_secret(char *out, size_t size);
 esp_err_t devui_esp_local_renew(void);
 
-/* Given by devui_esp.c, called in the SDK's task: a local session opened or closed, and a tab's whole message. */
+/* The second file of the lib, /_devui/contract.js, which only a page with a contract imports (P95): given by devui_publish,
+ * so a firmware with no contract does not carry it (404). Constants of the flash; sha256 in hex. */
+void devui_esp_local_contract_lib(const uint8_t *gz, size_t len, const char *sha256);
+
+/* Given by devui_esp.c, called in the SDK's task: a local session opened or closed, a tab's whole message, and a tab's
+ * WANT_STATE (the whole state of the contract, P95). */
+void devui_esp_local_on_want(void);
 void devui_esp_local_on_session(uint16_t session, bool open, const uint8_t *user);
 void devui_esp_local_on_data(uint16_t session, uint32_t id, uint8_t flags, uint32_t conn, const uint8_t *data,
                              size_t len);

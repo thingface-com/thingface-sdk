@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pc"
 from cryptography.hazmat.primitives import hashes  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec, utils  # noqa: E402
 from cofre import Aba, psk_do_texto  # noqa: E402
+from contrato import (AMOSTRA, BLOCO, COMPLETO, CONTRACT, PUBLISH, TELA, Historico, partes, ritmos)  # noqa: E402
 from nuvem import Autoridade, Deposito, Nuvem, Picado, tlv, tlvs  # noqa: E402
 
 DRIVER = os.path.abspath(sys.argv[1])
@@ -128,7 +129,7 @@ def basico(t):
     p = t.programa(n)
     c = n.conexao()
     p.espera("ev ONLINE")
-    assert c.hello[0x14].decode() in ("linux-x64", "linux-arm64", "windows-x64"), c.hello[0x14]
+    assert c.hello[0x14].decode() in ("linux-x64", "linux-arm64", "linux-arm", "windows-x64"), c.hello[0x14]
     assert c.hello[0x12] == b"1.2.3" and c.hello[0x13].split(b" ")[0] in (b"Linux", b"Windows")
     assert c.hello[0x16] == b"\x01\x00" and struct.unpack("<I", c.hello[0x21])[0] == 65535
     p.cmd("id")
@@ -260,14 +261,16 @@ def quedas(t):
 @cenario
 def silencio(t):
     n = t.nuvem()
-    n.ping, n.pong = 1, 2
+    n.ping, n.pong = 1, 4  # a loaded machine may leave the program without its turn for a couple of seconds
     p = t.programa(n)
     c = n.conexao()
     p.espera("ev ONLINE")
-    time.sleep(5)
-    assert c.pings >= 3 and not c.fim.is_set(), "com resposta, a conexão fica"
+    fim = time.time() + 20
+    while time.time() < fim and (c.pings < 6 and not c.fim.is_set()):
+        time.sleep(0.05)
+    assert c.pings >= 6 and not c.fim.is_set(), ("com resposta, a conexão fica", c.pings, c.fim.is_set())
     c.mudo = True
-    p.espera("ev OFFLINE s=0 papel=0 r=4", 8)
+    p.espera("ev OFFLINE s=0 papel=0 r=4", 12)
     n.conexao()
     p.espera("ev ONLINE")
 
@@ -474,8 +477,8 @@ def fila_cheia(t):
         foram += 1
         assert foram < 20
     assert rc == E["NO_MEM"] and foram >= 8, (rc, foram)
+    n.credito = True  # before the credit: a message that came between the two would never be credited back
     c.manda(0x22, tlv(0x70, struct.pack("<I", 16000)))
-    n.credito = True
     somas = [l.split(" ")[1] for l in p.tudo if l.startswith("soma ")][n_soma:]
     for i in range(foram):
         assert soma(c.mensagem()[3]) == somas[i], f"mensagem {i} fora de ordem ou trocada"
@@ -1369,6 +1372,248 @@ def pagina_sob_carga(t):
     assert a.le() == (10, b"oi"), "a aba segue"
     for m in mudas:
         m.close()
+
+
+def numeros(p):
+    """The line of devui_history_status, as numbers."""
+    rc = p.cmd("historico")
+    return rc, {k: int(v) for k, v in (x.split("=") for x in ultima(p, "historico ").split(" ")[1:])}
+
+
+def com_dono(t, n, *antes):
+    """A program whose data folder knows its owner already, stopped: the samples made before a connection are his."""
+    p = t.programa(n, *antes)
+    n.conexao()
+    p.espera("ev ONLINE")
+    assert p.cmd("parar") == "0"
+    return p
+
+
+def nada(c, tipos, segundos):
+    """No frame of these types for so long."""
+    fim = time.time() + segundos
+    while time.time() < fim:
+        try:
+            q = c.quadros.get(timeout=0.05)
+        except queue.Empty:
+            continue
+        assert q[0] not in tipos, q
+
+
+@cenario
+def contrato_sem_anuncio(t):
+    """A cloud that does not know the contract (or the feature off): the screen goes in DATA, only for pages, and the samples wait."""
+    n = t.nuvem()
+    p = t.programa(n, iniciar=False)
+    assert p.cmd("hora") == "0" and ultima(p, "hora ") == "hora 0"
+    p.fim()
+    p = com_dono(t, n)
+    assert p.cmd("publicar 21.5 1") == "0" and p.cmd("publicar-outro x") == E["ARG"], "antes de iniciar"
+    assert p.cmd("historico") == E["STATE"] and p.cmd("iniciar") == "0"
+    c = n.conexao()
+    assert struct.unpack("<I", c.hello[0x25].ljust(4, b"\0"))[0] & 0x400, "o primeiro HELLO já anuncia"
+    p.espera("ev ONLINE")
+    assert p.cmd("hora") == "0" and abs(int(ultima(p, "hora ")[5:]) - time.time() * 1000) < 1500
+    nada(c, (0x20, PUBLISH, CONTRACT), 0.6)  # nobody watches
+    c.sessao(9, extra=tlv(0x63, b"\x02"))  # a call of the API is no page
+    p.espera("ev SESSION_OPEN s=9")
+    nada(c, (0x20,), 0.6)
+    c.sessao(5)
+    p.espera("ev SESSION_OPEN s=5")
+    f, s, _, m, _ = c.mensagem(3)
+    marcas, amostra, tela = partes(m)
+    assert (f, s, marcas, amostra) == (0x10, 0, 0xD0 | TELA | COMPLETO, None), (f, s, m.hex())
+    assert tela[0] == 2 and struct.unpack_from("<h", tela[2], 10)[0] == 2150, tela
+    # a change that is urgent goes at once and whole; the program never hears the page's request for the whole state
+    assert p.cmd("publicar 21.5 0") == "0"
+    assert partes(c.mensagem(2)[3])[2][1] == (tela[1] + 1) % 65536
+    time.sleep(1)
+    c.dado(5, b"\xdf", flags=0)
+    assert partes(c.mensagem(3)[3])[0] == 0xD5
+    c.dado(5, b"\xdf", flags=4)  # as text it is the program's
+    assert p.espera("msg 5 ") and sum(l.startswith("msg ") for l in p.tudo) == 1
+    rc, h = numeros(p)
+    assert rc == "0" and h["estado"] == 1 and h["falta"] == 1 and h["ate"] - h["de"] == 1, h
+    assert p.cmd("descarregar 200") == E["STATE"] and p.cmd("dar x") == E["NOT_FOUND"]
+
+
+@cenario
+def sem_contrato(t):
+    """A program that never publishes: no bit in the HELLO, and the byte 0xDF is a message as any other."""
+    n = t.nuvem()
+    n.cota = (20, 4000)
+    p = t.programa(n)
+    c = n.conexao()
+    p.espera("ev ONLINE")
+    assert not struct.unpack("<I", c.hello.get(0x25, b"").ljust(4, b"\0"))[0] & 0x400
+    c.sessao(5)
+    p.espera("ev SESSION_OPEN s=5")
+    c.dado(5, b"\xdf", flags=0)
+    p.espera("msg 5 ")
+    nada(c, (0x20, PUBLISH, CONTRACT), 0.5)
+    assert p.cmd("historico") == E["NOT_FOUND"] and p.cmd("descarregar 100") == "0" and p.cmd("dar x") == E["NOT_FOUND"]
+
+
+@cenario
+def contrato_e_historico(t):
+    n = t.nuvem()
+    n.cota = (20, 4000)
+    p = com_dono(t, n)
+    assert p.cmd("publicar 21.5 1") == "0" and p.cmd("iniciar") == "0"
+    c = n.conexao()
+    h = Historico(3)
+    h.anuncio(c, extra=tlv(0x8A, b"\0") + ritmos())
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "contract", "thermostat_contract.h"), encoding="utf-8") as f:
+        assert h.id == (2, "".join(x for x in f.read().split("    {0x")[1].split("}")[0].replace("0x", "").split(", ")).replace(
+            ",", "").replace("\n", "").replace(" ", ""), "thermostat"), h.id
+    assert h.geracao == 7 and h.limites[0] == 3 and h.serie != 0
+    # the sample of the first publish(), made with no connection: in a block that starts again
+    q = c.espera(PUBLISH, 3)
+    assert q[4][0] == 0xD0 | BLOCO | AMOSTRA | TELA, q
+    serie, xs = h.le(q)
+    assert (serie, xs[0][0], xs[0][2]) == (h.serie, h.proxima - 1, struct.pack("<hB", 2150, 1)), xs
+    assert abs(xs[0][1] - time.time() * 1000) < 4000
+    assert numeros(p)[1]["falta"] == 1 and p.cmd("descarregar 150") == E["TIMEOUT"]
+    h.confirma(c, serie, xs[0][0], xs[0][0])
+    limite = time.time() + 3
+    while numeros(p)[1]["falta"]:
+        assert time.time() < limite
+    assert p.cmd("descarregar 1000") == "0" and numeros(p)[1]["estado"] == 2
+    # a drop, with samples made meanwhile: the next connection brings them in a block that starts again
+    c.derruba()
+    p.espera("ev OFFLINE")
+    p.p.stdin.write(b"publicar-sem-parar 2600\n")
+    p.p.stdin.flush()
+    c = n.conexao()
+    p.espera("rc publicar-sem-parar 0")
+    while p.cmd("estado") != "2":  # the HELLO_ACK may be on its way still
+        time.sleep(0.02)
+    antes = len(p.tudo)
+    p.p.stdin.write(b"descarregar 8000\n")
+    p.p.stdin.flush()
+    time.sleep(0.4)  # asked before the cloud answered the CONTRACT: it waits for the answer
+    assert not any(l.startswith("rc descarregar") for l in p.tudo[antes:]), p.tudo[antes:]
+    h.anuncio(c, extra=ritmos())
+    h.atende(c, 8, lambda: "rc descarregar 0" in p.tudo[antes:])
+    assert not h.buracos() and len(h.guardadas) >= 3, h.guardadas
+    # never a mix of the two states of the thread that publishes
+    assert {v[1] for v in h.guardadas.values()} <= {struct.pack("<hB", *x) for x in ((2150, 1), (2000, 0), (3000, 1))}
+    # stopped and started again in the same process: the same series, nothing lost
+    assert p.cmd("parar") == "0" and p.cmd("publicar 25 0") == "0" and p.cmd("iniciar") == "0"
+    c = n.conexao()
+    antes = h.serie
+    h.anuncio(c, extra=ritmos())
+    assert h.serie == antes
+    assert not h.telas, "ninguém viu, nenhuma tela saiu"
+
+
+@cenario
+def contrato_que_chega_tarde(t):
+    """The first publish() after the HELLO: one new connection, that announces the contract."""
+    n = t.nuvem()
+    n.cota = (20, 4000)
+    p = t.programa(n)
+    c = n.conexao()
+    p.espera("ev ONLINE")
+    c.sessao(5)
+    p.espera("ev SESSION_OPEN s=5")
+    assert p.cmd("publicar 20 0") == "0"
+    assert c.fim.wait(5), "a conexão que não anunciou termina"
+    c = n.conexao(5)
+    Historico(3).anuncio(c)
+    p.espera("ev ONLINE")
+    assert not c.fim.wait(1.5) and n.tentativas == 2
+
+
+@cenario
+def contrato_na_pagina_local(t):
+    """The pages of the program itself: the same messages, the lib's second file, and nothing spent with the cloud."""
+    n = t.nuvem()
+    n.cota = (20, 4000)
+    porta = porta_livre()
+    p = t.programa(n, f"local-em {porta}")
+    c = n.conexao()
+    p.espera("ev ONLINE")
+    assert p.cmd("local") == "0" and p.cmd("senha") == "0"
+    assert Local(porta).pede("GET", "/_devui/contract.js")[0] == 401
+    b = Local(porta, ultima(p, "senha ")[6:])
+    s, cab, corpo = b.pede("GET", "/_devui/contract.js?2")
+    assert s == 200 and cab["content-type"].startswith("text/javascript") and b"import" not in corpo[:3]
+    fonte = gzip.decompress(corpo)
+    assert cab["etag"] == f'"{hashlib.sha256(fonte).hexdigest()}"', "o arquivo de outra versão do SDK é outro"
+    assert b"whole" in fonte and fonte != gzip.decompress(b.pede("GET", "/_devui/v1.js")[2])
+    assert b.pede("GET", "/_devui/contract.js", If_None_Match=cab["etag"])[0] == 304
+    # with no contract yet, a page that asks for the state gets nothing, and the program hears of nothing
+    a = b.aba()
+    assert a.quadro()[0] == 0x70
+    ses = int(p.espera("ev SESSION_OPEN").split("s=")[1].split(" ")[0])
+    a.crua(2, struct.pack("<BBHI", 0x76, 0, 0, 0))
+    a.crua(2, struct.pack("<BBHI", 0x73, 0, 0, 0))
+    assert a.quadro()[0] == 0x74 and not any(l.startswith("msg") for l in p.tudo)
+    # the tab that was open before the first publish() counts
+    assert p.cmd("publicar 21.5 1") == "0"
+    q = a.quadro(0x20)
+    assert q[1] == 0x10 and partes(q[4])[0] & COMPLETO, q
+    c = n.conexao(5)  # the contract came late: a new connection announces it
+    h = Historico(3).anuncio(c, extra=tlv(0x8A, b"\0"))
+    time.sleep(1.2)
+    a.crua(2, struct.pack("<BBHI", 0x76, 0, 0, 0))
+    q = a.quadro(0x20)
+    assert partes(q[4])[0] & COMPLETO and struct.unpack("<h", partes(q[4])[2][2][10:12])[0] == 2150
+    time.sleep(1.2)
+    a.manda(0x20, b"\xdf")
+    assert partes(a.quadro(0x20)[4])[0] & COMPLETO and not any(l.startswith("msg") for l in p.tudo)
+    assert p.cmd("publicar 25 1") == "0"
+    m = partes(a.quadro(0x20)[4])
+    assert m[2][2][:3] == b"\x81" + struct.pack("<h", 2500), m  # the temperature and the note
+    h.atende(c, 0.5)
+    assert not h.telas, "as páginas locais não gastam a rede"
+    # closed by the program, with no event: it stops counting, and the next one starts whole
+    assert p.cmd(f"fechar-sessao {ses}") == "0" and a.quadro()[0] == "fim"
+    # the cloud out: the page goes on
+    n.recusa = True
+    c.derruba()
+    p.espera("ev OFFLINE")
+    a = b.aba()
+    assert partes(a.quadro(0x20)[4])[0] & COMPLETO
+    assert p.cmd("publicar 26 0") == "0" and partes(a.quadro(0x20)[4])[2][2][:1]
+
+
+@cenario
+def contrato_e_fila(t):
+    """The program's own sends and the contract in the same queue: neither takes the other's room."""
+    n = t.nuvem()
+    n.cota = (50, 4000)
+    p = t.programa(n, "publicar 20 0", iniciar=False)
+    assert p.cmd("iniciar") == "0"
+    c = n.conexao()
+    h = Historico(3).anuncio(c, extra=tlv(0x8A, b"\1") + ritmos(tela=(200, 5000, 10000, 0)))
+    c.sessao(5)
+    p.espera("ev SESSION_OPEN s=5")
+    p.p.stdin.write(b"publicar-sem-parar 3000\n")
+    somas = []
+    for _ in range(40):
+        p.p.stdin.write(b"enviar-bytes 5 60000\n")
+    p.p.stdin.flush()
+    p.espera("rc publicar-sem-parar 0")
+    for _ in range(40):
+        p.espera("rc enviar-bytes")
+    aceitas = sum(l == "rc enviar-bytes 0" for l in p.tudo)
+    assert aceitas > 0
+    dados, fim = {}, time.time() + 20
+    while time.time() < fim and sum(len(v) == 60000 for v in dados.values()) < aceitas:
+        try:
+            q = c.quadros.get(timeout=0.2)
+        except queue.Empty:
+            continue
+        if q[0] == 0x20:
+            dados[q[3]] = dados.get(q[3], b"") + q[4]
+        elif q[0] == PUBLISH:
+            h.le(q)
+    somas = [soma(v) for v in dados.values()]
+    ditas = [l[5:] for l in p.tudo if l.startswith("soma ")]
+    assert len(somas) == aceitas and all(s in ditas for s in somas)
+    assert len(h.telas) >= 5 and p.cmd("estado") == "2"
 
 
 class Teste:

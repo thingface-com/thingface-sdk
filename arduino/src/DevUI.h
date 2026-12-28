@@ -152,6 +152,19 @@ public:
     /* devui_get_prefs: the owner account's preferences as kept (the IANA zone, the POSIX rule, the language; P83,
      * spec devui.1 §13l), also with no cloud; ESP_ERR_NOT_FOUND before the first PREFS or after the limbo */
     devui_err_t getPrefs(devui_prefs_t *out);
+    /* devui_publish: the board's state, by the binary contract whose header `devui contract gen` wrote (P95). With the
+     * generated struct the contract is found by its type: DevUI.publish(state), as often as loop() runs; the other form
+     * names it, DevUI.publish(&thermostat_contract, &state). Best before DevUI.begin too, but for a contract with "buffer":
+     * "app": there, right after it, for the samples to be of their owner */
+    template <typename State> devui_err_t publish(const State &state);
+    devui_err_t publish(const devui_contract_t *contract, const void *state);
+    /* devui_time_ms: the cloud's time now, ms since 1970; 0 before the first connection of this boot */
+    int64_t timeMs();
+    /* devui_history_status, devui_history_flush (before a restart of the sketch's own) and devui_history_give (the answer to
+     * DEVUI_EV_HISTORY_WANT, only for a contract with "buffer": "app"): the contract's history */
+    devui_err_t historyStatus(devui_history_status_t *out);
+    devui_err_t historyFlush(uint32_t timeoutMs);
+    devui_err_t historyGive(uint32_t id, const void *records, size_t len, size_t *used = nullptr);
     /* devui_device_id:the device_id in base32, valid after begin (F0 diagnostics, outside the twelve) */
     const char *deviceId();
 
@@ -160,5 +173,12 @@ private:
 };
 
 extern DevUIClass DevUI;
+
+/* The generated header has devui_contract_of<ThermostatState>; a type with none does not compile. */
+template <typename State> struct devui_contract_of;
+template <typename State> inline devui_err_t DevUIClass::publish(const State &state)
+{
+    return publish(devui_contract_of<State>::get(), static_cast<const void *>(&state));
+}
 
 #endif /* DEVUI_ARDUINO_DEVUI_H */

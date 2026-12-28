@@ -134,6 +134,9 @@ bool devui_type_is_known(uint8_t type)
     case DEVUI_T_FETCH_REPLY:
     case DEVUI_T_FETCH_CHUNK:
     case DEVUI_T_FETCH_WANT:  /* sent only; from the cloud, 4400 */
+    case DEVUI_T_PUBLISH:     /* the binary contract (P95): sent only; the receiver knows the three only with it in use */
+    case DEVUI_T_PUBLISH_ACK:
+    case DEVUI_T_CONTRACT:
 #ifdef DEVUI_DIRECT
     case DEVUI_T_RTC:
 #endif
@@ -229,6 +232,16 @@ static const tlv_rule_t tlv_rules[] DEVUI_RODATA = {
     {DEVUI_TLV_AUDIT_TEXT, 0, DEVUI_AUDIT_TEXT_MAX}, /* empty, invalid UTF-8 or a control: the type's rule (rx) */
     {DEVUI_TLV_AUDIT_DEVICE_MS, 8, 0},
     {DEVUI_TLV_AUDIT_QUOTA, 4, 0},
+    /* the binary contract (P95): the floors and the multiples are devui_tlv_size_ok's */
+    {DEVUI_TLV_PUBLISH_QUOTA, 4, 0},
+    {DEVUI_TLV_CONTRACT_ID, 0, DEVUI_CONTRACT_ID_MAX},
+    {DEVUI_TLV_HISTORY_BASE, 20, 0},
+    {DEVUI_TLV_HISTORY_LIMITS, 8, 0},
+    {DEVUI_TLV_CONTRACT_RESULT, 1, 0},
+    {DEVUI_TLV_CONTRACT_RATES, DEVUI_CONTRACT_RATES_LEN, 0},
+    {DEVUI_TLV_WATCH, 1, 0},
+    {DEVUI_TLV_WANT_WHOLE, 0, 0},
+    {DEVUI_TLV_HISTORY_ACK, 0, DEVUI_HISTORY_ACK_LEN * DEVUI_HISTORY_ACKS_MAX},
     /* the call of one device to another (F3 B18 stage 4, §13f): an empty alias or one with another byte is the type's
      * rule (rx), as a CALL_ID of 0 */
     {DEVUI_TLV_CALL_ALIAS, 0, DEVUI_CALL_ALIAS_MAX},
@@ -315,6 +328,10 @@ bool devui_tlv_size_ok(uint8_t frame_type, uint8_t tlv_type, uint16_t len)
         return len >= 1u;
     case DEVUI_TLV_FETCH_URL:
         return len >= DEVUI_FETCH_URL_MIN;
+    case DEVUI_TLV_CONTRACT_ID:
+        return len >= DEVUI_CONTRACT_ID_MIN;
+    case DEVUI_TLV_HISTORY_ACK:
+        return len != 0u && len % DEVUI_HISTORY_ACK_LEN == 0u;
     case DEVUI_TLV_FETCH_HEADERS:
     case DEVUI_TLV_FETCH_BODY:
     case DEVUI_TLV_FETCH_TYPE:
@@ -366,7 +383,7 @@ bool devui_tlv_allowed(uint8_t frame_type, uint8_t t)
                in_range(t, DEVUI_TLV_OWNED, DEVUI_TLV_UPDATE_ADVISED) || t == DEVUI_TLV_PAIR_BASE_URL ||
                t == DEVUI_TLV_REFUSAL || t == DEVUI_TLV_OWNER_GEN || t == DEVUI_TLV_OWNER_SIG ||
                t == DEVUI_TLV_AUDIT_QUOTA || t == DEVUI_TLV_UNOWN_SIG || t == DEVUI_TLV_UNOWN_WIFI ||
-               t == DEVUI_TLV_FETCH_QUOTA;
+               t == DEVUI_TLV_FETCH_QUOTA || t == DEVUI_TLV_PUBLISH_QUOTA;
     case DEVUI_T_PAIR:
         return in_range(t, DEVUI_TLV_PAIR_OP, DEVUI_TLV_PAIR_RESULT);
     case DEVUI_T_SESSION_OPEN:
@@ -420,6 +437,10 @@ bool devui_tlv_allowed(uint8_t frame_type, uint8_t t)
     case DEVUI_T_FETCH_REPLY:
         return t == DEVUI_TLV_FETCH_TAG || in_range(t, DEVUI_TLV_FETCH_ID, DEVUI_TLV_FETCH_LOCATION) ||
                t == DEVUI_TLV_RETRY_AFTER_MS;
+    case DEVUI_T_PUBLISH_ACK: /* contrato-1.md §5 */
+        return t == DEVUI_TLV_HISTORY_ACK || t == DEVUI_TLV_RETRY_AFTER_MS;
+    case DEVUI_T_CONTRACT: /* §4 */
+        return in_range(t, DEVUI_TLV_CONTRACT_ID, DEVUI_TLV_WANT_WHOLE);
     case DEVUI_T_FETCH_WANT: /* §13o.4 */
         return t == DEVUI_TLV_FETCH_ID || t == DEVUI_TLV_OFFSET || t == DEVUI_TLV_CREDIT_BYTES ||
                t == DEVUI_TLV_FETCH_FLAGS;

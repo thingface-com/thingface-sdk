@@ -103,6 +103,7 @@ static struct {
     size_t len;
 } data_ev[16];
 static size_t n_data;
+static size_t n_want;
 static size_t acks_at_callback; /* frames sent before the data callback returned */
 static devui_local_t L;
 static bool close_in_callback;
@@ -160,9 +161,15 @@ static void e_data(void *ctx, uint16_t session, uint32_t id, uint8_t flags, uint
     }
 }
 
+static void e_want(void *ctx)
+{
+    (void)ctx;
+    n_want++;
+}
+
 static void reset_events(void)
 {
-    n_sent = n_closes = n_sess = n_data = 0;
+    n_sent = n_closes = n_sess = n_data = n_want = 0;
 }
 
 /* --- a DVU1 container of the test: index.html and js/app.js (the gzips are fake bytes: never inflated here) -------- */
@@ -442,6 +449,7 @@ static void test_route(void)
     CHECK(route("GET", "/js/app.js", "192.168.0.7", NULL, NULL, NULL, false, false) == DEVUI_LOCAL_R_401);
     CHECK(route("GET", "/_devui/env", "192.168.0.7", NULL, NULL, NULL, false, false) == DEVUI_LOCAL_R_401);
     CHECK(route("GET", "/_devui/v1.js", "192.168.0.7", NULL, NULL, NULL, false, false) == DEVUI_LOCAL_R_401);
+    CHECK(route("GET", "/_devui/contract.js", "192.168.0.7", NULL, NULL, NULL, false, false) == DEVUI_LOCAL_R_401);
     CHECK(route("GET", "/_devui/ws", "192.168.0.7", "http://192.168.0.7", NULL, "devui-web.1", true, false) ==
           DEVUI_LOCAL_R_401);
     CHECK(route("GET", "/_devui/ws", "192.168.0.7", "http://192.168.0.7", "devui_l=00112233445566778899aabbccddeeff",
@@ -478,6 +486,9 @@ static void test_route(void)
     CHECK(login_with(pw, ck, &retry) == DEVUI_OK);
     CHECK(route("GET", "/_devui/env", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_ENV);
     CHECK(route("GET", "/_devui/v1.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_LIB);
+    CHECK(route("GET", "/_devui/contract.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_LIB_CONTRACT);
+    CHECK(route("POST", "/_devui/contract.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_405);
+    CHECK(route("GET", "/_devui/direct.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_404);
     CHECK(route("GET", "/_devui/ws", "192.168.0.7", "http://192.168.0.7", ck, "devui-web.1", true, false) ==
           DEVUI_LOCAL_R_WS);
     CHECK(route("GET", "/_devui/ws", "192.168.0.7", "http://192.168.0.7", ck, "devui.1", true, false) ==
@@ -736,6 +747,16 @@ static void test_tabs(void)
     CHECK(n_sent == 2 && is_error(&sent[0], DEVUI_CODE_BAD_FRAME, 0));
     CHECK(devui_hdr_decode(sent[1].f, sent[1].len, &h) && h.type == DEVUI_LOCAL_T_PONG && h.id == 0);
     CHECK(n_data == 0);
+    /* WANT_STATE, id 0, whatever the ids before it: ignored where nobody listens for it; else told to the port, never to the
+     * app, with no answer of its own; refused for another device */
+    reset_events();
+    feed(7, DEVUI_LOCAL_T_WANT_STATE, 0, 0, 0, NULL);
+    CHECK(n_want == 0 && n_data == 0 && n_sent == 0);
+    devui_local_on_want(&L, e_want);
+    feed(7, DEVUI_LOCAL_T_WANT_STATE, 0, 0, 0, NULL);
+    CHECK(n_want == 1 && n_data == 0 && n_sent == 0);
+    feed(7, DEVUI_LOCAL_T_WANT_STATE, 0, 1, 0, NULL);
+    CHECK(n_want == 1 && n_sent == 1 && is_error(&sent[0], DEVUI_CODE_BAD_FRAME, 0));
 
     /* the board's DATA: to one tab, to all (session 0), STATE kept, ids rising per tab */
     CHECK(devui_local_open(&L, 8, ck2, &s2) == DEVUI_OK);

@@ -207,6 +207,26 @@ devui_err_t devui_db_aggregate(uint8_t, const char *, const char *, void (*)(con
 {
     return ESP_OK;
 }
+devui_err_t devui_publish(const devui_contract_t *, const void *)
+{
+    return ESP_OK;
+}
+int64_t devui_time_ms(void)
+{
+    return 0;
+}
+devui_err_t devui_history_status(devui_history_status_t *)
+{
+    return ESP_OK;
+}
+devui_err_t devui_history_flush(uint32_t)
+{
+    return ESP_OK;
+}
+devui_err_t devui_history_give(uint32_t, const void *, size_t, size_t *)
+{
+    return ESP_OK;
+}
 devui_err_t devui_get_prefs(devui_prefs_t *)
 {
     return ESP_OK;

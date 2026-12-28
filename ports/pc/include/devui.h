@@ -14,7 +14,7 @@
  * program's own threads). The functions may be called from any thread, and from inside a callback; never from a signal
  * handler, nor in the child of a fork() (exec there, or fork before devui_start). Most of them wait for the SDK's thread
  * (all but the devui_direct_ ones, devui_send, devui_reply, devui_reply_read_only, devui_call, devui_session_close, devui_session_info, devui_status, devui_get_prefs,
- * devui_device_id and devui_version): never call one of those holding what a callback may wait for (a mutex it takes), as
+ * devui_publish, devui_time_ms, devui_device_id and devui_version): never call one of those holding what a callback may wait for (a mutex it takes), as
  * each would wait for the other for ever.
  *
  * What may change in a later version (the API only grows). A program compiled with this header runs with a later library:
@@ -55,6 +55,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "devui/devui_contract.h" /* devui_contract_t: what `devui contract gen` writes, for devui_publish */
 
 #ifdef __cplusplus
 extern "C" {
@@ -197,7 +199,22 @@ typedef enum {
      * SDK never touches TZ, and the program converts its times with prefs->time_zone. A PREFS the SDK refuses changes
      * nothing and comes as no event. With prefs NULL: the device went to the limbo (unlinked, also while off, or sold) and
      * the SDK erased the old owner's preferences. */
-    DEVUI_EV_PREFS
+    DEVUI_EV_PREFS,
+    /* The history of a contract with "buffer": "app" (devui_publish, P95): the program keeps the samples, in a file or in a
+     * database of its own, and the SDK makes them, numbers them and sends them. history has the data; no other contract
+     * tells any of the three. All of them come in the SDK's thread, in the order things happened (on a board, SAMPLE comes inside
+     * the devui_publish that made it).
+     * SAMPLE: a sample was made: keep history->record, history->len bytes, as it is, after the ones before it. The ones made
+     * before devui_start come once the SDK runs; up to 4 MB of them wait, and a new one past that is lost, with a warning, and
+     * counted (devui_history_status_t.dropped).
+     * WANT: the SDK can send now: answer with devui_history_give, from a thread of the program's when the storage is slow, the
+     * records that come after number history->number of the series history->series, in the order they were kept; series 0:
+     * from the oldest one the cloud did not answer for yet. Not answered, it comes again.
+     * STORED: the cloud answered for the records of history->series up to history->number: the program may erase them, whether
+     * they were kept there (history->stored) or refused (of another owner, or too old). */
+    DEVUI_EV_HISTORY_SAMPLE,
+    DEVUI_EV_HISTORY_WANT,
+    DEVUI_EV_HISTORY_STORED
 } devui_event_type_t;
 
 /* DEVUI_EV_TRUST_ORDER's order_event. Values are fixed. */
@@ -258,7 +275,24 @@ typedef struct {
     const struct devui_prefs *prefs;
     /* Always false on a computer, whose network is the system's (the field is the board's, P88). */
     bool forget_wifi;
+    /* HISTORY_SAMPLE, HISTORY_WANT, HISTORY_STORED: the record or the numbers (devui_history_t); NULL in the other
+     * events. */
+    const struct devui_history *history;
 } devui_event_t;
+
+/* The data of the history's events (P95). Valid during the callback only. */
+typedef struct devui_history {
+    const uint8_t *record; /* SAMPLE: the record, for the program to keep as it is; else NULL */
+    size_t len;            /* SAMPLE: its bytes: DEVUI_HISTORY_RECORD_HEADER and the values */
+    uint32_t series;       /* SAMPLE: the record's; WANT, STORED: the series asked for or answered (0 in WANT: from the oldest) */
+    uint32_t number;       /* SAMPLE: the record's; WANT: the records after this one; STORED: up to this one */
+    uint32_t bytes;        /* WANT: how much one answer sends, counting len - DEVUI_HISTORY_RECORD_HEADER of each record (2 B
+                            * more in a contract with text or bytes in the history); more than that is not used */
+    uint32_t id;           /* WANT: goes back in devui_history_give */
+    bool stored;           /* STORED: the cloud kept them; false: it refused them */
+} devui_history_t;
+/* What a record has before the sample's values. */
+#define DEVUI_HISTORY_RECORD_HEADER 28u
 
 /* The owner account's preferences (T20.1 of the time zone, spec devui.1 §13l, P83), each a NUL-terminated ASCII text
  * the SDK checked by the rules of the spec: DEVUI_EV_PREFS and devui_get_prefs. */
@@ -818,6 +852,67 @@ DEVUI_API devui_err_t devui_vault_enroll(bool open);
  * DEVUI_E_NOT_FOUND when the device has none (it never got them from the cloud, the factory reset erased them, or
  * devui_start was not called yet); DEVUI_E_INVALID_ARG with out NULL. */
 DEVUI_API devui_err_t devui_get_prefs(devui_prefs_t *out);
+
+/* The binary contract of the screen and the history (P95): the program fills a struct and publishes it; the SDK decides what
+ * goes to the pages and to the history, and when, by the contract's file (thermostat.json), from which `devui contract gen`
+ * writes the header with the struct (ThermostatState) and the contract (thermostat_contract). No JSON here, and no traffic
+ * for what did not change. A program that never calls devui_publish sends what it always sent.
+ * publish copies the state, makes a sample of the history when it is the time, and returns: it never waits for the network.
+ * Call it as often as the values change, at least as fast as the contract's history.every and screen.alive: a program that
+ * stops publishing is seen as stopped, never as unchanged. From any thread (each call is one whole state, never a mix of
+ * two), before or after devui_start, and from a callback. Best before devui_start: the first connection already announces the
+ * contract, and a first publish after it makes the SDK connect again, once. With "buffer": "app", right after devui_start
+ * instead, which is in time too: a record says whose the sample is, and before it the SDK does not know the owner.
+ * One contract per process, also across a devui_stop and a devui_start; the samples with no answer stay between them, and are
+ * lost when the process ends (devui_history_flush, or "buffer": "app"). The pages of the local mode get the screen too, with the
+ * cloud out as well; the program's own devui_send and callbacks work beside it as before.
+ *   DEVUI_OK             copied
+ *   DEVUI_E_INVALID_ARG  contract or state NULL, another contract than the first one published, or one whose memories or
+ *                        rates break the rules (never a generated one)
+ *   DEVUI_E_FAIL         the system gave no random number for the first one: try again */
+DEVUI_API devui_err_t devui_publish(const devui_contract_t *contract, const void *state);
+/* The cloud's time now, in ms since 1970 (UTC): its clock at the last connection of this process, plus what passed since on
+ * the machine's own that never goes back; 0: no connection yet. It needs no contract, and does not read the system's clock. */
+DEVUI_API int64_t devui_time_ms(void);
+
+/* devui_history_status_t.state */
+#define DEVUI_HISTORY_OFFLINE 0u /* no connection: the samples wait */
+#define DEVUI_HISTORY_WAITING 1u /* connected, and the cloud takes no samples now: the product does not have this version of the
+                                  * contract, its history is off, or the device has no owner or no product */
+#define DEVUI_HISTORY_ON 2u      /* the samples go to the cloud */
+/* The history on this side (devui_history_status). */
+typedef struct {
+    uint8_t state;    /* DEVUI_HISTORY_OFFLINE, DEVUI_HISTORY_WAITING or DEVUI_HISTORY_ON */
+    bool pending;     /* some sample has no answer of the cloud yet */
+    uint32_t series;  /* the series in use: a new one at each run of the program and each owner */
+    uint32_t first;   /* the oldest sample with no answer yet... */
+    uint32_t unsent;  /* ...the first one that did not go yet... */
+    uint32_t next;    /* ...and the number of the next one: next - first samples wait for an answer */
+    uint32_t used;    /* bytes of the contract's buffer in use; 0 with "buffer": "app" */
+    uint32_t dropped; /* since the start: samples lost because the buffer was full; with "buffer": "app", the ones that found
+                       * no room on their way to the program (DEVUI_EV_HISTORY_SAMPLE) */
+    uint32_t refused; /* since the start: samples the cloud refused */
+} devui_history_status_t;
+/* How the history is, for a screen or a log. DEVUI_OK; DEVUI_E_INVALID_ARG with out NULL; DEVUI_E_INVALID_STATE with the SDK
+ * stopped; DEVUI_E_NOT_FOUND before the first devui_publish, or with a contract that has no history. */
+DEVUI_API devui_err_t devui_history_status(devui_history_status_t *out);
+/* Sends every sample now and waits, up to timeout_ms, for the cloud to answer for them: before the devui_stop of a program that
+ * ends. From a callback it asks and returns at once. With "buffer": "app" the records still come from the program, which
+ * must be free to answer DEVUI_EV_HISTORY_WANT.
+ *   DEVUI_OK               no sample waits for an answer (nor is there a history)
+ *   DEVUI_E_TIMEOUT        some still do; they go on being sent
+ *   DEVUI_E_INVALID_STATE  they cannot go now: stopped, offline, or DEVUI_HISTORY_WAITING */
+DEVUI_API devui_err_t devui_history_flush(uint32_t timeout_ms);
+/* The answer to DEVUI_EV_HISTORY_WANT, for a contract with "buffer": "app": id, the event's; records, as DEVUI_EV_HISTORY_SAMPLE
+ * gave them, one right after the other, len bytes in all; len 0: there are no more. One call sends one block; what did not go in
+ * it is asked for again by another WANT, so nothing is lost by giving too much. used (may be NULL): the bytes taken. From any
+ * thread. records may go once this returns.
+ *   DEVUI_OK               *used bytes went to the send queue (0 with len 0)
+ *   DEVUI_E_INVALID_STATE  not now: offline, no room, or the id is of an older question: wait for the next WANT
+ *   DEVUI_E_INVALID_ARG    records NULL with len, or the first record is not one (a torn write): skip *used bytes of it, or,
+ *                          when that is 0, the rest of what was read, and give the next ones
+ *   DEVUI_E_NOT_FOUND      no contract with "buffer": "app" was published */
+DEVUI_API devui_err_t devui_history_give(uint32_t id, const void *records, size_t len, size_t *used);
 
 /* The direct channel (spec devui.1 §13p): a page and this program exchange heavy data (video, files) straight between them,
  * by WebRTC, up to 4 MB a message. The cloud authorizes and carries the negotiation only; the page opens the channel

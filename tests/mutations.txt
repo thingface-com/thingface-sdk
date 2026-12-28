@@ -747,3 +747,40 @@ core/src/devui_trust.c :: t->trial_tried = t->trial && ((b[1] & FL_TRIAL_TRIED) 
 core/src/devui_conn.c :: buf[0] == DEVUI_T_TRUST_ORDER || buf[0] == DEVUI_T_OWNER_KEY || buf[0] == DEVUI_T_PREFS)) { ==> 0 || buf[0] == DEVUI_T_OWNER_KEY || buf[0] == DEVUI_T_PREFS)) {
 core/src/devui_conn.c :: strncmp(key, DEVUI_STORE_TRUST_PREFIX, sizeof DEVUI_STORE_TRUST_PREFIX - 1) == 0 || ==> 0 ||
 core/src/devui_conn.c :: strncmp(key, DEVUI_STORE_TRUST_PREFIX, sizeof DEVUI_STORE_TRUST_PREFIX - 1) == 0 || ==> strncmp(key, DEVUI_STORE_TRUST_PREFIX, sizeof DEVUI_STORE_TRUST_PREFIX - 2) == 0 ||
+# The binary contract (P95, contrato-1.md): the engine and the connection, killed by contract, conn_contract and conn_frames.
+core/src/devui_contract.c :: if (e->app_asked_next - e->unsent < 0x80000000u) { ==> if (0) {
+core/src/devui_contract.c :: if (!e->c->history_app || !history_on(e) || (e->failed & CLOUD) != 0 || id != e->app_id) { ==> if (!e->c->history_app || !history_on(e) || (e->failed & CLOUD) != 0) {
+core/src/devui_contract.c :: : e->screen_due <= now ? e->screen_due ==> : false ? e->screen_due
+core/src/devui_contract.c :: hold(e, HOLD_RETRY, 0, now); /* a refusal that got lost ==> (void)0; /* a refusal that got lost
+core/src/devui_contract.c :: e->answer_at = (uint32_t)now; /* slow is not lost */ ==> (void)0;
+core/src/devui_conn_contract.c :: if (nobodys) { ==> if (0) {
+core/src/devui_conn_contract.c :: k->too_large = true; ==> (void)0;
+core/src/devui_conn_contract.c :: s->room = s->room > k->largest ? k->largest : s->room; ==> (void)0;
+core/src/devui_conn_contract.c :: if (k->tokens < 1000u) { ==> if (0) {
+core/src/devui_conn_contract.c :: if (k->per_s > 1u && k->tokens < 2000u) { ==> if (0) {
+core/src/devui_conn_contract.c :: devui_contract_lost(&k->e, now); ==> (void)0;
+core/src/devui_conn_contract.c :: return; /* never a page: of the API, of a webhook or of another device */ ==> at = 0;
+core/src/devui_conn_contract.c :: retry = retry > RETRY_MAX_MS ? RETRY_MAX_MS : retry; ==> (void)0;
+core/src/devui_conn_contract.c :: devui_contract_no_history(&k->e); ==> (void)0;
+core/src/devui_conn.c :: if (c->contract == NULL || len != 1u || data[0] != DEVUI_CONTRACT_WANT || ==> if (len != 1u || data[0] != DEVUI_CONTRACT_WANT ||
+core/src/devui_conn.c :: return c->contract != NULL && !c->cfg.proto_1_0 && !c->cfg.vault; ==> return !c->cfg.proto_1_0 && !c->cfg.vault;
+core/src/devui_conn.c :: waits = c->txq[at + 1] >= TXQ_PUBLISH; ==> waits = false;
+# The lib's second file and the request for the whole state in the local mode, killed by local.
+core/src/devui_local.c :: if (strcmp(path, "/_devui/contract.js") == 0) { ==> if (0) {
+core/src/devui_local.c :: if (l->want != NULL) { ==> if (0) {
+core/src/devui_local.c :: h.type != DEVUI_LOCAL_T_WANT_STATE) { ==> h.type != 0x77u) {
+# The contract on a computer, killed by pc_sdk, pc_history and contract_sim.
+ports/pc/src/devui.c :: devui_conn_contract_local(s.conn, open); ==> (void)0;
+ports/pc/src/devui.c :: s.history_dropped++; ==> (void)0;
+ports/pc/src/devui.c :: type == DEVUI_EV_HISTORY_STORED || s.history_pending ==> s.history_pending
+ports/pc/src/devui.c :: for (i = page_tabs(); i > 0; i--) { ==> for (i = 0; i > 0; i--) {
+ports/pc/src/devui.c :: if (devui_conn_contract_local_data(s.conn, flags, data, len)) { ==> if (0) {
+ports/pc/src/devui.c :: s.owner_gen = s.conn->owner_gen; ==> (void)0;
+ports/pc/src/devui.c :: s.utc_at = now; ==> (void)now;
+ports/pc/src/devui.c :: if (rc != DEVUI_E_TIMEOUT || in_sdk_thread() || os_mono_ms() >= end) { ==> if (1) {
+ports/pc/src/devui.c :: h.number = devui_get_u32(record + 8); ==> (void)0;
+ports/pc/src/devui.c :: h.id = ask->id; ==> (void)0;
+ports/pc/src/devui.c :: s.tx_pending += fits ? need : 0u; ==> (void)0;
+ports/pc/src/page.c :: devui_local_on_want(&p.l, k->want); ==> (void)0;
+ports/pc/src/page.c :: "\"%.64s\"", devui_local_contract_sha256); ==> "\"-\"");
+ports/pc/src/devui.c :: s.conn->contract->per_s != 0 && s.conn->contract->result == 0 ==> 0

@@ -14,6 +14,12 @@ Usage:
     devui.py tables get --project-key pk_... [the same options]
     devui.py fetch push <destinos.json> --project-key pk_... [--key-file FILE] [--api URL] [--timeout S]
     devui.py fetch get --project-key pk_... [the same options]
+    devui.py contract check <contract.json> [...]
+    devui.py contract gen <contract.json> [...] [--c OUT.h] [--js OUT.js] [--check]
+    devui.py contract push <contract.json> --project-key pk_... [the same options]
+    devui.py contract get --project-key pk_... [--name NAME --version V] [the same options]
+    devui.py contract set --name NAME --project-key pk_... [--device ID] [--screen KEY=VALUE] [--history KEY=VALUE]
+                     [--defaults] [the same options]
     devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [--version V] [--security-version N]
                      [--key-id HEX16] [--commit C] [--notes TEXT | --notes-file FILE] [the same options]
     devui.py firmware releases --project-key pk_... [the same options]
@@ -103,6 +109,21 @@ The cloud keeps the fields removed from each table with their type: a field remo
 type, or a field whose type changed, is refused (422, exit code 5, with the reason); a table removed from the list
 leaves every owner's account with its records (decision 13). The same exit codes as `publish`.
 
+**The binary contract of the screen and the history (P95; thingface-hub docs/protocol/contrato-1.md).** `contract
+check` says whether the files are valid contracts and, when they are several versions of the same one, whether they
+agree (a refusal is exit code 2, with the spec's code, the field and the reason), and prints the hash and the memory
+account; `contract gen` writes the firmware's header (--c, of the highest version) and the page's module (--js, with
+every version given): tools/devui_contract.py, both offline. With --check, `gen` writes nothing and gives exit code 1
+when a file is not what the contracts give now. The other three talk to the cloud with the same key (or the OIDC's
+credential) and exit codes as `tables`: `contract push` checks the file here and registers that version, for good (PUT
+<api>/v1/products/<project_key>/contracts/<name>/<version>, the file as it is in the body: 201 created, 200 already there;
+409 contract_version_taken when that number has another content: raise "version"); `contract get` prints the product's
+contracts, or one version's source, ready for `gen`; `contract set` changes the rates in force, of the product or of
+one device (--device), with no new firmware (PUT .../contracts/<name>/rates): --screen every=5s, --screen alive=1min,
+--history send.time=5min, --history live=false, each repeated as needed. The values given are the whole adjustment, not an
+addition to the one before; --defaults leaves none, back to the contract's. The cloud checks them together with
+the contract's and the product's (422 with the spec's code).
+
 **The product's firmware (OTA, T38.5; D-OTA20 of thingface-hub's OTA proposal).** With the same key (or the OIDC's
 credential) and no second factor, `firmware publish <app.bin> --chip CHIP` sends the raw app image (the IDF's
 build/<project>.bin or the Arduino's .bin, never the merged one; at most 6 MB, the cloud's ceiling; the first
@@ -167,7 +188,8 @@ The request carries its own User-Agent, `devui-cli/<version> (...)`: the edge re
 
 Exit codes (the same for every OS, so a CI can branch on them):
     0  published (the hash the cloud answered is the container's SHA-256)
-    1  unexpected: an answer outside the contract (403 of the edge, 404 of a wrong --api, another hash...)
+    1  unexpected: an answer outside the contract (403 of the edge, 404 of a wrong --api, another hash...); in
+       `contract gen --check`, a generated file out of date
     2  wrong usage, or a folder or container that breaks the rules (the packer's code)
     3  no key, or a text that is not a key: nothing was sent
     4  key refused by the cloud (401: wrong, of another product, expired, revoked, or the account suspended)
@@ -209,11 +231,12 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import devui_contract  # noqa: E402
 import devui_pack  # noqa: E402
 import devui_sign  # noqa: E402
 
 # The SDK's version (core/include/devui/devui_version.h; tests/test_devui_cli.py keeps them equal)
-VERSION = "1.31.0"
+VERSION = "1.32.0"
 USER_AGENT = (f"devui-cli/{VERSION} (python/{platform.python_version()}; {sys.platform}; "
               "+https://github.com/thingface-com/thingface-sdk)")
 DEFAULT_API = "https://api.thingface.com"
@@ -867,6 +890,210 @@ def fetch_get(a):
     say(f"{n} {'destino' if n == 1 else 'destinos'}" + (f", versão {version}" if isinstance(version, int) else ""),
         "fetch")
     return OK
+
+
+def read_contract(path):
+    """(the contract normalized, the file's bytes); Fail(USAGE) naming the file, the field, the reason and the code."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(devui_contract.MAX_FILE + 1)
+    except OSError as e:
+        raise Fail(USAGE, f"não li {path}: {e.strerror or e}")
+    try:
+        return devui_contract.normalize(devui_contract.parse(raw)), raw
+    except devui_contract.ContractError as e:
+        raise Fail(USAGE, f"contrato recusado: {path}: {e}")
+
+
+def contract_name_text(c):
+    return f"{c['name']} versão {c['version']}"
+
+
+def contract_check(a):
+    contracts = [read_contract(p)[0] for p in a.files]
+    try:
+        contracts = devui_contract.check_versions(contracts)
+    except devui_contract.ContractError as e:
+        raise Fail(USAGE, f"contrato recusado: {e}")
+    for c in contracts:
+        print(f"devui contract: {contract_name_text(c)}: válido, hash {devui_contract.digest(c)}")
+        for line in devui_contract.account(c, pt=True):
+            print(f"  {line}")
+    return OK
+
+
+def contract_gen(a):
+    """The two generated files. Everything is checked and made before the first one is written."""
+    if a.c is None and a.js is None:
+        raise Fail(USAGE, "diga o que gerar: --c ARQUIVO.h, --js ARQUIVO.js ou os dois")
+    contracts = [read_contract(p)[0] for p in a.files]
+    try:
+        contracts = devui_contract.check_versions(contracts)
+        texts = [(a.c, devui_contract.c_header(contracts[-1]))] if a.c is not None else []
+    except devui_contract.ContractError as e:
+        raise Fail(USAGE, f"contrato recusado: {e}")
+    if a.js is not None:
+        texts.append((a.js, devui_contract.js_module(contracts)))
+    if a.check:
+        stale = []
+        for path, text in texts:
+            try:
+                with open(path, encoding="utf-8") as f:  # git may have made the ends of line CRLF: not a difference
+                    same = f.read() == text
+            except (OSError, UnicodeDecodeError):
+                same = False
+            if not same:
+                stale.append(path)
+        if stale:
+            raise Fail(UNEXPECTED, f"desatualizado: {', '.join(stale)}; rode devui contract gen sem --check")
+        print(f"devui contract: em dia: {', '.join(p for p, _ in texts)}")
+        return OK
+    for path, text in texts:
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        except OSError as e:
+            raise Fail(USAGE, f"não gravei {path}: {e.strerror or e}")
+        print(f"devui contract: {path} gerado de " + ", ".join(
+            contract_name_text(c) for c in (contracts if path == a.js else contracts[-1:])))
+    return OK
+
+
+def contract_refusal(status, headers, raw, what):
+    """Fail for an answer of the contracts' routes that is not a success: the refusals of theirs, then the tables'."""
+    v = body_json(raw)
+    err, field, code, why = (v.get(k) if isinstance(v.get(k), str) and v.get(k) else None
+                             for k in ("error", "field", "code", "why"))
+    if status == 409 and err == "contract_version_taken":
+        raise Fail(BUNDLE_REFUSED, "essa versão já está registrada com outro conteúdo (409, contract_version_taken): uma "
+                                   "versão publicada não muda; suba o \"version\" do contrato; nada mudou na nuvem")
+    if status == 422:
+        detail = ": ".join(x for x in (field, code, why) if x)
+        raise Fail(BUNDLE_REFUSED, f"{what} pela nuvem (422{', ' + err if err else ''}){': ' + detail if detail else ''}; "
+                                   "nada mudou na nuvem")
+    if status == 404:
+        raise Fail(UNEXPECTED, f"não encontrado (404{', ' + err if err else ''}): o produto não tem esse contrato ou essa "
+                               "versão registrada, ou o --api aponta para um servidor sem os contratos")
+    tables_refusal(status, headers, raw, what)
+
+
+def contract_push(a):
+    """PUT /v1/products/<pk>/contracts/<name>/<version> with the file as it is, checked here first."""
+    api_url(a.api, a.project_key)  # a bad --api or --project-key comes before the file, as in the others
+    c, raw = read_contract(a.file)
+    want = devui_contract.digest(c)
+    url = api_url(a.api, a.project_key, f"contracts/{c['name']}/{c['version']}")
+    key = credential(a, "contract")
+    status, headers, answer_raw = request(url, "PUT", {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }, raw, a.timeout)
+    if status not in (200, 201):
+        contract_refusal(status, headers, answer_raw, "contrato recusado")
+    got = body_json(answer_raw).get("hash")
+    if got != want:
+        raise Fail(UNEXPECTED, f"a nuvem aceitou, mas respondeu o hash {str(got)[:64]!r}, não o do contrato ({want}): o "
+                               "--api aponta para outro servidor? A placa seria recusada; confira o contrato no produto")
+    print(f"devui contract: {contract_name_text(c)} " + ("registrada" if status == 201 else "já estava registrada, igual")
+          + f": hash {want}")
+    return OK
+
+
+def contract_get(a):
+    """GET /v1/products/<pk>/contracts, the list, or .../<name>/<version>, its source, as JSON on the standard output."""
+    if (a.name is None) != (a.version is None):
+        raise Fail(USAGE, "--name e --version vão juntos; sem os dois, a lista dos contratos do produto")
+    url = api_url(a.api, a.project_key, "contracts" + (f"/{a.name}/{a.version}" if a.name else ""))
+    key = credential(a, "contract", notice_on_stderr=True)
+    status, headers, raw = request(url, "GET", {"Authorization": f"Bearer {key}", "Accept": "application/json"},
+                                   None, a.timeout, MAX_TABLES_ANSWER)
+    if status != 200:
+        contract_refusal(status, headers, raw, "pedido recusado")
+    try:
+        v = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        v = None
+    what = "source" if a.name else "contracts"
+    if not isinstance(v, dict) or not isinstance(v.get(what), dict if a.name else list):
+        raise Fail(UNEXPECTED, f"a nuvem respondeu sem o campo {what}: o --api aponta para outro servidor?")
+    if a.name:
+        say(f"{a.name} versão {a.version}: hash {v.get('hash')}", "contract")
+    v = v[what]
+    print(json.dumps(v, ensure_ascii=True, indent=2))
+    return OK
+
+
+# The rates a contract lets change after it is published (contrato-1.md §1.2): fields, destinations and buffer do not
+CONTRACT_RATES = {"screen": ("every", "alive", "whole", "idle"),
+                  "history": ("every", "keep", "live", "guest", "send", "send.time", "send.samples", "send.bytes")}
+
+
+def contract_rates(kind, pairs):
+    """The object of --screen or --history, in the file's form; each value is checked alone here, and together with
+    the contract's by the cloud."""
+    out, seen = {}, set()
+    for pair in pairs or []:
+        k, eq, v = pair.partition("=")
+        where = f"--{kind} {k}"
+        if not eq or not v or k not in CONTRACT_RATES[kind]:
+            raise Fail(USAGE, f"--{kind} {pair!r}: esperava CHAVE=VALOR, com a chave entre "
+                              f"{', '.join(CONTRACT_RATES[kind])}; nada foi enviado")
+        if k in seen:
+            raise Fail(USAGE, f"{where} veio duas vezes; nada foi enviado")
+        seen.add(k)
+        if k == "live":
+            if v not in ("true", "false"):
+                raise Fail(USAGE, f"{where}: true ou false; nada foi enviado")
+            out[k] = v == "true"
+        elif k == "send":
+            if "send" in out:
+                raise Fail(USAGE, "--history send=now não vai com send.time, send.samples nem send.bytes; nada foi enviado")
+            if v != "now":
+                raise Fail(USAGE, f"{where}: now, ou então send.time, send.samples e send.bytes; nada foi enviado")
+            out[k] = v
+        elif k.startswith("send."):
+            if "send" in seen:
+                raise Fail(USAGE, "--history send=now não vai com send.time, send.samples nem send.bytes; nada foi enviado")
+            if k != "send.time":
+                if not re.fullmatch(r"[0-9]{1,9}", v):
+                    raise Fail(USAGE, f"{where}: esperava um número inteiro; nada foi enviado")
+                v = int(v)
+            out.setdefault("send", {})[k[5:]] = v
+        else:
+            out[k] = v
+    try:
+        devui_contract.check_adjustment(kind, out)
+    except devui_contract.ContractError as e:
+        raise Fail(USAGE, f"ajuste recusado: {e}; nada foi enviado")
+    return out
+
+
+def contract_set(a):
+    """PUT /v1/products/<pk>/contracts/<name>/rates: the adjustment of the product or of one device."""
+    url = api_url(a.api, a.project_key, f"contracts/{a.name}/rates")
+    screen, history = contract_rates("screen", a.screen), contract_rates("history", a.history)
+    if a.defaults == bool(screen or history):
+        raise Fail(USAGE, "diga o ajuste (--screen CHAVE=VALOR, --history CHAVE=VALOR), ou --defaults sozinho para voltar "
+                          "ao que o contrato diz; nada foi enviado")
+    body = json.dumps({"device": a.device, "screen": screen, "history": history}, ensure_ascii=True,
+                      separators=(",", ":")).encode("ascii")
+    key = credential(a, "contract")
+    status, headers, raw = request(url, "PUT", {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }, body, a.timeout)
+    if status not in (200, 201, 204):
+        contract_refusal(status, headers, raw, "ajuste recusado")
+    whose = f"do dispositivo {a.device}" if a.device else "do produto"
+    print(f"devui contract: {a.name}: " + (f"o ajuste {whose} saiu" if a.defaults else f"ajuste {whose} gravado"))
+    return OK
+
+
+def contract(a):
+    return {"check": contract_check, "gen": contract_gen, "push": contract_push, "get": contract_get,
+            "set": contract_set}[a.action](a)
 
 
 def unpublish(a):
@@ -1994,6 +2221,34 @@ def main(argv=None):
                                  "max_bytes?, min_interval_s?}])")
     credentials(fp)
     credentials(fesub.add_parser("get", allow_abbrev=False, help="mostra a lista de destinos do produto, em JSON"))
+    co = sub.add_parser("contract", allow_abbrev=False,
+                        help="o contrato binário da tela e do histórico: confere (check), gera o código (gen), registra no "
+                             "produto (push), mostra (get) e ajusta as frequências (set)")
+    cosub = co.add_subparsers(dest="action", required=True)
+    cp = cosub.add_parser("check", allow_abbrev=False, help="confere os contratos, sem rede")
+    cp.add_argument("files", nargs="+", metavar="file", help="o JSON do contrato; com mais de um, versões do mesmo contrato")
+    cp = cosub.add_parser("gen", allow_abbrev=False, help="gera o cabeçalho do firmware e o módulo da página, sem rede")
+    cp.add_argument("files", nargs="+", metavar="file", help="o JSON do contrato, uma ou mais versões dele")
+    cp.add_argument("--c", metavar="OUT.h", help="o cabeçalho em C e C++, da versão mais alta")
+    cp.add_argument("--js", metavar="OUT.js", help="o módulo ES da página, com todas as versões dadas")
+    cp.add_argument("--check", action="store_true", help="não grava: sai com 1 se um arquivo está desatualizado")
+    cp = cosub.add_parser("push", allow_abbrev=False, help="confere o contrato aqui e registra a versão dele no produto")
+    cp.add_argument("file", help="o JSON do contrato")
+    credentials(cp)
+    contract_name = pattern_type(re.compile(devui_contract.NAME), "o nome de um contrato")
+    cp = cosub.add_parser("get", allow_abbrev=False, help="mostra os contratos do produto, ou uma versão, em JSON")
+    cp.add_argument("--name", type=contract_name, help="o nome do contrato (com --version)")
+    cp.add_argument("--version", type=bounded_int(1, 65535), help="a versão do contrato (com --name)")
+    credentials(cp)
+    cp = cosub.add_parser("set", allow_abbrev=False, help="ajusta as frequências em vigor, sem firmware novo")
+    cp.add_argument("--name", type=contract_name, required=True, help="o nome do contrato")
+    cp.add_argument("--device", type=pattern_type(DEVICE_ID, "o id de uma placa, de 1 a 64 de a-z e 0-9"),
+                    help="só para esta placa (sem ele, para o produto)")
+    for kind in ("screen", "history"):
+        cp.add_argument(f"--{kind}", action="append", metavar="CHAVE=VALOR",
+                        help=f"um valor do ajuste, repetível: {', '.join(CONTRACT_RATES[kind])}")
+    cp.add_argument("--defaults", action="store_true", help="tira o ajuste: volta ao que o contrato diz")
+    credentials(cp)
     credentials(sub.add_parser("unpublish", allow_abbrev=False,
                                help="tira do ar a publicação do produto em vigor, em todos os dispositivos dele"))
     p = sub.add_parser("publish", allow_abbrev=False, help="publica a UI na nuvem pela chave de publicação do produto")
@@ -2136,6 +2391,8 @@ def main(argv=None):
             return tables_push(a) if a.action == "push" else tables_get(a)
         if a.cmd == "fetch":
             return fetch_push(a) if a.action == "push" else fetch_get(a)
+        if a.cmd == "contract":
+            return contract(a)
         if a.cmd == "unpublish":
             return unpublish(a)
         if a.cmd == "firmware":

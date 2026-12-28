@@ -44,6 +44,8 @@ add_library(devui_core
     core/src/devui_local_lib.c
     core/src/devui_noise.c
     core/src/devui_vault.c
+    core/src/devui_contract.c
+    core/src/devui_conn_contract.c
     # the firmware update (P87): only the component devui_ota builds them into a firmware
     core/src/devui_fw.c
     core/src/devui_ota_engine.c
@@ -103,14 +105,14 @@ if(DEVUI_BUILD_PC)
         include(third_party/rtc.cmake)
     endif()
     function(devui_pc_library name kind)
-        add_library(${name} ${kind} ${devui_core_files} ports/pc/src/devui.c ports/pc/src/wire.c ports/pc/src/crypto.c
+        add_library(${name} ${kind} ${devui_core_files} ports/pc/src/devui.c ports/pc/src/contract.c ports/pc/src/wire.c ports/pc/src/crypto.c
                     ports/pc/src/page.c ports/pc/src/store.c ports/pc/src/file/file_shim.c
                     ports/esp-idf/devui_file/devui_file.c ports/esp-idf/devui_file/devui_file_parse.c
                     $<IF:$<BOOL:${WIN32}>,ports/pc/src/os_win.c,ports/pc/src/os_posix.c>)
         target_compile_definitions(${name} PRIVATE DEVUI_CONN_TXQ=272000u DEVUI_CONN_TXBUF=8192u DEVUI_LOCAL_TABS_MAX=8u
                                    DEVUI_DB_PERSIST_MAX=65536u)
-        target_include_directories(${name} PUBLIC ports/pc/include ports/esp-idf/devui_file/include
-                                   PRIVATE ports/pc/src core/include ports/esp-idf/devui) # devui_why.h, the rule of there
+        target_include_directories(${name} PUBLIC ports/pc/include ports/esp-idf/devui_file/include core/include
+                                   PRIVATE ports/pc/src ports/esp-idf/devui) # devui_why.h, the rule of there
         target_compile_options(${name} PRIVATE "$<$<COMPILE_LANGUAGE:C>:${DEVUI_WARNINGS}>")
         if(DEVUI_PC_DIRECT)
             target_sources(${name} PRIVATE ports/pc/src/direct.cpp)
@@ -154,6 +156,21 @@ if(DEVUI_BUILD_PC)
                 target_link_options(devui_shared PRIVATE -static-libstdc++ -static-libgcc)
             endif()
         endif()
+    endif()
+    # a device with a contract from the command line (tools/contract-sim): one object for each version of it
+    option(DEVUI_BUILD_CONTRACT_SIM "Build tools/contract-sim" ${DEVUI_BUILD_TESTS})
+    if(DEVUI_BUILD_CONTRACT_SIM)
+        add_executable(contract_sim tools/contract-sim/contract_sim.c tools/contract-sim/records.c)
+        target_include_directories(contract_sim PRIVATE ports/pc/src)
+        target_link_libraries(contract_sim PRIVATE devui_pc $<$<BOOL:${UNIX}>:m>)
+        target_compile_options(contract_sim PRIVATE ${DEVUI_WARNINGS})
+        foreach(v 1 2 3)
+            add_library(demo_v${v} OBJECT tools/contract-sim/demo_state.c)
+            target_compile_definitions(demo_v${v} PRIVATE DEMO_V=${v})
+            target_link_libraries(demo_v${v} PRIVATE devui_pc)
+            target_compile_options(demo_v${v} PRIVATE ${DEVUI_WARNINGS})
+            target_sources(contract_sim PRIVATE $<TARGET_OBJECTS:demo_v${v}>)
+        endforeach()
     endif()
     if(DEVUI_BUILD_TESTS)
         add_subdirectory(tests/pc)

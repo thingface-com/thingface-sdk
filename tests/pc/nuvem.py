@@ -168,6 +168,8 @@ class Conexao:
             p += tlv(0xB0, struct.pack("<HH", 5, 10))
             if 0x30 in self.hello:
                 p += tlv(0x34, bytes([n.bundle])) + (tlv(0x35, struct.pack("<I", 0)) if n.bundle == 2 else b"")
+        if n.cota and struct.unpack("<H", self.hello.get(0x25, b"\0\0")[:2])[0] & 0x400:
+            p += tlv(0x84, struct.pack("<HH", *n.cota))
         self.manda(3, p)
 
     def _ws(self):
@@ -350,6 +352,7 @@ class Nuvem:
         self.dono, self.geracao = dono, 7
         self.ping, self.pong, self.janela, self.bundle = 30, 75, 65535, 0
         self.credito, self.recusa, self.aceite_errado, self.trava_no_ack = True, False, False, False
+        self.cota = None  # (messages a second, the largest payload): this cloud takes the binary contract (P95)
         self.separado = False  # the CHALLENGE in a record of its own, after the 101
         self.antes = b""  # frames in the record of the 101, before the CHALLENGE
         self.trava = trava  # "tcp": accepts and says nothing

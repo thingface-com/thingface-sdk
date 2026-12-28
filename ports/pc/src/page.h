@@ -17,6 +17,7 @@ typedef struct {
     devui_local_config_t cfg;
     void (*session)(void *ctx, uint16_t session, bool open, const uint8_t *user);
     void (*data)(void *ctx, uint16_t session, uint32_t id, uint8_t flags, uint32_t conn, const uint8_t *data, size_t len);
+    void (*want)(void *ctx); /* a tab asks for the whole state of the contract */
     bool (*prefs)(devui_prefs_frame_t *out); /* the account's, for /_devui/env */
     void (*log)(int level, const char *msg);
 } page_config_t;
@@ -27,11 +28,12 @@ typedef struct {
 int page_start(const page_config_t *cfg);
 void page_stop(void); /* every tab closed with 1001, its event told */
 bool page_running(void);
+size_t page_tabs(void);
 size_t page_waits(os_wait_t *w); /* what to wait for: up to PAGE_WAITS */
 void page_step(const os_wait_t *w, size_t n);
 int page_send(uint16_t session, uint8_t flags, const uint8_t *data, size_t len);
 int page_reply(uint16_t session, uint32_t conn, uint32_t id, uint8_t flags, const uint8_t *data, size_t len);
-void page_close(uint16_t session, uint16_t reason);
+bool page_close(uint16_t session, uint16_t reason); /* true: it was open; no event comes for it */
 bool page_session(uint16_t session, uint32_t *conn);
 bool page_secret(char *out, size_t size);
 bool page_renew(void);

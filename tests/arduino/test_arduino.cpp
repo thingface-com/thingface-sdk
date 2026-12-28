@@ -131,6 +131,14 @@ static struct {
     void *fetch_ctx;
     uint16_t db_max_records;
     size_t db_max_bytes;
+    /* devui_publish, devui_history_* (P95) */
+    const devui_contract_t *contract;
+    const void *state;
+    devui_history_status_t *history_out;
+    uint32_t flush_ms, give_id;
+    const void *give_records;
+    size_t give_len;
+    size_t *give_used;
     /* devui_get_prefs (P83) */
     devui_prefs_t *prefs_out;
     devui_err_t start_rc, pair_rc, rc;
@@ -163,6 +171,15 @@ static struct {
     bool part_inited;
 } nvs = {false, true, true, ESP_OK, 0, 0, 0, false, false, ESP_OK, false};
 static const char partition_devui_mark = 0; /* any non-null pointer: the partition found */
+
+/* what `devui contract gen` writes for a contract, less the contract */
+struct TestState {
+    int value;
+};
+static const devui_contract_t test_contract = {};
+template <> struct devui_contract_of<TestState> {
+    static const devui_contract_t *get() { return &test_contract; }
+};
 
 extern "C" {
 devui_err_t devui_start(const devui_config_t *cfg)
@@ -359,6 +376,34 @@ devui_err_t devui_db_aggregate(uint8_t scope, const char *table, const char *que
                                void (*cb)(const devui_db_result_t *r, void *ctx), void *ctx)
 {
     return devui_db_request(scope, "aggregate", table, query, cb, ctx);
+}
+devui_err_t devui_publish(const devui_contract_t *contract, const void *state)
+{
+    f.contract = contract;
+    f.state = state;
+    return f.rc;
+}
+int64_t devui_time_ms(void)
+{
+    return 1798340174454;
+}
+devui_err_t devui_history_status(devui_history_status_t *out)
+{
+    f.history_out = out;
+    return f.rc;
+}
+devui_err_t devui_history_flush(uint32_t timeout_ms)
+{
+    f.flush_ms = timeout_ms;
+    return f.rc;
+}
+devui_err_t devui_history_give(uint32_t id, const void *records, size_t len, size_t *used)
+{
+    f.give_id = id;
+    f.give_records = records;
+    f.give_len = len;
+    f.give_used = used;
+    return f.rc;
 }
 devui_err_t devui_get_prefs(devui_prefs_t *out)
 {
@@ -704,6 +749,19 @@ static void test_thin()
               f.db_max_records == 20 && f.db_max_bytes == 4096);
         devui_prefs_t prefs;
         CHECK(DevUI.getPrefs(&prefs) == f.rc && f.prefs_out == &prefs);
+        /* the binary contract (P95): the state's type names its contract, as the generated header has it */
+        const TestState state = {1};
+        CHECK(DevUI.publish(state) == f.rc && f.contract == &test_contract && f.state == &state);
+        static const devui_contract_t other = {};
+        CHECK(DevUI.publish(&other, &ctx_mark) == f.rc && f.contract == &other && f.state == &ctx_mark);
+        CHECK(DevUI.timeMs() == 1798340174454);
+        devui_history_status_t history;
+        CHECK(DevUI.historyStatus(&history) == f.rc && f.history_out == &history);
+        CHECK(DevUI.historyFlush(5000) == f.rc && f.flush_ms == 5000);
+        size_t used = 0;
+        CHECK(DevUI.historyGive(7, marca, sizeof marca, &used) == f.rc && f.give_id == 7 && f.give_records == marca &&
+              f.give_len == sizeof marca && f.give_used == &used);
+        CHECK(DevUI.historyGive(8, nullptr, 0) == f.rc && f.give_id == 8 && f.give_used == nullptr);
     }
     int stops = f.stops;
     CHECK(DevUI.stop() == DEVUI_ERR_OVER_QUOTA && f.stops == stops + 1);

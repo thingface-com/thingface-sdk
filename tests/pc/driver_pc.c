@@ -20,11 +20,13 @@
 #endif
 #include "devui.h"
 #include "devui_file.h"
+#include "thermostat_contract.h"
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static char g_dir[600], g_host[100] = "gw.teste", g_ca[600], g_key[100], *g_pem;
 static uint8_t *g_ui, *g_ui_man;
@@ -98,6 +100,10 @@ static unsigned sum(const uint8_t *p, size_t n)
 static void on_msg(const devui_msg_t *m, void *ctx)
 {
     (void)ctx;
+    if ((m->flags & DEVUI_REQUEST) != 0) { /* before the line: who reads it may answer at once */
+        g_kept = *m;
+        g_kept.data = NULL;
+    }
     out("msg %u %u %02x %lu %08x %.*s", (unsigned)m->session, (unsigned)m->id, (unsigned)m->flags, (unsigned long)m->len,
         sum(m->data, m->len), m->len < 80 ? (int)m->len : 0, (const char *)m->data);
     if (g_reset_msg) {
@@ -105,8 +111,6 @@ static void on_msg(const devui_msg_t *m, void *ctx)
         out("rc reset-no-evento %x", (unsigned)devui_factory_reset());
     }
     if ((m->flags & DEVUI_REQUEST) != 0) {
-        g_kept = *m;
-        g_kept.data = NULL;
         if (g_echo) {
             devui_err_t rc = g_echo == 2 ? devui_reply_read_only(m, m->data, m->len) : devui_reply(m, m->data, m->len);
             if (rc != DEVUI_OK) {
@@ -129,7 +133,8 @@ static void on_ev(const devui_event_t *e, void *ctx)
 {
     static const char *const N[] = {"ONLINE", "OFFLINE", "SESSION_OPEN", "SESSION_CLOSE", "PAIR_CODE", "PAIR_BUTTON", "PAIRED",
                                     "UNPAIRED", "BUNDLE_SYNCED", "BUNDLE_REJECTED", "TX_READY", "DUPLICATE", "CLOCK_SET",
-                                    "UPDATE_ADVISED", "OWNER_CHANGED", "TRUST_ORDER", "PAIR_CODE_ACCEPTED", "PREFS"};
+                                    "UPDATE_ADVISED", "OWNER_CHANGED", "TRUST_ORDER", "PAIR_CODE_ACCEPTED", "PREFS",
+                                    "HISTORY_SAMPLE", "HISTORY_WANT", "HISTORY_STORED"};
     (void)ctx;
     out("ev %s s=%u papel=%u r=%u c=%u cod=%s url=%s ttl=%u ger=%lu tz=%s", N[e->type], (unsigned)e->session, (unsigned)e->role,
         (unsigned)e->result, (unsigned)e->close_code, e->pair_code != NULL ? e->pair_code : "-",
@@ -214,6 +219,20 @@ static void on_direct(const devui_direct_event_t *e, void *ctx)
     }
 }
 
+static devui_err_t publica(double graus, int rele)
+{
+    ThermostatState st;
+    memset(&st, 0, sizeof st);
+    st.temperature = (float)graus;
+    st.heat.relay = rele != 0;
+    st.heat.state = rele != 0 ? THERMOSTAT_HEAT_STATE_ON : THERMOSTAT_HEAT_STATE_OFF;
+    st.uptime_s = (uint32_t)time(NULL);
+    st.wifi_rssi = -50;
+    memcpy(st.ip, "\x0a\x00\x00\x01", 4);
+    snprintf(st.note, sizeof st.note, "%.2f", graus);
+    return devui_publish(&thermostat_contract, &st);
+}
+
 static uint8_t g_bundle[60000];
 static char g_manifest[400];
 
@@ -293,6 +312,47 @@ static void *starter_main(void *a)
 typedef pthread_t fio_t;
 static fio_t fio(void) { pthread_t f; (void)pthread_create(&f, NULL, starter_main, NULL); return f; }
 static void junta(fio_t f) { (void)pthread_join(f, NULL); }
+#endif
+
+/* publish() from another thread, for g_publicar_ms: 20 degrees with the relay off, or 30 with it on, never a mix. */
+static int g_publicar_ms;
+static long long agora_ms(void)
+{
+#ifdef _WIN32
+    return (long long)GetTickCount64();
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+#endif
+}
+static void publicador(void)
+{
+    const long long fim = agora_ms() + g_publicar_ms;
+    int i;
+    for (i = 0; agora_ms() < fim; i++) {
+        (void)publica(i % 2 != 0 ? 30 : 20, i % 2);
+        if (i % 50 == 0) {
+            pausa(1);
+        }
+    }
+}
+#ifdef _WIN32
+static DWORD WINAPI publicador_main(LPVOID a)
+{
+    (void)a;
+    publicador();
+    return 0;
+}
+static fio_t fio_publicador(void) { return CreateThread(NULL, 0, publicador_main, NULL, 0, NULL); }
+#else
+static void *publicador_main(void *a)
+{
+    (void)a;
+    publicador();
+    return NULL;
+}
+static fio_t fio_publicador(void) { pthread_t f; (void)pthread_create(&f, NULL, publicador_main, NULL); return f; }
 #endif
 
 /* n rounds of a devui_stop against a devui_start on its way in another thread: whoever is first, both return, and nothing
@@ -585,6 +645,29 @@ int main(void)
             memset(&p, 0, sizeof p);
             rc = devui_get_prefs(&p);
             out("prefs %s %s %s", p.time_zone, p.posix_tz, p.locale);
+        } else if (strcmp(line, "publicar") == 0) { /* degrees relay */
+            double graus = 0;
+            int rele = 0;
+            sscanf(a, "%lf %d", &graus, &rele);
+            rc = publica(graus, rele);
+        } else if (strcmp(line, "publicar-outro") == 0) { /* another contract than the one in use, and none */
+            devui_contract_t outro = thermostat_contract;
+            rc = devui_publish(NULL, a) == DEVUI_E_INVALID_ARG ? devui_publish(&outro, line) : -98;
+        } else if (strcmp(line, "publicar-sem-parar") == 0) { /* milliseconds, in another thread */
+            g_publicar_ms = atoi(a);
+            junta(fio_publicador());
+        } else if (strcmp(line, "historico") == 0) {
+            devui_history_status_t h;
+            memset(&h, 0, sizeof h);
+            rc = devui_history_status(&h);
+            out("historico estado=%u falta=%d serie=%lu de=%lu ir=%lu ate=%lu", (unsigned)h.state, (int)h.pending, (unsigned long)h.series,
+                (unsigned long)h.first, (unsigned long)h.unsent, (unsigned long)h.next);
+        } else if (strcmp(line, "descarregar") == 0) {
+            rc = devui_history_flush((uint32_t)atoi(a));
+        } else if (strcmp(line, "dar") == 0) {
+            rc = devui_history_give(1, a, strlen(a), NULL);
+        } else if (strcmp(line, "hora") == 0) {
+            out("hora %lld", (long long)devui_time_ms());
         } else if (strcmp(line, "id") == 0) {
             out("id %s", devui_device_id());
         } else if (strcmp(line, "estado") == 0) {

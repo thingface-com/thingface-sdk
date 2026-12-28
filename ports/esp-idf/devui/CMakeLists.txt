@@ -13,7 +13,8 @@ idf_component_register(
          "${core}/src/devui_order.c" "${core}/src/devui_trust.c" "${core}/src/devui_owner.c"
          "${core}/src/devui_local.c" "${core}/src/devui_local_page.c" "${core}/src/devui_local_lib.c"
          "devui_esp.c" "devui_esp_local.c" "devui_esp_x25519.c"
-         "${core}/src/devui_noise.c" "${core}/src/devui_vault.c"
+         "${core}/src/devui_noise.c" "${core}/src/devui_vault.c" "${core}/src/devui_contract.c"
+         "${core}/src/devui_conn_contract.c"
     INCLUDE_DIRS "include" "${core}/include"
     REQUIRES esp_common
     PRIV_REQUIRES esp_timer esp_event esp_netif esp_wifi nvs_flash mbedtls bootloader_support esp_system efuse esp_app_format

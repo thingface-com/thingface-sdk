@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Termostato</title>
+<!-- ThingFace's colors, letter and pieces (docs/aparencia.md): served by the cloud, they take no room in the firmware -->
+<script>
+(function () {
+  // the theme, before anything is painted: the portal and the app put it in the address
+  var m = /(?:^#|&)theme=(dark|light)(?:&|$)/.exec(location.hash);
+  if (m) document.documentElement.dataset.theme = m[1];
+})();
+</script>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-fonts.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
+<style>
+  #temp { font-size: 3rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .reles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  svg { width: 100%; height: 9rem; display: block; }
+  polyline { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
+</style>
+</head>
+<body>
+<main class="tf-page">
+<header>
+  <p class="tf-muted">Ligada há <span id="up">-</span> · Wi-Fi <span id="rssi">-</span> dBm · <span id="canal">-</span></p>
+  <p id="temp">-</p>
+</header>
+<section class="tf-card reles">
+  <p>Aquecimento<br><strong id="heat">-</strong></p>
+  <p>Resfriamento<br><strong id="cool">-</strong></p>
+</section>
+<form class="tf-card" id="f">
+  <label class="tf-field"><span class="tf-label">Aquecer abaixo de (°C)</span>
+    <input class="tf-input" id="hs" type="number" min="5" max="34" step="0.5" required></label>
+  <label class="tf-field"><span class="tf-label">Resfriar acima de (°C)</span>
+    <input class="tf-input" id="cs" type="number" min="6" max="35" step="0.5" required></label>
+  <button class="tf-button tf-button-primary" id="b">Mudar</button>
+  <p class="tf-muted" id="aviso" role="status"></p>
+</form>
+<section class="tf-card">
+  <p class="tf-muted" id="legenda">Temperatura das últimas 8 horas</p>
+  <svg id="g" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-labelledby="legenda"></svg>
+</section>
+</main>
+<script type="module">
+  // The contract's module and the lib do the work: the board sends only what changed, in binary, and `state` gives the whole
+  // object back. The history is what the cloud kept, joined with what comes live. Nothing here knows the wire.
+  import { connect } from '/_devui/v1.js';
+  import contract from './climate_contract.js';
+  const $ = (id) => document.getElementById(id), dev = await connect();
+  const tema = (u) => { if (u.theme) document.documentElement.dataset.theme = u.theme; };
+  tema(dev.user);
+  dev.on('user', tema); // the theme changed with the page open
+  const graus = (v) => (v === null ? 'sem sensor' : `${v.toFixed(1).replace('.', ',')} °C`);
+  const rele = (r) => (r.relay ? 'ligado' : r.wait_s > 0 ? `descansa ${Math.ceil(r.wait_s)} s` : 'desligado');
+
+  const state = dev.contract(contract);
+  let editing = false; // what the person types is not replaced by the board's
+  const show = () => {
+    const s = state.current;
+    if (!s) return;
+    $('temp').textContent = graus(s.temperature);
+    $('heat').textContent = rele(s.heat);
+    $('cool').textContent = rele(s.cool);
+    $('up').textContent = `${Math.floor(s.uptime_s / 60)} min`;
+    $('rssi').textContent = s.wifi_rssi;
+    if (!editing) [$('hs').value, $('cs').value] = [s.heat.setpoint, s.cool.setpoint];
+  };
+  state.on('state', show);
+  state.on('outdated', () => { $('aviso').textContent = 'Página desatualizada: recarregue.'; });
+  setInterval(show, 1000); // the countdowns and the uptime go on by themselves between two messages
+
+  const canal = (st) => {
+    $('canal').textContent = st;
+    $('b').disabled = st !== 'online' || !dev.user.canSend;
+  };
+  dev.on('state', canal);
+  canal(dev.state);
+
+  dev.history('temperature', { last: '8h' }, (points, { error }) => {
+    if (error) $('legenda').textContent = `Sem o histórico: ${error.code}`;
+    const p = points.filter((x) => typeof x.values.temperature === 'number' && x.t !== null);
+    if (p.length < 2) return;
+    const v = p.map((x) => x.values.temperature), low = Math.min(...v) - 0.5, high = Math.max(...v) + 0.5;
+    const t0 = p[0].t, dt = p[p.length - 1].t - t0 || 1;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    line.setAttribute('points', p.map((x, i) => `${(x.t - t0) / dt * 100},${100 - (v[i] - low) / (high - low) * 100}`).join(' '));
+    $('g').replaceChildren(line);
+  });
+
+  $('f').oninput = () => { editing = true; };
+  $('f').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await dev.request(`${$('hs').value};${$('cs').value}`);
+      $('aviso').textContent = r === 'ok' ? 'A placa mudou.' : `A placa recusou: ${r}`;
+      editing = r !== 'ok';
+    } catch (e) { $('aviso').textContent = `Não foi: ${e.code}`; }
+  };
+</script>
+</body>
+</html>

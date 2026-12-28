@@ -18,7 +18,7 @@ The reference keeps the comments' English (the API reference is in English, D2, 
 
 Written by hand: docs/quickstart.md, docs/confirmacao.md, docs/ui-na-csp.md, docs/aparencia.md, docs/rota.md, docs/compatibilidade.md, docs/limites.md,
 docs/changelog.md, docs/migracao-da-tabela.md, docs/banco-de-dados.md, docs/preferencias.md, docs/modo-local.md,
-docs/arduino.md, docs/cli.md, docs/sdk-de-computador.md, docs/esp8266.md, docs/api-de-dispositivos.md, docs/ota.md and the examples'
+docs/arduino.md, docs/cli.md, docs/sdk-de-computador.md, docs/contrato.md, docs/esp8266.md, docs/api-de-dispositivos.md, docs/ota.md and the examples'
 README.md; the guides of EN_TITLES have their English version in docs/en/ (below), whose links are written from docs/, as the site renders them. The site puts them all
 under DIR/pt-BR/<major>.<minor>/ (one tree per version of the SDK, the language in the path: DP6, docs.thingface.com),
 each example with its README and its source, and DIR/index.html points to the current tree. A link to a file of the
@@ -821,6 +821,8 @@ def pages(root):
            ("docs/modo-local.md", "modo-local.html", "Modo local: a interface na rede local"),
            ("docs/wifi-pelo-celular.md", "wifi-pelo-celular.html", "Wi-Fi pelo celular"),
            ("docs/requisicoes-pela-nuvem.md", "requisicoes-pela-nuvem.html", "Requisições pela nuvem"),
+           ("docs/contrato.md", "contrato.html", "O contrato da tela e do histórico"),
+           ("docs/migrar-do-json.md", "migrar-do-json.html", "Passar do JSON para o contrato"),
            ("docs/sdk-de-computador.md", "sdk-de-computador.html", "O SDK no computador (Linux e Windows)"),
            ("docs/arduino.md", "arduino.html", "A biblioteca Arduino"),
            ("docs/cli.md", "cli.html", "Referência da CLI")]
@@ -929,6 +931,8 @@ EN_TITLES = {"docs/quickstart.md": "From zero to the LED on the page",
              "docs/modo-local.md": "Local mode: the interface on the local network",
              "docs/wifi-pelo-celular.md": "Wi-Fi from the phone",
              "docs/requisicoes-pela-nuvem.md": "Requests through the cloud",
+             "docs/contrato.md": "The contract of the screen and the history",
+             "docs/migrar-do-json.md": "From JSON to the contract",
              "docs/sdk-de-computador.md": "The SDK on a computer (Linux and Windows)",
              "docs/arduino.md": "The Arduino library",
              "docs/cli.md": "CLI reference"}

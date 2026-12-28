@@ -1,4 +1,4 @@
-<!-- pt-BR: b4ce3af365cbf3b4 -->
+<!-- pt-BR: 5261366af62f6fd3 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -9,7 +9,26 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
-## Not versioned yet
+## 1.32.0 (28/12/2026), protocol 1.2
+
+- **[The contract of the screen and the history](contrato.md), with `devui_publish`** (`DevUI.publish` on Arduino), on the ESP32, on the ESP8266 and
+  on a computer. The firmware fills a struct, and the SDK sends by itself only what changed, in binary, without the names of the fields. The same
+  contract may say which values become **history**: the board keeps the samples until the cloud confirms them. The history only works once the cloud turns
+  it on in the product; without that, the screen works and the samples wait. **JSON goes on, with no date to end,** and a firmware that does not call
+  `devui_publish` stays the same.
+- **New functions:** `devui_publish`, `devui_time_ms` (the cloud's time), `devui_history_status`, `devui_history_flush` and
+  `devui_history_give`; and the events `DEVUI_EV_HISTORY_SAMPLE`, `DEVUI_EV_HISTORY_WANT` and `DEVUI_EV_HISTORY_STORED`, for whoever keeps the
+  samples in the program itself.
+- **CLI:** `devui contract` checks the contract, generates the firmware's header and the page's module, registers the version in the product and
+  adjusts the rates with no new firmware ([the CLI](cli.md#devui-contract)).
+- **Local mode:** the board also serves `/_devui/contract.js`, the part of the lib that reads the contract, and its copy of `/_devui/v1.js` is up to
+  date with the cloud's.
+- **`tools/contract-sim`:** a device with a contract on the command line, to test with no board.
+- **SDK for computers on 32-bit ARM (armv7):** the Rust crate builds on a board such as the Orange Pi One, where it used to stop at the
+  layout tests. There is no ready package for it: [build from the source](sdk-de-computador.md#systems).
+- **ESP8266: reconnecting with little memory no longer restarts the board.** With about 6 to 7 KB of free heap when the connection opens,
+  reading the certificates ended the program (`Unhandled C++ exception: OOM`). Now the opening fails, the log says `sem memória para a
+  abertura`, and the board tries again. The memory the connection needs has not changed.
 
 ### Documentation
 

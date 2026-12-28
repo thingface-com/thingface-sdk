@@ -1,7 +1,7 @@
 # Referência da CLI
 
 A CLI do SDK, `tools/devui.py`, empacota a interface (a pasta `web/`), publica e despublica a interface do produto,
-grava as tabelas do banco do produto, publica e implanta o firmware do produto (OTA), pré-registra a placa ligada no
+grava as tabelas do banco do produto, confere, gera e registra o contrato da tela e do histórico, publica e implanta o firmware do produto (OTA), pré-registra a placa ligada no
 cabo e cria a chave de assinatura. É só Python 3, com a biblioteca padrão: nada a instalar (menos o `units`, que usa o
 `pyserial`). Cada comando sai com um código, para um CI decidir sem ler a mensagem.
 
@@ -11,6 +11,8 @@ python tools/devui.py publish <pasta web | bundle.dvu> --project-key pk_... [op�
 python tools/devui.py unpublish --project-key pk_... [opções]
 python tools/devui.py tables push <tabelas.json> --project-key pk_... [opções]
 python tools/devui.py tables get --project-key pk_... [opções]
+python tools/devui.py contract check|gen <contrato.json> [...] [opções]
+python tools/devui.py contract push|get|set ... --project-key pk_... [opções]
 python tools/devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [opções]
 python tools/devui.py firmware releases|rollout|status|pause|resume|complete|advance ... --project-key pk_... [opções]
 python tools/devui.py units register --port PORTA --project-key pk_... [opções]
@@ -24,7 +26,7 @@ python tools/devui.py pubkey <arquivo da chave privada>
 
 ## A chave e o endereço
 
-Os comandos que falam com a nuvem (`publish`, `unpublish`, `tables` e `firmware`) levam as mesmas opções:
+Os comandos que falam com a nuvem (`publish`, `unpublish`, `tables`, `contract push`, `get` e `set`, e `firmware`) levam as mesmas opções:
 
 | Opção | O que é |
 |---|---|
@@ -175,6 +177,40 @@ as contas): confira a lista antes de mandar.
 | 4 | chave ou token OIDC recusado; nada mudou |
 | 5 | tabelas recusadas pela nuvem (por exemplo, o tipo de um campo trocado), com o motivo; nada mudou |
 | 7 | **pedidos demais agora (429)**, ou trocas de token OIDC demais; a mensagem diz quando tentar de novo |
+| 8 | rede: sem conexão, erro de TLS ou tempo esgotado |
+| 9 | nuvem indisponível agora |
+| 10 | a nuvem não aceita token OIDC |
+
+## `devui contract`
+
+O [contrato binário da tela e do histórico](contrato.md): confere o arquivo, gera o código dos dois lados e o registra no
+produto. O `check` e o `gen` rodam sem rede e sem chave; os outros três levam as opções da chave e do endereço.
+
+```
+python tools/devui.py contract check thermostat.v1.json thermostat.v2.json
+python tools/devui.py contract gen thermostat.v1.json thermostat.v2.json --c main/thermostat_contract.h --js web/thermostat_contract.js
+python tools/devui.py contract push thermostat.v2.json --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py contract get --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py contract set --name thermostat --screen every=5s --project-key pk_... --key-file ~/.devui-chave
+```
+
+| Comando | O que faz |
+|---|---|
+| `check` | diz se os arquivos valem, se as versões combinam entre si, e a conta da memória |
+| `gen` | `--c ARQ`: o cabeçalho do firmware, da versão mais alta; `--js ARQ`: o módulo da página, com todas as versões; `--check`: não grava, e sai com 1 se um arquivo está desatualizado |
+| `push` | confere aqui e registra a versão, que não muda mais |
+| `get` | mostra os contratos do produto em JSON; com `--name` e `--version`, o arquivo daquela versão |
+| `set` | ajusta as frequências sem firmware novo: `--screen CHAVE=VALOR`, `--history CHAVE=VALOR`, `--device ID` para uma placa só, `--defaults` para voltar ao contrato |
+
+| Código | O que houve |
+|---|---|
+| 0 | feito |
+| 1 | resposta fora do esperado; no `gen --check`, um arquivo gerado está desatualizado |
+| 2 | uso errado, ou o contrato quebra uma regra (com o campo, o motivo e o código); nada foi enviado nem gravado |
+| 3 | sem a chave (nem token OIDC), ou o texto não é uma chave; nada foi enviado |
+| 4 | chave ou token OIDC recusado; nada mudou |
+| 5 | recusado pela nuvem, com o motivo: a versão já existe com outro conteúdo, ou o ajuste não cabe; nada mudou |
+| 7 | pedidos demais agora (429); a mensagem diz quando tentar de novo |
 | 8 | rede: sem conexão, erro de TLS ou tempo esgotado |
 | 9 | nuvem indisponível agora |
 | 10 | a nuvem não aceita token OIDC |

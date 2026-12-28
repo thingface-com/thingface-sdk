@@ -29,6 +29,7 @@ void devui_rx_config_default(devui_rx_config_t *cfg, devui_role_t role)
     cfg->max_rx_msg = role == DEVUI_ROLE_DEVICE ? 4096u : 65536u;
     cfg->max_sessions = 4u;
     cfg->vault = false;
+    cfg->contract = false;
 }
 
 void devui_rx_init(devui_rx_t *rx, const devui_rx_config_t *cfg)
@@ -159,6 +160,7 @@ static bool direction_ok(devui_role_t role, uint8_t t)
     case DEVUI_T_PAIR: /* each operation has its side (pair_valid) */
     case DEVUI_T_ERROR:
     case DEVUI_T_RTC: /* §13p.2 */
+    case DEVUI_T_CONTRACT: /* contrato-1.md §4 */
         return true; /* both ways */
     case DEVUI_T_HELLO:
     case DEVUI_T_BUNDLE_CHUNK:
@@ -170,6 +172,7 @@ static bool direction_ok(devui_role_t role, uint8_t t)
     case DEVUI_T_FW_WANT:   /* only come down */
     case DEVUI_T_FETCH:      /* and the request through the cloud and its credit (§13o); FETCH_REPLY and FETCH_CHUNK */
     case DEVUI_T_FETCH_WANT: /* only come down */
+    case DEVUI_T_PUBLISH:    /* and the contract's message (P95); PUBLISH_ACK only comes down */
         return role == DEVUI_ROLE_CLOUD;
     default:
         /* CHALLENGE, HELLO_ACK, SESSION_OPEN, BUNDLE_WANT/DONE, PARAMS, GOAWAY, OWNER_CHANGED, TRUST_ORDER,
@@ -210,10 +213,19 @@ static bool conn_only(uint8_t t)
     case DEVUI_T_FETCH_REPLY:
     case DEVUI_T_FETCH_CHUNK:
     case DEVUI_T_FETCH_WANT:
+    case DEVUI_T_PUBLISH:       /* the binary contract, P95 */
+    case DEVUI_T_PUBLISH_ACK:
+    case DEVUI_T_CONTRACT:
         return true;
     default:
         return false;
     }
+}
+
+/* The frames of the binary contract: unknown types where none is in use (devui_rx_config_t.contract). */
+static bool of_contract(uint8_t t)
+{
+    return t == DEVUI_T_PUBLISH || t == DEVUI_T_PUBLISH_ACK || t == DEVUI_T_CONTRACT;
 }
 
 static bool is_handshake_type(uint8_t t)
@@ -262,6 +274,7 @@ static const uint8_t *required_tlvs(uint8_t t, size_t *n)
     static const uint8_t fetch_reply[] = {DEVUI_TLV_FETCH_ID, DEVUI_TLV_FETCH_RESULT};
     static const uint8_t fetch_want[] = {DEVUI_TLV_FETCH_ID, DEVUI_TLV_OFFSET, DEVUI_TLV_CREDIT_BYTES};
     static const uint8_t rtc[] = {DEVUI_TLV_RTC_OP};
+    static const uint8_t publish_ack[] = {DEVUI_TLV_HISTORY_ACK};
 
 #define REQ(arr)                          \
     do {                                  \
@@ -295,6 +308,7 @@ static const uint8_t *required_tlvs(uint8_t t, size_t *n)
     case DEVUI_T_FETCH_REPLY: REQ(fetch_reply);
     case DEVUI_T_FETCH_WANT: REQ(fetch_want);
     case DEVUI_T_RTC: REQ(rtc);
+    case DEVUI_T_PUBLISH_ACK: REQ(publish_ack);
     default:
         *n = 0;
         return NULL;
@@ -303,8 +317,8 @@ static const uint8_t *required_tlvs(uint8_t t, size_t *n)
 }
 
 /* Checks the TLV payload of a control frame (§4, §5): structure, size of the known TLVs allowed in this frame,
- * duplicates among them, and the required ones. Returns true when valid. */
-static bool tlvs_valid(uint8_t t, const uint8_t *payload, size_t len)
+ * duplicates among them, and the required ones. Returns true when valid. contract: devui_rx_config_t.contract. */
+static bool tlvs_valid(uint8_t t, const uint8_t *payload, size_t len, bool contract)
 {
     uint8_t seen[32];
     devui_tlv_iter_t it;
@@ -316,7 +330,7 @@ static bool tlvs_valid(uint8_t t, const uint8_t *payload, size_t len)
     memset(seen, 0, sizeof seen);
     devui_tlv_iter_init(&it, payload, len);
     while ((st = devui_tlv_next(&it, &tlv)) == DEVUI_TLV_OK) {
-        if (!devui_tlv_allowed(t, tlv.type)) {
+        if (!devui_tlv_allowed(t, tlv.type) || (tlv.type == DEVUI_TLV_PUBLISH_QUOTA && !contract)) {
             continue; /* unknown, or known but not for this frame: ignored */
         }
         if (!devui_tlv_size_ok(t, tlv.type, tlv.len)) {
@@ -835,7 +849,7 @@ static void order_piece(devui_rx_t *rx, const devui_hdr_t *h, const uint8_t *pay
         rx->order_len = 0;
         rx->order_active = false;
     }
-    if (!tlvs_valid(h->type, whole, n) || !in_row_rules(h->type, whole, n)) {
+    if (!tlvs_valid(h->type, whole, n, rx->cfg.contract) || !in_row_rules(h->type, whole, n)) {
         set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME); /* a wire defect: it does not count as the one (§13b.2) */
         return;
     }
@@ -900,6 +914,10 @@ static void feed_frame(devui_rx_t *rx, const uint8_t *buf, size_t len, devui_rx_
     }
 
     /* 3. unknown or reserved type */
+    if (of_contract(h.type) && !rx->cfg.contract) {
+        set_out(out, DEVUI_RX_IGNORE, 0);
+        return;
+    }
     if (!devui_type_is_known(h.type)) {
         set_out(out, DEVUI_RX_IGNORE, 0); /* P7 */
         return;
@@ -1003,7 +1021,8 @@ static void feed_frame(devui_rx_t *rx, const uint8_t *buf, size_t len, devui_rx_
         return;
     }
     if (h.type != DEVUI_T_DATA && h.type != DEVUI_T_BUNDLE_CHUNK && h.type != DEVUI_T_FW_CHUNK &&
-        h.type != DEVUI_T_FETCH_CHUNK && !tlvs_valid(h.type, payload, plen)) {
+        h.type != DEVUI_T_FETCH_CHUNK && h.type != DEVUI_T_PUBLISH &&
+        !tlvs_valid(h.type, payload, plen, rx->cfg.contract)) {
         set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
         return;
     }
@@ -1108,6 +1127,21 @@ static void feed_frame(devui_rx_t *rx, const uint8_t *buf, size_t len, devui_rx_
             return;
         }
         out->hdr.flags = 0;
+        set_out(out, DEVUI_RX_CONTROL, 0);
+        return;
+    case DEVUI_T_PUBLISH: /* the marks alone say what follows them; the cloud's module reads the rest */
+        if (plen == 0u || (payload[0] & 0xF0u) != 0xD0u) {
+            set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
+            return;
+        }
+        out->hdr.flags = 0;
+        set_out(out, DEVUI_RX_CONTROL, 0);
+        return;
+    case DEVUI_T_CONTRACT:
+        if (cloud && !find_tlv(payload, plen, DEVUI_TLV_CONTRACT_ID, &tlv0)) {
+            set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
+            return;
+        }
         set_out(out, DEVUI_RX_CONTROL, 0);
         return;
     case DEVUI_T_OWNER_CHANGED: {

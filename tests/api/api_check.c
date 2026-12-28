@@ -48,6 +48,13 @@ devui_err_t (*const api_db_aggregate)(uint8_t scope, const char *table, const ch
                                       void (*cb)(const devui_db_result_t *r, void *ctx), void *ctx) = devui_db_aggregate;
 devui_err_t (*const api_db_queue)(uint8_t where, uint16_t max_records, size_t max_bytes) = devui_db_queue;
 
+/* the binary contract of the screen and the history (P95): additions */
+devui_err_t (*const api_publish)(const devui_contract_t *contract, const void *state) = devui_publish;
+int64_t (*const api_time_ms)(void) = devui_time_ms;
+devui_err_t (*const api_history_status)(devui_history_status_t *out) = devui_history_status;
+devui_err_t (*const api_history_flush)(uint32_t timeout_ms) = devui_history_flush;
+devui_err_t (*const api_history_give)(uint32_t id, const void *records, size_t len, size_t *used) = devui_history_give;
+
 /* A compile-time check, C99: a negative array size is an error. */
 #define API_ASSERT(name, cond) typedef char api_assert_##name[(cond) ? 1 : -1]
 
@@ -79,6 +86,10 @@ API_ASSERT(ev_update, DEVUI_EV_UPDATE_ADVISED == 13);
 API_ASSERT(ev_owner, DEVUI_EV_OWNER_CHANGED == 14);
 API_ASSERT(ev_trust, DEVUI_EV_TRUST_ORDER == 15); /* the trust orders (F2 T10.3), added at the end */
 API_ASSERT(ev_accepted, DEVUI_EV_PAIR_CODE_ACCEPTED == 16); /* the code valid in the cloud (F2 ble-pos), at the end */
+API_ASSERT(ev_history, DEVUI_EV_PREFS == 17 && DEVUI_EV_HISTORY_SAMPLE == 18 && DEVUI_EV_HISTORY_WANT == 19 &&
+                           DEVUI_EV_HISTORY_STORED == 20); /* the contract's history (P95), at the end */
+API_ASSERT(history_state, DEVUI_HISTORY_OFFLINE == 0u && DEVUI_HISTORY_WAITING == 1u && DEVUI_HISTORY_ON == 2u);
+API_ASSERT(history_record, DEVUI_HISTORY_RECORD_HEADER == DEVUI_CONTRACT_RECORD_HEADER);
 API_ASSERT(order_ev, DEVUI_ORDER_APPLIED == 1u && DEVUI_ORDER_PENDING == 2u && DEVUI_ORDER_REFUSED == 3u &&
                          DEVUI_ORDER_DUE == 4u && DEVUI_ORDER_CONFIRMED == 5u && DEVUI_ORDER_RETURNED == 6u);
 API_ASSERT(order_seq32, sizeof(((const devui_event_t *)0)->order_seq) == 4); /* SEQ is a u32 (§13b.6) */

@@ -1,9 +1,9 @@
-<!-- pt-BR: 004b075da3aa4684 -->
+<!-- pt-BR: 1f72c03549893381 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # CLI reference
 
 The SDK's CLI, `tools/devui.py`, packs the interface (the `web/` folder), publishes and unpublishes the product's
-interface, writes the tables of the product's database, publishes and rolls out the product's firmware (OTA),
+interface, writes the tables of the product's database, checks, generates and registers the contract of the screen and the history, publishes and rolls out the product's firmware (OTA),
 pre-registers the board plugged in the cable and makes the signing key. It is Python 3 alone, with the
 standard library: nothing to install (but for `units`, which uses `pyserial`). Each command exits with a code, so a CI decides without reading the message.
 Its messages are in Portuguese.
@@ -14,6 +14,8 @@ python tools/devui.py publish <web folder | bundle.dvu> --project-key pk_... [op
 python tools/devui.py unpublish --project-key pk_... [options]
 python tools/devui.py tables push <tabelas.json> --project-key pk_... [options]
 python tools/devui.py tables get --project-key pk_... [options]
+python tools/devui.py contract check|gen <contract.json> [...] [options]
+python tools/devui.py contract push|get|set ... --project-key pk_... [options]
 python tools/devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [options]
 python tools/devui.py firmware releases|rollout|status|pause|resume|complete|advance ... --project-key pk_... [options]
 python tools/devui.py units register --port PORT --project-key pk_... [options]
@@ -27,7 +29,7 @@ python tools/devui.py pubkey <private key file>
 
 ## The key and the address
 
-The commands that talk to the cloud (`publish`, `unpublish`, `tables` and `firmware`) take the same options:
+The commands that talk to the cloud (`publish`, `unpublish`, `tables`, `contract push`, `get` and `set`, and `firmware`) take the same options:
 
 | Option | What it is |
 |---|---|
@@ -182,6 +184,40 @@ table (and its records, in every account): check the list before sending.
 | 4 | key or OIDC token refused; nothing changed |
 | 5 | tables refused by the cloud (for example, the type of a field changed), with the reason; nothing changed |
 | 7 | **too many requests now (429)**, or too many OIDC token exchanges; the message says when to try again |
+| 8 | network: no connection, a TLS error or a time out |
+| 9 | the cloud is unavailable now |
+| 10 | the cloud takes no OIDC token |
+
+## `devui contract`
+
+The [binary contract of the screen and the history](contrato.md): checks the file, generates the code of both sides and
+registers it in the product. `check` and `gen` run with no network and no key; the other three take the options of the key and the address.
+
+```
+python tools/devui.py contract check thermostat.v1.json thermostat.v2.json
+python tools/devui.py contract gen thermostat.v1.json thermostat.v2.json --c main/thermostat_contract.h --js web/thermostat_contract.js
+python tools/devui.py contract push thermostat.v2.json --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py contract get --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py contract set --name thermostat --screen every=5s --project-key pk_... --key-file ~/.devui-chave
+```
+
+| Command | What it does |
+|---|---|
+| `check` | says whether the files are valid, whether the versions go together, and the memory account |
+| `gen` | `--c FILE`: the firmware's header, of the highest version; `--js FILE`: the page's module, with every version; `--check`: writes nothing, and exits with 1 when a file is out of date |
+| `push` | checks here and registers the version, which never changes again |
+| `get` | shows the product's contracts in JSON; with `--name` and `--version`, that version's file |
+| `set` | adjusts the rates with no new firmware: `--screen KEY=VALUE`, `--history KEY=VALUE`, `--device ID` for one board, `--defaults` to go back to the contract |
+
+| Code | What happened |
+|---|---|
+| 0 | done |
+| 1 | an answer out of the expected; in `gen --check`, a generated file is out of date |
+| 2 | wrong usage, or the contract breaks a rule (with the field, the reason and the code); nothing was sent nor written |
+| 3 | no key (nor OIDC token), or the text is not a key; nothing was sent |
+| 4 | key or OIDC token refused; nothing changed |
+| 5 | refused by the cloud, with the reason: the version exists with another content, or the adjustment does not fit; nothing changed |
+| 7 | too many requests now (429); the message says when to try again |
 | 8 | network: no connection, a TLS error or a time out |
 | 9 | the cloud is unavailable now |
 | 10 | the cloud takes no OIDC token |

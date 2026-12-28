@@ -239,6 +239,9 @@ int32_t p_revert(void *ctx)
 void p_restart(void *ctx)
 {
     (void)ctx;
+    if (devui8266::restart_waits()) {
+        return; /* the history first: the port restarts the board */
+    }
     ESP.restart();
 }
 

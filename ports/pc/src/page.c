@@ -35,7 +35,7 @@ static struct {
     size_t n_lis;
     client_t *c; /* CLIENTS */
     int next_handle;
-    char etag[67], lib_etag[67];
+    char etag[67], lib_etag[67], contract_etag[67];
     char cookie[32];     /* the cookie's name here: a browser keeps one jar for every port of a machine */
     uint64_t deaf_until; /* no accept until then: the process has no descriptor left */
 } p;
@@ -457,6 +457,10 @@ static void request(client_t *c)
         gz(c, head, "text/javascript; charset=utf-8", p.lib_etag, devui_local_lib_gz, devui_local_lib_gz_len,
            strcmp(method, "HEAD") == 0);
         return;
+    case DEVUI_LOCAL_R_LIB_CONTRACT:
+        gz(c, head, "text/javascript; charset=utf-8", p.contract_etag, devui_local_contract_gz, devui_local_contract_gz_len,
+           strcmp(method, "HEAD") == 0);
+        return;
     case DEVUI_LOCAL_R_FILE:
         gz(c, head, f.type, p.etag, p.l.cfg.bundle + f.offset, f.len, strcmp(method, "HEAD") == 0);
         return;
@@ -677,6 +681,7 @@ int page_start(const page_config_t *k)
     ev.session = k->session;
     ev.data = k->data;
     devui_local_init(&p.l, k->hal, &ev, &k->cfg);
+    devui_local_on_want(&p.l, k->want);
     p.l.conn_seq = conns;
     if (devui_local_secret_init(&p.l) != DEVUI_OK) {
         k->log(DEVUI_LOG_LEVEL_ERROR, "página local: a senha não foi gravada na pasta de dados");
@@ -696,6 +701,7 @@ int page_start(const page_config_t *k)
         return PAGE_ERR;
     }
     snprintf(p.lib_etag, sizeof p.lib_etag, "\"%.64s\"", devui_local_lib_sha256);
+    snprintf(p.contract_etag, sizeof p.contract_etag, "\"%.64s\"", devui_local_contract_sha256);
     snprintf(p.etag, sizeof p.etag, "\"-\"");
     if (k->cfg.bundle_hash != NULL) {
         for (i = 0; i < 32; i++) {
@@ -752,11 +758,14 @@ int page_reply(uint16_t session, uint32_t conn, uint32_t id, uint8_t flags, cons
     return p.running ? devui_local_reply(&p.l, session, conn, id, flags, data, len) : DEVUI_LOCAL_ERR_STALE;
 }
 
-void page_close(uint16_t session, uint16_t why)
+bool page_close(uint16_t session, uint16_t why)
 {
-    if (p.running) {
-        (void)devui_local_session_close(&p.l, session, why);
-    }
+    return p.running && devui_local_session_close(&p.l, session, why) == DEVUI_OK;
+}
+
+size_t page_tabs(void)
+{
+    return p.running ? devui_local_tabs(&p.l) : 0u;
 }
 
 bool page_session(uint16_t session, uint32_t *conn)

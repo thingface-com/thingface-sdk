@@ -230,16 +230,20 @@ static int32_t p_mark_valid(void *ctx)
     return esp_ota_mark_app_valid_cancel_rollback();
 }
 
+static void restart_now(void)
+{
+    esp_restart();
+}
+
 /* back to the image before: by the bootloader's rollback when the image is PENDING_VERIFY; else by hand, the boot
  * partition to the other slot (which still holds the image before: the OTA wrote the inactive one). Never an image
  * marked VALID: the app (or the SDK) confirmed it, and going back by hand would undo that (1.3.0) */
-static int32_t p_revert(void *ctx)
+static int32_t revert_now(void)
 {
     const esp_partition_t *other = esp_ota_get_next_update_partition(NULL);
     const esp_partition_t *run = esp_ota_get_running_partition();
     esp_ota_img_states_t st;
     esp_app_desc_t desc;
-    (void)ctx;
     if (run != NULL && esp_ota_get_state_partition(run, &st) == ESP_OK) {
         if (st == ESP_OTA_IMG_VALID) {
             ESP_LOGW(TAG, "the image running is already valid: no revert");
@@ -258,10 +262,25 @@ static int32_t p_revert(void *ctx)
     return ESP_FAIL;
 }
 
+static void revert_later(void)
+{
+    if (revert_now() != 0) {
+        ESP_LOGE(TAG, "ota: the image before could not be restored; this one stays unconfirmed");
+    }
+}
+
+static int32_t p_revert(void *ctx)
+{
+    (void)ctx;
+    return devui_esp_restart_later(revert_later) ? 0 : revert_now(); /* the history first, when there is one (P95) */
+}
+
 static void p_restart(void *ctx)
 {
     (void)ctx;
-    esp_restart();
+    if (!devui_esp_restart_later(restart_now)) { /* else the SDK's task does it, once the history went (P95) */
+        esp_restart();
+    }
 }
 
 static bool p_running_id(void *ctx, uint8_t out[32])

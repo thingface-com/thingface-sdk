@@ -55,6 +55,21 @@ static struct {
     char lib_etag[67];
 } k;
 
+/* devui_esp_local_contract_lib: len last, so the server's task sees the three or none */
+static struct {
+    const uint8_t *gz;
+    const char *sha256;
+    volatile size_t len;
+} contract_lib;
+
+void devui_esp_local_contract_lib(const uint8_t *gz, size_t len, const char *sha256)
+{
+    contract_lib.gz = gz;
+    contract_lib.sha256 = sha256;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    contract_lib.len = len;
+}
+
 static void lock(void)
 {
     (void)xSemaphoreTakeRecursive(k.lock, portMAX_DELAY);
@@ -134,6 +149,12 @@ static void e_data(void *ctx, uint16_t session, uint32_t id, uint8_t flags, uint
 {
     (void)ctx;
     devui_esp_local_on_data(session, id, flags, conn, data, len);
+}
+
+static void e_want(void *ctx)
+{
+    (void)ctx;
+    devui_esp_local_on_want();
 }
 
 /* --- to the SDK's task ----------------------------------------------------------------------------------------------- */
@@ -254,6 +275,14 @@ static esp_err_t gz(httpd_req_t *r, const char *type, const char *etag, const ui
     return httpd_resp_send(r, r->method == HTTP_HEAD ? NULL : (const char *)data, r->method == HTTP_HEAD ? 0 : len);
 }
 
+static void hex_etag(char *out, const char *hex64)
+{
+    out[0] = '"';
+    memcpy(out + 1, hex64, 64);
+    out[65] = '"';
+    out[66] = '\0';
+}
+
 static esp_err_t on_login(httpd_req_t *r)
 {
     char body[LOCAL_BODY_MAX + 1], cookie[DEVUI_LOCAL_TOKEN_HEX + 1], out[128];
@@ -345,6 +374,15 @@ static esp_err_t answer(httpd_req_t *r, devui_local_route_t rt, const devui_loca
     }
     case DEVUI_LOCAL_R_LIB:
         return gz(r, "text/javascript; charset=utf-8", k.lib_etag, devui_local_lib_gz, devui_local_lib_gz_len);
+    case DEVUI_LOCAL_R_LIB_CONTRACT: {
+        char etag[67];
+        size_t len = contract_lib.len;
+        if (len == 0) {
+            return plain(r, 404); /* a firmware with no contract */
+        }
+        hex_etag(etag, contract_lib.sha256);
+        return gz(r, "text/javascript; charset=utf-8", etag, contract_lib.gz, len);
+    }
     case DEVUI_LOCAL_R_FILE:
         return gz(r, f->type, k.etag, k.l.cfg.bundle + f->offset, f->len);
     default:
@@ -469,14 +507,6 @@ static void on_close(httpd_handle_t hd, int fd)
 
 /* --- the SDK's task ------------------------------------------------------------------------------------------------- */
 
-static void hex_etag(char *out, const char *hex64)
-{
-    out[0] = '"';
-    memcpy(out + 1, hex64, 64);
-    out[65] = '"';
-    out[66] = '\0';
-}
-
 esp_err_t devui_esp_local_start(const devui_esp_local_cfg_t *cfg)
 {
     devui_local_events_t ev = {e_send, e_close, e_session, e_data, NULL};
@@ -506,6 +536,7 @@ esp_err_t devui_esp_local_start(const devui_esp_local_cfg_t *cfg)
     }
     lock();
     devui_local_init(&k.l, cfg->hal, &ev, &lc);
+    devui_local_on_want(&k.l, e_want);
     rc = devui_local_secret_init(&k.l);
     unlock();
     if (rc != DEVUI_OK) {

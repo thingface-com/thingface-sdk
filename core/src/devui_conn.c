@@ -1,4 +1,5 @@
 #include "devui/devui_conn.h"
+#include "devui/devui_conn_contract.h"
 #include "devui/devui_owner.h"
 
 #include <stdlib.h>
@@ -391,6 +392,9 @@ static bool hello_tlvs(devui_conn_t *c, uint8_t *p, size_t cap, size_t *used, bo
             sdk = DEVUI_OPT_UNPAIR_SIGNED | DEVUI_OPT_VAULT | DEVUI_OPT_PREFS;
         }
 #endif
+        if (c->rx.cfg.contract) { /* a contract is in use (contract_speaks) */
+            sdk |= DEVUI_OPT_CONTRACT;
+        }
         options = (k->proto_1_0 ? k->options & ~(uint32_t)DEVUI_OPT_FORGET_WIFI : k->options | sdk); /* P88: not in 1.0 */
         ok = options == 0 || put_u32(p, cap, used, DEVUI_TLV_OPTIONS, options);
     }
@@ -559,19 +563,30 @@ static int check_send(devui_conn_t *c, uint16_t session, size_t len)
 #define TXQ_CALL 2u
 #define TXQ_DB 3u
 #define TXQ_FETCH 4u /* a FETCH (§13o.2), with its slot in fetch */
+/* the binary contract (P95): a PUBLISH, a CONTRACT, and the screen in a DATA (as the kind 0, with credit) */
+#define TXQ_PUBLISH 5u
+#define TXQ_CONTRACT 6u
+#define TXQ_SCREEN 7u
 
-/* a CALL or a DB: a frame of its own that takes no uplink credit (spec §13f.1, §13k.1) */
+/* a CALL or a DB: a frame of its own that takes no uplink credit (spec §13f.1, §13k.1); the contract's two too */
+static bool txq_no_credit(uint8_t kind)
+{
+    return kind == TXQ_CALL || kind == TXQ_DB || kind == TXQ_FETCH || kind == TXQ_PUBLISH || kind == TXQ_CONTRACT;
+}
+
 static bool txq_is_call(const uint8_t *p)
 {
-    return p[1] == TXQ_CALL || p[1] == TXQ_DB || p[1] == TXQ_FETCH;
+    return txq_no_credit(p[1]);
 }
 
 static uint8_t txq_type(uint8_t kind)
 {
-    return (uint8_t)(kind == TXQ_CALL    ? DEVUI_T_CALL
-                     : kind == TXQ_DB    ? DEVUI_T_DB
-                     : kind == TXQ_FETCH ? DEVUI_T_FETCH
-                                         : DEVUI_T_DATA);
+    return (uint8_t)(kind == TXQ_CALL       ? DEVUI_T_CALL
+                     : kind == TXQ_DB       ? DEVUI_T_DB
+                     : kind == TXQ_FETCH    ? DEVUI_T_FETCH
+                     : kind == TXQ_PUBLISH  ? DEVUI_T_PUBLISH
+                     : kind == TXQ_CONTRACT ? DEVUI_T_CONTRACT
+                                            : DEVUI_T_DATA);
 }
 
 static void call_sent(devui_conn_t *c, uint32_t slot, uint32_t id);
@@ -579,6 +594,8 @@ static void db_sent(devui_conn_t *c, uint32_t slot, uint32_t id);
 #if DEVUI_FETCH_MAX > 0
 static void fetch_sent(devui_conn_t *c, uint32_t slot, uint32_t id);
 #endif
+
+static void contract_sent(devui_conn_t *c, uint32_t id);
 
 static void txq_item(const uint8_t *p, uint8_t *flags, bool *reply, uint16_t *session, uint32_t *rid, size_t *len)
 {
@@ -595,7 +612,7 @@ static void txq_item(const uint8_t *p, uint8_t *flags, bool *reply, uint16_t *se
 static int tx_now(devui_conn_t *c, uint8_t flags, uint8_t kind, uint16_t session, uint32_t rid, const uint8_t *data,
                   size_t len, size_t *off)
 {
-    bool reply = kind == 1u, call = kind == TXQ_CALL || kind == TXQ_DB || kind == TXQ_FETCH;
+    bool reply = kind == 1u, call = txq_no_credit(kind);
     uint32_t id = reply ? rid : c->tx_id + 1u;
     int rc = send_pieces(c, txq_type(kind), (uint8_t)(call ? 0u : flags), session, id, data, len, off);
     if (rc == DEVUI_ERR_AGAIN && *off == 0) {
@@ -605,7 +622,11 @@ static int tx_now(devui_conn_t *c, uint8_t flags, uint8_t kind, uint16_t session
         c->tx_id = id;
     }
     c->txq_id = id;
-    if (call && (rc == DEVUI_OK || rc == DEVUI_ERR_AGAIN)) {
+    if (kind >= TXQ_PUBLISH) {
+        if (kind != TXQ_CONTRACT) {
+            contract_sent(c, id); /* an ERROR that names it is the contract's */
+        }
+    } else if (call && (rc == DEVUI_OK || rc == DEVUI_ERR_AGAIN)) {
         if (kind == TXQ_DB) {
             db_sent(c, rid, id); /* its first piece went: the DB_REPLY names this id */
 #if DEVUI_FETCH_MAX > 0
@@ -729,7 +750,8 @@ static int tx_enqueue(devui_conn_t *c, uint8_t flags, uint8_t kind, uint16_t ses
      * (txq_len) when the transport refuses it: while it is going out, the queue is as empty as before this way of
      * sending, for whoever reads its length (the ESP-IDF port's admission, from the app's task) */
     bool now = c->txq_len == 0 && c->ctlq_len == 0 &&
-               (kind == TXQ_CALL || kind == TXQ_DB || (uint64_t)c->uplink_in_flight + len <= c->params.uplink_window);
+               (kind == TXQ_CALL || kind == TXQ_DB || kind == TXQ_PUBLISH || kind == TXQ_CONTRACT ||
+                (uint64_t)c->uplink_in_flight + len <= c->params.uplink_window);
     if (c->txq_len + DEVUI_CONN_TXQ_HDR + len > DEVUI_CONN_TXQ) {
         c->txq_refused = true;
         return DEVUI_ERR_QUEUE_FULL;
@@ -864,6 +886,250 @@ int devui_conn_reply(devui_conn_t *c, uint32_t conn, uint16_t session, uint32_t 
     /* READ_ONLY stays in the queue's item with the rest, so each piece carries it (P91, spec §3.1) */
     return tx_queue(c, (uint8_t)((flags & (DEVUI_F_TEXT | DEVUI_F_READ_ONLY)) | DEVUI_F_REPLY), true, session,
                     request_id, data, len);
+}
+
+/* --- the binary contract of the screen and the history (contrato-1.md, P95; devui_conn_contract.h) ------------------ */
+
+/* This connection's HELLO may say CONTRACT: never the vault mode, which has no PUBLISH, nor the 1.0 mode. */
+static bool contract_speaks(const devui_conn_t *c)
+{
+    return c->contract != NULL && !c->cfg.proto_1_0 && !c->cfg.vault;
+}
+
+/* A PUBLISH, or a screen in a DATA, took this id. */
+static void contract_sent(devui_conn_t *c, uint32_t id)
+{
+    devui_conn_contract_t *k = c->contract;
+    if (k != NULL) {
+        const uint32_t gap = k->sent_id != 0u ? id - k->sent_id : 0u;
+        memmove(k->sent_gaps + 1, k->sent_gaps, sizeof k->sent_gaps - 1u);
+        k->sent_gaps[0] = (uint8_t)(gap <= 0xFFu ? gap : 0u); /* that far apart, the ones before are old */
+        k->sent_id = id;
+    }
+}
+
+static bool contract_is_id(const devui_conn_t *c, uint32_t id)
+{
+    const devui_conn_contract_t *k = c->contract;
+    uint32_t one;
+    size_t i;
+    if (k == NULL || id == 0u) { /* 0: of none in particular */
+        return false;
+    }
+    one = k->sent_id;
+    for (i = 0; one != id && i < sizeof k->sent_gaps && k->sent_gaps[i] != 0; i++) {
+        one -= k->sent_gaps[i];
+    }
+    return one == id;
+}
+
+static void contract_page(devui_conn_t *c, uint16_t session, bool opened)
+{
+    if (c->contract != NULL) {
+        c->contract->ops->page(c->contract, session, opened);
+    }
+}
+
+/* The request for the whole state (0xDF, §3): the SDK's, only with a contract in use. */
+static bool contract_wants(devui_conn_t *c, uint8_t who, uint8_t flags, const uint8_t *data, size_t len)
+{
+    if (c->contract == NULL || len != 1u || data[0] != DEVUI_CONTRACT_WANT ||
+        (flags & (DEVUI_F_TEXT | DEVUI_F_REQUEST)) != 0) {
+        return false;
+    }
+    c->contract->ops->want(c->contract, who);
+    return true;
+}
+
+/* After the HELLO_ACK with an owner: how this cloud takes the contract. */
+static void contract_online(devui_conn_t *c, const uint8_t *quota)
+{
+    if (c->contract != NULL && c->params.owned && !c->unown_kept && c->rx.cfg.contract == contract_speaks(c)) {
+        c->contract->ops->online(c->contract, c, quota);
+    }
+}
+
+/* A contract that came after this connection's HELLO: the next one announces it, once nothing is left half way here. */
+static void contract_renew(devui_conn_t *c)
+{
+    size_t i;
+    if (c->state != DEVUI_CONN_READY || c->closing || !contract_speaks(c) || c->rx.cfg.contract || !c->params.owned ||
+        c->unown_kept || c->uploading || c->txq_len > 0 || tx_held(c)) {
+        return;
+    }
+    for (i = 0; i < DEVUI_CALL_MAX; i++) {
+        if (c->calls[i].used) {
+            return;
+        }
+    }
+    for (i = 0; i < DEVUI_DB_MAX; i++) {
+        if (c->db[i].used) {
+            return;
+        }
+    }
+#if DEVUI_FETCH_MAX > 0
+    for (i = 0; i < DEVUI_FETCH_MAX; i++) {
+        if (c->fetch[i].used) {
+            return;
+        }
+    }
+#endif
+    log_msg(c, DEVUI_LOG_INFO,
+            DEVUI_STR("contract: the first publish() came after the HELLO: connecting again to announce it"));
+    c->contract->renewing = true;
+    c->closing = true;
+    c->hal.transport.close(c->hal.transport.ctx, DEVUI_CODE_NORMAL);
+}
+
+static void contract_turn(devui_conn_t *c)
+{
+    if (c->contract == NULL) {
+        return;
+    }
+    contract_renew(c);
+    if (c->state == DEVUI_CONN_READY && !c->closing) {
+        txq_flush(c); /* what waits goes first: the screen's room is the queue's of now */
+    }
+    c->contract->ops->turn(c->contract, c);
+}
+
+void devui_conn_contract_attach(devui_conn_t *c, devui_conn_contract_t *k)
+{
+    if (c->contract == k) {
+        return;
+    }
+    c->contract = k;
+    k->ops->attached(k, c, rnd32(c));
+    if (c->state == DEVUI_CONN_READY && !contract_speaks(c)) { /* nothing to announce: the pages already open count */
+        size_t i;
+        contract_online(c, NULL);
+        for (i = 0; i < c->rx.n_sessions; i++) {
+#if DEVUI_VAULT
+            const devui_vault_sess_t *s = c->vault.on ? devui_vault_sess(&c->vault, c->rx.sessions[i]) : NULL;
+            if (c->vault.on && (s == NULL || s->state != DEVUI_VAULT_READY)) {
+                continue;
+            }
+#endif
+            contract_page(c, c->rx.sessions[i], true);
+        }
+    }
+}
+
+void devui_conn_contract_local(devui_conn_t *c, bool opened)
+{
+    contract_page(c, DEVUI_SESSION_CONN, opened);
+}
+
+bool devui_conn_contract_local_data(devui_conn_t *c, uint8_t flags, const uint8_t *data, size_t len)
+{
+    return contract_wants(c, DEVUI_CONTRACT_LOCAL, flags, data, len);
+}
+
+bool devui_conn_contract_flush(devui_conn_t *c)
+{
+    return c->contract != NULL && c->contract->ops->flush(c->contract, true);
+}
+
+bool devui_conn_contract_status(devui_conn_t *c, devui_contract_status_t *out)
+{
+    if (c->contract == NULL) {
+        return false;
+    }
+    c->contract->ops->status(c->contract, out);
+    return true;
+}
+
+devui_contract_give_t devui_conn_contract_give(devui_conn_t *c, uint32_t id, const uint8_t *records, uint32_t len,
+                                               uint32_t *used)
+{
+    *used = 0;
+    return c->contract != NULL ? c->contract->ops->give(c->contract, c, id, records, len, used) : DEVUI_CONTRACT_GIVE_LATER;
+}
+
+uint64_t devui_conn_time_ms(const devui_conn_t *c)
+{
+    return c->server_known ? now_ms(c) + c->server_offset : 0u;
+}
+
+uint8_t *devui_conn_contract_room(devui_conn_t *c, bool publish, size_t pending, uint32_t *size, uint32_t *room,
+                                  bool *blocks)
+{
+    const bool ready = c->state == DEVUI_CONN_READY && !c->closing;
+    const size_t used = ready ? c->txq_len : 0u; /* with no connection the queue holds nothing that will ever go */
+    const size_t left = DEVUI_CONN_TXQ - used, tail = left > DEVUI_CONN_TXQ_HDR ? left - DEVUI_CONN_TXQ_HDR : 0u;
+    size_t fit = left > pending + DEVUI_CONN_TXQ_HDR ? left - pending - DEVUI_CONN_TXQ_HDR : 0u, cap, at;
+    uint8_t *buf = c->txq + used + DEVUI_CONN_TXQ_HDR; /* at the queue's end, where it is sent from with no copy */
+    bool waits = !ready;
+    *size = (uint32_t)tail;
+    /* one message of the contract at a time in the queue: a newer state takes the place of one that could not go */
+    for (at = 0; !waits && at < used; at += DEVUI_CONN_TXQ_HDR + devui_get_u16(c->txq + at + 8)) {
+        waits = c->txq[at + 1] >= TXQ_PUBLISH;
+    }
+#if DEVUI_VAULT
+    if (ready && c->vault.on) { /* a sealed copy for each page goes in the queue, and none over the message itself */
+        const size_t extra = DEVUI_CONN_TXQ_HDR + DEVUI_VAULT_OVERHEAD, have = left - (pending < left ? pending : left);
+        size_t i, n = 0;
+        for (i = 0; i < DEVUI_RX_MAX_SESSIONS; i++) {
+            n += c->vault.sess[i].used && c->vault.sess[i].state == DEVUI_VAULT_READY ? 1u : 0u;
+        }
+        fit = have / (n + 1u) > extra ? have / (n + 1u) - extra : 0u;
+        buf = c->txq + DEVUI_CONN_TXQ - fit; /* at the very end, after all of them */
+        if (fit < DEVUI_CONN_CTLBUF) {
+            buf = c->txbuf;
+            fit = n == 0 ? have : have / n;
+            fit = fit > extra ? fit - extra : 0u;
+            *size = DEVUI_CONN_CTLBUF;
+        } else {
+            *size = (uint32_t)fit;
+        }
+        waits = used > 0;
+    } else
+#endif
+    if (used > 0 && *size < DEVUI_CONN_CTLBUF) { /* the board's own pages never wait for the cloud's queue */
+        buf = c->txbuf;
+        *size = DEVUI_CONN_CTLBUF;
+    }
+    cap = publish ? (size_t)c->params.max_tx_frame - DEVUI_HDR_SIZE /* never in pieces */
+          : c->cfg.max_tx_msg < c->params.uplink_window ? c->cfg.max_tx_msg
+                                                         : c->params.uplink_window;
+#if DEVUI_VAULT
+    cap = c->vault.on && !publish ? (cap > DEVUI_VAULT_OVERHEAD ? cap - DEVUI_VAULT_OVERHEAD : 0u) : cap;
+#endif
+    fit = fit < cap ? fit : cap;
+    fit = fit < *size ? fit : *size;
+    *room = waits ? 0u : (uint32_t)fit;
+    *blocks = ready && used == 0 && !tx_held(c);
+    return buf;
+}
+
+int devui_conn_contract_put(devui_conn_t *c, uint8_t frame, bool state, const uint8_t *msg, size_t len)
+{
+    const uint8_t flags = (uint8_t)(state ? DEVUI_F_STATE : 0u);
+    int rc;
+    if (c->state != DEVUI_CONN_READY || c->closing) {
+        return DEVUI_ERR_STATE;
+    }
+    if (frame != DEVUI_CONTRACT_FRAME_DATA) {
+        return tx_enqueue(c, 0, frame == DEVUI_CONTRACT_FRAME_PUBLISH ? TXQ_PUBLISH : TXQ_CONTRACT, DEVUI_SESSION_CONN, 0,
+                          msg, len);
+    }
+    /* a DATA as the app's, in the same quota: the port's bucket when the quota is applied there */
+    if (c->cfg.quota_in_port && c->cfg.quota_take != NULL && !c->cfg.quota_take(c->cfg.quota_ctx, len)) {
+        return DEVUI_ERR_QUOTA;
+    }
+#if DEVUI_VAULT
+    if (c->vault.on) {
+        return vault_queue(c, flags, false, DEVUI_SESSION_CONN, 0, msg, len);
+    }
+#endif
+    rc = check_send(c, DEVUI_SESSION_CONN, len);
+    if (rc != DEVUI_OK) {
+        return rc;
+    }
+    if (!c->cfg.quota_in_port && !devui_quota_take(&c->quota, now_ms(c), len)) {
+        return DEVUI_ERR_QUOTA;
+    }
+    return tx_enqueue(c, flags, TXQ_SCREEN, DEVUI_SESSION_CONN, 0, msg, len);
 }
 
 /* --- downstream credit (spec §8) ---------------------------------------------------------------------------------- */
@@ -1180,6 +1446,7 @@ int devui_conn_session_close(devui_conn_t *c, uint16_t session, uint16_t reason)
         return DEVUI_ERR_QUEUE_FULL; /* as devui_conn_audit: a control frame that does not fit ends the connection */
     }
     rc = send_ctl(c, DEVUI_T_SESSION_CLOSE, 0, session, ++c->tx_id, used);
+    contract_page(c, session, false);
     /* closed here whatever the transport said: a failed transport ends the connection, and every session with it */
     devui_rx_close_session(&c->rx, session);
 #if DEVUI_VAULT
@@ -3094,6 +3361,9 @@ static void owner_gen_store(devui_conn_t *c, uint32_t gen)
         log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("owner generation not stored"));
     }
     dbq_owner_check(c); /* the queue was the old owner's (decision 8 of P82) */
+    if (c->contract != NULL) {
+        c->contract->ops->owner(c->contract, gen, rnd32(c)); /* and so were the samples (contrato-1.md §5) */
+    }
 }
 
 /* A log of the signed ownership (F3 T4.6, spec §13c.7): the text (maybe in the flash) and a number in decimal (the
@@ -3872,6 +4142,7 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
         if (c->ev.server_time != NULL && tlv_get_in(h->type, o->data, o->len, DEVUI_TLV_SERVER_TIME_MS, &t)) {
             c->ev.server_time(c->ev.ctx, devui_get_u64(t.value));
         }
+        c->rx.cfg.contract = contract_speaks(c); /* this HELLO says it, and its connection's receiver knows the frames */
         if (send_hello(c) != DEVUI_OK) {
             if (!c->closing) { /* a HELLO refused that the backlog cannot hold closed it already */
                 c->hal.transport.close(c->hal.transport.ctx, DEVUI_CODE_NORMAL);
@@ -3969,6 +4240,13 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
 #endif
         set_state(c, DEVUI_CONN_READY);
         pair_after_hello_ack(c, was);
+        if (c->state == DEVUI_CONN_READY) {
+            const uint8_t *quota = NULL;
+            if (c->rx.cfg.contract && tlv_get_in(h->type, o->data, o->len, DEVUI_TLV_PUBLISH_QUOTA, &t)) {
+                quota = t.value;
+            }
+            contract_online(c, quota);
+        }
         if (c->state == DEVUI_CONN_READY && fw_on(c) && c->cfg.fw->link != NULL) {
             c->cfg.fw->link(c->cfg.fw->ctx, c, true); /* the OTA's resume and its confirmation start here (§13m) */
         }
@@ -4000,6 +4278,9 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
             return;
         }
 #endif
+        if (kind == DEVUI_SESSION_KIND_BROWSER) {
+            contract_page(c, h->session, true); /* never the API's, a webhook's or another device's */
+        }
         if (c->ev.session != NULL) {
             c->ev.session(c->ev.ctx, h->session, true, role, reopened, user, kind);
         }
@@ -4011,6 +4292,7 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
             s->session = 0;
             s->pending = 0;
         }
+        contract_page(c, h->session, false);
 #if DEVUI_VAULT
         if (c->vault.on && !devui_vault_session_close(&c->vault, h->session)) {
             return; /* never told open: never told closed */
@@ -4057,6 +4339,12 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
 #if DEVUI_FETCH_MAX > 0
             fetch_refused(c, h->id, code, retry); /* and a FETCH's (§13o.2) */
 #endif
+            /* one of the contract above the quota per second (contrato-1.md §7). The month's allowance (QUOTA_KIND 2) is
+             * the screen's alone: the samples have a quota of their own, and sending again would only be refused */
+            if (code == DEVUI_CODE_QUOTA && contract_is_id(c, h->id) &&
+                !(tlv_get_in(h->type, o->data, o->len, DEVUI_TLV_QUOTA_KIND, &t) && t.value[0] == 2u)) {
+                c->contract->ops->refused(c->contract, retry);
+            }
         }
         if (c->ev.error != NULL) {
             c->ev.error(c->ev.ctx, code, h->session, h->id, retry);
@@ -4154,6 +4442,12 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
 #endif
     case DEVUI_T_OWNER_KEY:
         owner_key_on_frame(c, o->data, o->len);
+        return;
+    case DEVUI_T_CONTRACT:
+    case DEVUI_T_PUBLISH_ACK:
+        if (c->contract != NULL) { /* the receiver knows them only with one in use */
+            c->contract->ops->frame(c->contract, c, h->type, o->data, o->len);
+        }
         return;
     case DEVUI_T_PREFS:
         /* the receiver checked the three (§13l.2); in the limbo the cloud never sends it, and a device that gets one
@@ -4274,6 +4568,9 @@ static void vault_deliver(devui_conn_t *c, const devui_rx_out_t *o)
     } else if (r.reply_len == 0u && cap == 0u && r.consumed) {
         log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("vault: send queue full: handshake answer dropped"));
     }
+    if (r.closed) {
+        contract_page(c, session, false);
+    }
     if (r.closed && c->ev.session != NULL) {
         c->ev.session(c->ev.ctx, session, false, 0, false, NULL, DEVUI_SESSION_KIND_BROWSER);
     }
@@ -4293,13 +4590,18 @@ static void vault_deliver(devui_conn_t *c, const devui_rx_out_t *o)
         m[16 + n] = '\0';
         log_msg(c, DEVUI_LOG_WARN, m);
     }
+    if (r.opened && s != NULL) {
+        contract_page(c, session, true);
+    }
     if (r.opened && s != NULL && c->ev.session != NULL) {
         c->ev.session(c->ev.ctx, session, true, s->role, s->reopened, s->has_user ? s->user : NULL,
                       DEVUI_SESSION_KIND_BROWSER);
     }
     if (r.deliver && c->ev.data != NULL) {
         uint8_t f = (uint8_t)((o->hdr.flags & (DEVUI_F_ACK_REQ | DEVUI_F_REQUEST)) | (r.iflags & DEVUI_F_TEXT));
-        c->ev.data(c->ev.ctx, session, o->hdr.id, f, plain + 1, r.len);
+        if (!contract_wants(c, DEVUI_CONTRACT_CLOUD, f, plain + 1, r.len)) {
+            c->ev.data(c->ev.ctx, session, o->hdr.id, f, plain + 1, r.len);
+        }
     }
     CONN_FREE(plain);
     if ((r.deliver || r.consumed) && (o->hdr.flags & DEVUI_F_ACK_REQ) != 0 &&
@@ -4452,7 +4754,7 @@ void devui_conn_on_message(devui_conn_t *c, const uint8_t *buf, size_t len)
             return;
         }
 #endif
-        if (c->ev.data != NULL) {
+        if (!contract_wants(c, DEVUI_CONTRACT_CLOUD, o.hdr.flags, o.data, o.len) && c->ev.data != NULL) {
             c->ev.data(c->ev.ctx, o.hdr.session, o.hdr.id, o.hdr.flags, o.data, o.len);
         }
         /* not after a SESSION_CLOSE the app sent from the callback (devui_conn_session_close, B18) */
@@ -4768,6 +5070,9 @@ void devui_conn_stop(devui_conn_t *c)
     if (connected) {
         c->hal.transport.close(c->hal.transport.ctx, DEVUI_CODE_NORMAL);
     }
+    if (c->contract != NULL) {
+        c->contract->ops->offline(c->contract);
+    }
     calls_end(c); /* a port may never report this close (devui_conn_on_closed): the calls end here */
     db_end(c);    /* and the requests to the database (the queue's records stay) */
 #if DEVUI_FETCH_MAX > 0
@@ -4802,6 +5107,9 @@ int devui_conn_unpair(devui_conn_t *c)
     c->owner_unsigned = false;
     c->owner_unknown = false; /* devui_reset_begin, before this, had it */
     c->button_open = false;
+    if (c->contract != NULL) {
+        c->contract->ops->owner(c->contract, 0u, rnd32(c)); /* the samples were the owner's who leaves */
+    }
     devui_conn_stop(c); /* then the close with 1000 */
     c->unpair_sent = false;
     return rc;
@@ -4964,6 +5272,9 @@ void devui_conn_on_closed(devui_conn_t *c, uint16_t code)
 #if DEVUI_VAULT
     devui_vault_sessions_clear(&c->vault); /* their keys go with the connection */
 #endif
+    if (c->contract != NULL) {
+        c->contract->ops->offline(c->contract); /* the samples with no answer go again on the next one */
+    }
     calls_end(c); /* the calls of this connection end: sem_resposta, or not sent (spec §13f.4) */
     db_end(c);    /* and its requests to the database: indisponivel (§13k.1); the queue's head waits for the next one */
 #if DEVUI_FETCH_MAX > 0
@@ -5019,12 +5330,18 @@ void devui_conn_on_closed(devui_conn_t *c, uint16_t code)
         delay = c->goaway_at > now ? (uint32_t)(c->goaway_at - now) : 0u;
         c->backoff.connected_at = 0;
         c->goaway_at = 0;
+    } else if (c->contract != NULL && c->contract->renewing && code != DEVUI_CODE_REPLACED) {
+        c->backoff.connected_at = 0;
+        delay = devui_backoff_uniform(0, DEVUI_BACKOFF_QUICK_MS, rnd32(c)); /* contract_renew: at once */
     } else if (code == DEVUI_CODE_REPLACED) {
         delay = 600000u; /* clone: wait 10 min (scope §6.6) */
         log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("DUPLICATE: connection replaced by another device with the same identity"));
         replaced = true;
     } else {
         delay = devui_backoff_closed(&c->backoff, now, code, c->retry_after_ms, rnd32(c));
+    }
+    if (c->contract != NULL) {
+        c->contract->renewing = false;
     }
     c->retry_after_ms = 0;
     c->reconnects++;
@@ -5114,6 +5431,7 @@ void devui_conn_tick(devui_conn_t *c)
 {
     uint64_t now = now_ms(c);
     dbq_owner_check(c); /* a generation the storage brought, or one set while offline */
+    contract_turn(c);
     if (c->state != DEVUI_CONN_STOPPED) {
         pair_tick(c, now);
     }

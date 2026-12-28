@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Termostato</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 1.5rem auto; max-width: 32rem; padding: 0 1rem; }
+  #temp { font-size: 3rem; line-height: 1.2; }
+  svg { width: 100%; height: 9rem; border: 1px solid #8886; }
+  polyline { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
+</style>
+<p id="temp">-</p>
+<p>Aquecimento: <strong id="heat">-</strong></p>
+<form id="f">Alvo: <input id="alvo" type="number" min="5" max="35" step="0.5" size="5"> °C <button>Mudar</button></form>
+<p>Ligada há <span id="up">-</span> · Wi-Fi <span id="rssi">-</span> dBm</p>
+<svg id="g" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Temperatura das últimas 8 horas"></svg>
+<p id="msg" role="status"></p>
+<script type="module">
+  // The contract's module and the lib do the work: the board sends only the values that changed, in binary, and
+  // `state` gives the whole object back. The history is the one the cloud kept, joined with what comes live.
+  import { connect } from '/_devui/v1.js';
+  import contract from './thermostat_contract.js';
+  const $ = (id) => document.getElementById(id), dev = await connect();
+  const NAMES = { off: 'desligado', waiting: 'esperando', on: 'ligado' };
+
+  const state = dev.contract?.(contract);
+  const show = () => {
+    const s = state?.current;
+    if (!s) return;
+    $('temp').textContent = s.temperature === null ? 'sem sensor' : `${s.temperature.toFixed(1)} °C`;
+    $('heat').textContent = NAMES[s.heat.state] + (s.heat.state === 'waiting' ? ` (${Math.ceil(s.heat.wait_s)} s)` : '');
+    $('up').textContent = `${Math.floor(s.uptime_s / 60)} min`;
+    $('rssi').textContent = s.wifi_rssi;
+    if (document.activeElement !== $('alvo')) $('alvo').value = s.target;
+  };
+  state?.on('state', show);
+  state?.on('outdated', () => { $('msg').textContent = 'Página desatualizada: recarregue.'; });
+  setInterval(show, 1000); // the countdown and the uptime go on by themselves between two messages
+
+  dev.history?.('temperature', { last: '8h' }, (points, { error }) => {
+    const p = points.filter((x) => typeof x.values.temperature === 'number');
+    if (error) $('msg').textContent = `Sem o histórico: ${error.code}`;
+    if (p.length < 2) return;
+    const v = p.map((x) => x.values.temperature), low = Math.min(...v) - 0.5, high = Math.max(...v) + 0.5;
+    const t0 = p[0].t, dt = p[p.length - 1].t - t0 || 1;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    line.setAttribute('points', p.map((x, i) => `${(x.t - t0) / dt * 100},${100 - (v[i] - low) / (high - low) * 100}`).join(' '));
+    $('g').replaceChildren(line);
+  });
+
+  $('f').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try { await dev.send($('alvo').value); } catch (e) { $('msg').textContent = `Não foi: ${e.code}`; }
+  };
+</script>
+</html>

@@ -69,6 +69,8 @@ struct Target {
     checked_at: &'static str,
     /// the machine the headers are read as
     clang_target: &'static str,
+    /// a 32-bit machine it is read as too, when the crate runs on both: the layout tests that differ go out twice
+    clang_target_32: Option<&'static str>,
     include: &'static [&'static str],
     functions: &'static str,
     types: &'static str,
@@ -83,6 +85,7 @@ const DEVUI: Target = Target {
     from: "devui.h and devui_version.h",
     checked_at: "devui::start",
     clang_target: "riscv32-unknown-none-elf",
+    clang_target_32: None,
     include: &["ports/esp-idf/devui/include", "core/include", "tests/api/stub"],
     // only the SDK's names: esp_err_t and the ESP_ERR_* come from esp-idf-sys
     functions: "devui_.*",
@@ -98,6 +101,7 @@ const DEVUI_OTA: Target = Target {
     from: "devui_ota.h, devui_ota_engine.h, devui_fw.h and devui_version.h",
     checked_at: "devui_ota::begin",
     clang_target: "riscv32-unknown-none-elf",
+    clang_target_32: None,
     include: &["ports/esp-idf/devui_ota/include", "ports/esp-idf/devui/include", "core/include", "tests/api/stub"],
     functions: "devui_ota_(begin|restart_now|state|progress|attachment|attachment_info)",
     types: "devui_ota_(options|hooks|progress|attachment|ax_info)_t|devui_ota_phase_t|devui_fw_offer_t",
@@ -112,6 +116,7 @@ const DEVUI_FILE: Target = Target {
     from: "devui_file.h and devui_version.h",
     checked_at: "devui_file::send",
     clang_target: "riscv32-unknown-none-elf",
+    clang_target_32: None,
     include: &["ports/esp-idf/devui_file/include", "core/include"],
     functions: "devui_file_(send|err_name)",
     types: "devui_file_(send|result|err)_t",
@@ -119,14 +124,16 @@ const DEVUI_FILE: Target = Target {
     from_esp_idf_sys: &[],
 };
 
-/// The `devui-pc` crate (the SDK on Linux and Windows): its own devui.h, on a 64-bit machine. The layout tests bindgen
-/// writes run where it compiles, so Windows checks what was read here as Linux.
+/// The `devui-pc` crate (the SDK on Linux and Windows): its own devui.h, on a 64-bit machine and on a 32-bit ARM one
+/// (28/12/2026: an Orange Pi One, armv7). The layout tests bindgen writes run where it compiles, so Windows checks what was
+/// read here as Linux. 32-bit x86 is not one of its machines: it aligns 8 bytes to 4, and the tests stop its build.
 const DEVUI_PC: Target = Target {
     crate_dir: "devui-pc",
     headers: &PC_MARK_HEADERS,
     from: "ports/pc/include/devui.h, devui_file.h and devui_version.h",
     checked_at: "devui::start",
     clang_target: "x86_64-unknown-linux-gnu",
+    clang_target_32: Some("armv7-unknown-linux-gnueabihf"),
     include: &["ports/pc/include", "ports/esp-idf/devui_file/include", "core/include"],
     functions: "devui_.*",
     types: "devui_.*",
@@ -136,13 +143,71 @@ const DEVUI_PC: Target = Target {
 
 const TARGETS: [&Target; 4] = [&DEVUI, &DEVUI_OTA, &DEVUI_FILE, &DEVUI_PC];
 
-fn generate(root: &Path, t: &Target) -> Result<String, String> {
-    let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
-    let fingerprint = headers_fingerprint_of(t.headers, &read)?;
-    let version = sdk_version(&String::from_utf8(read(VERSION_HEADER)?).map_err(|e| e.to_string())?)?;
+/// What bindgen writes before each layout test.
+const LAYOUT_TEST: &str = "const _: () = {";
+
+/// The file in pieces: the layout tests, each whole with its attribute (true), and what is between them (false).
+fn pieces(text: &str) -> Vec<(bool, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<(bool, String)> = Vec::new();
+    let mut plain = String::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let attribute = lines[i].starts_with("#[allow(") && lines.get(i + 1) == Some(&LAYOUT_TEST);
+        if attribute || lines[i] == LAYOUT_TEST {
+            if !plain.is_empty() {
+                out.push((false, std::mem::take(&mut plain)));
+            }
+            let mut test = String::new();
+            loop {
+                test.push_str(lines[i]);
+                test.push('\n');
+                i += 1;
+                if lines[i - 1] == "};" || i == lines.len() {
+                    break;
+                }
+            }
+            out.push((true, test));
+        } else {
+            plain.push_str(lines[i]);
+            plain.push('\n');
+            i += 1;
+        }
+    }
+    if !plain.is_empty() {
+        out.push((false, plain));
+    }
+    out
+}
+
+/// One file for both machines: a layout test that measures the same goes once, and one that differs goes once for each,
+/// by the width of the pointer. Anything else that differs (a type, a function, a value) is refused: one file could not
+/// say both, and the crate would be wrong on one of them.
+fn both_widths(b64: &str, b32: &str) -> Result<String, String> {
+    let (a, b) = (pieces(b64), pieces(b32));
+    if a.len() != b.len() {
+        return Err(format!("{} pieces read as 64 bits and {} as 32: more than the layout differs", a.len(), b.len()));
+    }
+    let mut out = String::new();
+    for ((test, x), (test32, y)) in a.iter().zip(&b) {
+        if x == y && test == test32 {
+            out.push_str(x);
+        } else if *test && *test32 {
+            out.push_str(&format!("#[cfg(target_pointer_width = \"64\")]\n{x}#[cfg(target_pointer_width = \"32\")]\n{y}"));
+        } else {
+            let at = x.lines().zip(y.lines()).find(|(p, q)| p != q);
+            return Err(format!("more than the layout differs between 64 and 32 bits: {at:?}"));
+        }
+    }
+    Ok(out)
+}
+
+/// What bindgen gives for `t`, with the headers read as `clang_target`. LF on every host: on Windows the rustfmt that
+/// bindgen runs writes CRLF (seen on 15/10), and the file would differ from the one the VM writes.
+fn bindings_of(root: &Path, t: &Target, clang_target: &str) -> Result<String, String> {
     let mut b = bindgen::Builder::default()
         .header(root.join("bindings/rust").join(t.crate_dir).join("wrapper.h").display().to_string())
-        .clang_args([format!("--target={}", t.clang_target), "-ffreestanding".to_string()])
+        .clang_args([format!("--target={clang_target}"), "-ffreestanding".to_string()])
         .clang_args(t.include.iter().map(|p| format!("-I{}", root.join(p).display())))
         .use_core()
         .ctypes_prefix("core::ffi")
@@ -156,7 +221,18 @@ fn generate(root: &Path, t: &Target) -> Result<String, String> {
     for ty in t.from_esp_idf_sys {
         b = b.blocklist_type(*ty).raw_line(format!("use esp_idf_sys::{ty};"));
     }
-    let bindings = b.generate().map_err(|e| format!("bindgen: {e}"))?;
+    let bindings = b.generate().map_err(|e| format!("bindgen, as {clang_target}: {e}"))?;
+    Ok(bindings.to_string().replace('\r', ""))
+}
+
+fn generate(root: &Path, t: &Target) -> Result<String, String> {
+    let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
+    let fingerprint = headers_fingerprint_of(t.headers, &read)?;
+    let version = sdk_version(&String::from_utf8(read(VERSION_HEADER)?).map_err(|e| e.to_string())?)?;
+    let mut bindings = bindings_of(root, t, t.clang_target)?;
+    if let Some(t32) = t.clang_target_32 {
+        bindings = both_widths(&bindings, &bindings_of(root, t, t32)?)?;
+    }
     Ok(format!(
         "// @generated by bindings/rust/gen from wrapper.h ({from}) of this SDK; do not edit.\n\
          // Regenerate with `cargo run --manifest-path bindings/rust/gen/Cargo.toml` after any change of those headers:\n\
@@ -169,9 +245,7 @@ fn generate(root: &Path, t: &Target) -> Result<String, String> {
          pub const DEVUI_BINDING_HEADERS_SHA256: &str = \"{fingerprint}\";\n\n\
          {}",
         mark_line(&version, &fingerprint),
-        // LF on every host: on Windows the rustfmt that bindgen runs writes CRLF (seen on 15/10), and the file would
-        // differ from the one the VM writes
-        bindings.to_string().replace('\r', ""),
+        bindings,
         from = t.from,
         name = t.crate_dir,
         at = t.checked_at,
@@ -223,6 +297,38 @@ mod tests {
         assert_eq!(plain(PathBuf::from(r"\\?\D:\sdk")), PathBuf::from(r"D:\sdk"));
         assert_eq!(plain(PathBuf::from(r"\\?\UNC\host\share")), PathBuf::from(r"\\?\UNC\host\share"));
         assert_eq!(plain(PathBuf::from("/home/user/sdk")), PathBuf::from("/home/user/sdk"));
+    }
+
+    const T64: &str = "pub struct a { p: *mut c_void }\n#[allow(x)]\nconst _: () = {\n    size - 8;\n};\npub struct b;\nconst _: () = {\n    size - 4;\n};\n";
+
+    #[test]
+    fn a_layout_that_differs_goes_out_for_each_width_and_the_same_one_once() {
+        let both = both_widths(T64, &T64.replace("size - 8", "size - 4")).unwrap();
+        assert_eq!(
+            both,
+            "pub struct a { p: *mut c_void }\n\
+             #[cfg(target_pointer_width = \"64\")]\n#[allow(x)]\nconst _: () = {\n    size - 8;\n};\n\
+             #[cfg(target_pointer_width = \"32\")]\n#[allow(x)]\nconst _: () = {\n    size - 4;\n};\n\
+             pub struct b;\nconst _: () = {\n    size - 4;\n};\n"
+        );
+        assert_eq!(both_widths(T64, T64).unwrap(), T64);
+    }
+
+    #[test]
+    fn anything_but_the_layout_that_differs_is_refused() {
+        for other in [T64.replace("*mut", "*const"), T64.replace("pub struct b;\n", ""), format!("{T64}pub const C: u32 = 1;\n")] {
+            assert!(both_widths(T64, &other).is_err(), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_pc_sys_rs_of_the_repository_has_both_widths_and_matches_its_headers() {
+        let root = sdk_root();
+        let gen = std::fs::read_to_string(root.join("bindings/rust/devui-pc/src/sys.rs")).unwrap().replace('\r', "");
+        let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
+        check_mark_of(&PC_MARK_HEADERS, &gen, &read).unwrap();
+        let of = |w: &str| gen.matches(&format!("#[cfg(target_pointer_width = \"{w}\")]\n")).count();
+        assert!(of("64") > 0 && of("64") == of("32"), "{} e {}", of("64"), of("32"));
     }
 
     #[test]

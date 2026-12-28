@@ -605,6 +605,32 @@ devui_err_t DevUIClass::getPrefs(devui_prefs_t *out)
     return devui_get_prefs(out);
 }
 
+/* The linker takes the contract's engine only into a sketch that calls publish: nothing else here names it. */
+devui_err_t DevUIClass::publish(const devui_contract_t *contract, const void *state)
+{
+    return devui_publish(contract, state);
+}
+
+int64_t DevUIClass::timeMs()
+{
+    return devui_time_ms();
+}
+
+devui_err_t DevUIClass::historyStatus(devui_history_status_t *out)
+{
+    return devui_history_status(out);
+}
+
+devui_err_t DevUIClass::historyFlush(uint32_t timeoutMs)
+{
+    return devui_history_flush(timeoutMs);
+}
+
+devui_err_t DevUIClass::historyGive(uint32_t id, const void *records, size_t len, size_t *used)
+{
+    return devui_history_give(id, records, len, used);
+}
+
 const char *DevUIClass::deviceId()
 {
     return devui_device_id();
