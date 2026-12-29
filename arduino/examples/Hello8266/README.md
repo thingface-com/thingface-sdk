@@ -15,52 +15,13 @@ em [O SDK no ESP8266](../../../docs/esp8266.md) e no `README.md` da biblioteca, 
 - Uma placa ESP8266 com 4 MB de flash: NodeMCU ou outra com ESP-12E/ESP-12F, ligada pela USB (um conversor CH340 ou
   CP2102 na placa). No Windows, a porta aparece no Gerenciador de Dispositivos como `USB-SERIAL CH340 (COMn)` ou
   `Silicon Labs CP210x (COMn)`; no Linux, `/dev/ttyUSB0`; no macOS, `/dev/cu.usbserial-*`. É a `PORTA` dos comandos.
-- Python 3 e git.
 - O PlatformIO Core (o comando `pio`; instalação em <https://docs.platformio.org/en/latest/core/installation/>) ou o
-  Arduino IDE 2 (no fim desta página). O CMake não é preciso.
+  Arduino IDE 2 (no fim desta página). Não é preciso git, Python à parte nem CMake: a biblioteca vem do registro.
 - Uma rede Wi-Fi de 2,4 GHz (o ESP8266 não fala 5 GHz) e uma conta no portal da nuvem.
 
-## 2. Montar a biblioteca
+## 2. Criar o projeto do PlatformIO
 
-Numa pasta de trabalho:
-
-```
-git clone https://github.com/thingface-com/thingface-sdk.git
-cd thingface-sdk
-python tools/pack_arduino.py ../lib
-cd ..
-```
-
-O empacotador monta a biblioteca `ThingFace` em `lib/ThingFace` e termina com:
-
-```
-ok: ThingFace <versão do SDK>, pacote em ../lib/ThingFace (produção: gw.thingface.com:443, raízes de ports/esp-idf/devui/trust/staging/roots.pem)
-```
-
-A biblioteca já sai apontada para a nuvem de produção, `gw.thingface.com:443`, com as raízes de confiança que o gateway
-dela apresenta: até a cerimônia da raiz de produção, ele serve a cadeia "Byte Wires STAGING" (o nome de antes, que as raízes de staging guardam), e as raízes são as de
-`ports/esp-idf/devui/trust/staging/roots.pem`. Não é preciso passar nada. `--endpoint HOST:PORT --roots ARQUIVO.pem`
-servem só para outra nuvem (a de um ambiente de teste ou um self-host), e aí a linha diz `(endpoint de teste HOST:PORT)`. Sem
-raízes, a placa não conectaria nunca; no ESP8266 elas ficam no firmware, e trocar de nuvem ou de raízes pede gravar a
-placa de novo.
-
-## 3. Criar o projeto do PlatformIO
-
-Ainda na pasta de trabalho, crie o projeto `hello8266` com o sketch do exemplo. No Linux, no macOS ou no Git Bash:
-
-```
-mkdir -p hello8266/src
-cp lib/ThingFace/examples/Hello8266/Hello8266.ino lib/ThingFace/examples/Hello8266/devui_bundle.h hello8266/src/
-```
-
-No PowerShell:
-
-```
-New-Item -ItemType Directory -Force hello8266/src
-Copy-Item lib/ThingFace/examples/Hello8266/Hello8266.ino, lib/ThingFace/examples/Hello8266/devui_bundle.h hello8266/src/
-```
-
-Crie `hello8266/platformio.ini` com este conteúdo:
+Crie a pasta `hello8266` e, nela, o arquivo `platformio.ini` com este conteúdo:
 
 ```ini
 [env:hello8266]
@@ -70,15 +31,44 @@ framework = arduino
 board_build.ldscript = eagle.flash.4m1m.ld   ; 4 MB com sistema de arquivos: a chave fica no setor 0x3FA000
 board_build.f_cpu = 160000000L          ; 160 MHz: recomendado (a abertura do TLS leva metade do tempo)
 monitor_speed = 115200                  ; a velocidade em que o SDK escreve na serial
-lib_deps = symlink://../lib/ThingFace   ; a biblioteca do passo 2
+lib_deps = thingface-com/ThingFace@^1.32.2   ; a biblioteca, do registro do PlatformIO
 ```
 
-Abra `hello8266/src/Hello8266.ino` e troque `WiFi.begin("rede", "senha")` pelo nome e pela senha da sua rede.
+O dono da biblioteca é `thingface-com`, com o hífen. Existe outra, `ThingfaceClient`, que não é do ThingFace.
+
+## 3. Baixar a biblioteca e pegar o exemplo
+
+Dentro da pasta `hello8266`:
+
+```
+pio pkg install
+```
+
+A saída diz `ThingFace@<versão> has been installed!`. A biblioteca já vem apontada para a nuvem de produção,
+`gw-v1.thingface.com:443`, com as raízes de confiança dela; não é preciso configurar nada. No ESP8266 as raízes ficam no
+firmware, e trocar de nuvem ou de raízes pede gravar a placa de novo.
+
+Copie o sketch do exemplo para o projeto. No Linux, no macOS ou no Git Bash:
+
+```
+mkdir -p src
+cp .pio/libdeps/hello8266/ThingFace/examples/Hello8266/Hello8266.ino src/
+cp .pio/libdeps/hello8266/ThingFace/examples/Hello8266/devui_bundle.h src/
+```
+
+No PowerShell:
+
+```
+$exemplo = ".pio/libdeps/hello8266/ThingFace/examples/Hello8266"
+New-Item -ItemType Directory -Force src
+Copy-Item $exemplo/Hello8266.ino, $exemplo/devui_bundle.h src/
+```
+
+Abra `src/Hello8266.ino` e troque `WiFi.begin("rede", "senha")` pelo nome e pela senha da sua rede.
 
 ## 4. Compilar
 
 ```
-cd hello8266
 pio run
 ```
 
@@ -101,7 +91,7 @@ placa só na USB, as duas opções de porta podem ficar de fora.
 Em alguns segundos, com a placa na rede e a nuvem tendo o código, o monitor mostra:
 
 ```
-W devui: DNS: gw.thingface.com recusado pelo lwIP (-6)
+W devui: DNS: gw-v1.thingface.com recusado pelo lwIP (-6)
 ...
 devui: pair code K7Q2-M9XD ttl=597
 ```
@@ -136,13 +126,24 @@ identidade da placa, e ela volta com um `device_id` novo, para parear de novo.
 
 ## Pelo Arduino IDE
 
-1. Monte a biblioteca como no passo 2.
-2. Em **Arquivo > Preferências**, em **URLs adicionais para o Gerenciador de Placas**, acrescente
+1. Em **Arquivo > Preferências**, em **URLs adicionais para o Gerenciador de Placas**, acrescente
    `https://arduino.esp8266.com/stable/package_esp8266com_index.json`. Em **Ferramentas > Placa > Gerenciador de
    Placas**, instale **esp8266** na versão **3.1.2**.
-3. Copie a pasta `lib/ThingFace` para a pasta de bibliotecas do Arduino (`Documentos/Arduino/libraries` no Windows e no
-   macOS, `~/Arduino/libraries` no Linux) e reabra o IDE.
-4. Abra **Arquivo > Exemplos > ThingFace > Hello8266** e troque a rede no `WiFi.begin`.
-5. Em **Ferramentas**: **Placa** "NodeMCU 1.0 (ESP-12E Module)", **Flash Size** "4MB (FS:2MB OTA:~1019KB)" (o padrão;
+2. Instale a biblioteca: em **Ferramentas > Gerenciar Bibliotecas**, procure por **ThingFace** e instale a de autor
+   ThingFace (a `ThingfaceClient` é outra). Ela entrou no catálogo em 28/12/2026; se a busca ainda não a mostrar, baixe o `.zip`
+   no [repositório da biblioteca](https://github.com/thingface-com/thingface-arduino) (**Code > Download ZIP**) e use **Sketch > Incluir Biblioteca >
+   Adicionar biblioteca .ZIP**.
+3. Abra **Arquivo > Exemplos > ThingFace > Hello8266** e troque a rede no `WiFi.begin`.
+4. Em **Ferramentas**: **Placa** "NodeMCU 1.0 (ESP-12E Module)", **Flash Size** "4MB (FS:2MB OTA:~1019KB)" (o padrão;
    um layout sem sistema de arquivos é recusado), **CPU Frequency** "160 MHz" e a **Porta** da placa.
-6. Clique em **Carregar**, abra o **Monitor Serial** a **115200** e siga dos passos 6 e 7.
+5. Clique em **Carregar**, abra o **Monitor Serial** a **115200** e siga dos passos 6 e 7.
+
+## Mudar a página, ou apontar para outra nuvem
+
+Os dois pedem o repositório do SDK (`git clone https://github.com/thingface-com/thingface-sdk.git`) e Python 3:
+
+- **A sua página:** `python tools/devui.py pack <a sua pasta web> <projeto>/src/devui_bundle.h` escreve o `devui_bundle.h` do
+  projeto ([Referência da CLI](../../../docs/cli.md#devui-pack)). A biblioteca continua sendo a do registro.
+- **Outra nuvem** (um ambiente de teste ou um self-host): `python tools/pack_arduino.py ../lib --endpoint HOST:PORT --roots
+  ARQUIVO.pem` monta uma biblioteca apontada para ela, em `lib/ThingFace`; no `platformio.ini`, troque o `lib_deps` por
+  `symlink://../lib/ThingFace`. Sem as raízes certas, a placa não conecta nunca.

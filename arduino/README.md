@@ -25,6 +25,15 @@ void loop() {}
 with the three levels of confirmation, a form of settings kept in the NVS, a live panel of the board), each with the
 same page and messages.
 
+## Installing
+
+- **PlatformIO:** `lib_deps = thingface-com/ThingFace@^1.32.2` (the owner is `thingface-com`, with the hyphen). On the ESP32, with
+  `board_build.partitions = .pio/libdeps/<environment>/ThingFace/extras/partitions.csv`.
+- **Arduino IDE:** Tools > Manage Libraries, search for `ThingFace`, the one by ThingFace. If the search does not show it yet, Sketch > Include
+  Library > Add .ZIP Library, with the `.zip` of <https://github.com/thingface-com/thingface-arduino> (Code > Download ZIP).
+
+`ThingfaceClient`, in both registries, is another project's. This library already points to the production cloud.
+
 ## The methods
 
 Each method of `DevUI` is one function of `devui.h` (the SDK's C API, `docs/referencia/devui-h.md`), with the same
@@ -69,7 +78,7 @@ library carries in each example's folder (`partitions.csv`) and in `extras/parti
 
 - Arduino IDE: keep `partitions.csv` in the sketch's folder (copy it into a sketch of your own) and pick Tools >
   Partition Scheme > "Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)".
-- PlatformIO: `board_build.partitions = <the library>/extras/partitions.csv`.
+- PlatformIO: `board_build.partitions = .pio/libdeps/<environment>/ThingFace/extras/partitions.csv`.
 - A 2 MB flash: `extras/partitions-2mb.csv`, the same `nvs`, `otadata` and app at 0x10000, one app slot of
   1,949,696 B and no OTA (PlatformIO: `board_build.partitions` with it and `board_upload.flash_size = 2MB`).
 
@@ -125,7 +134,8 @@ are for the ESP32 only. The `partitions.csv` of the examples means nothing there
 `pio run -t upload -t monitor`, the Arduino IDE's board package URL
 (`https://arduino.esp8266.com/stable/package_esp8266com_index.json`) and the pairing.
 
-**The endpoint and its roots come in the package.** `python tools/pack_arduino.py <dir>` writes a library that talks to
+**The endpoint and its roots come in the package.** The library of the registries is what `python tools/pack_arduino.py <dir>`, in the SDK's
+repository, writes: it talks to
 the production, `gw-v1.thingface.com:443` (since the 0.6.2), with the production roots of the ceremony of 19/11/2026
 (`ports/esp-idf/devui/trust/release/roots.pem`), in `src/devui_endpoint_local.h`; it needs no CMake. A package for
 the fleet already in the field, on `gw.thingface.com` and its staging chain: `--endpoint gw.thingface.com:443
@@ -141,7 +151,7 @@ its roots (the production ones, `ports/esp-idf/devui/trust/release/order-*.pub.p
 `order-continuity.pub.pem`), the staging ones by default.
 
 **The serial is 115200** (`DevUI.begin` opens `Serial` at that speed when the sketch has not). Before the Wi-Fi is up,
-`W devui: DNS: gw.thingface.com recusado pelo lwIP (-6)` is normal (the SDK tries the cloud before there is a network,
+`W devui: DNS: gw-v1.thingface.com recusado pelo lwIP (-6)` is normal (the SDK tries the cloud before there is a network,
 and tries again when the IP comes); then `devui: pair code XXXX-XXXX ttl=NNN`, once per code. On a NodeMCU (CH340 or
 CP2102) opening the port does not reset the board: press RST to see the code again.
 

@@ -5,6 +5,37 @@ família ESP32 no core Arduino 3.3 (ESP-IDF 5.5) e no PlatformIO com o pioarduin
 ([O SDK no ESP8266](esp8266.md)). Cada método é uma função de `devui.h`, com os mesmos argumentos, os mesmos erros e
 as mesmas regras de task: o contrato é o da [referência da API em C](referencia/devui-h.md).
 
+## Instalar
+
+**PlatformIO:** ponha a biblioteca no `lib_deps` do projeto, com o dono `thingface-com`. Para um ESP32:
+
+```ini
+[env:esp32dev]
+platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.312-1/platform-espressif32.zip
+board = esp32dev
+framework = arduino
+board_build.partitions = .pio/libdeps/esp32dev/ThingFace/extras/partitions.csv
+monitor_speed = 115200
+lib_deps = thingface-com/ThingFace@^1.32.2
+```
+
+- `esp32dev`, no caminho da tabela, é o nome do ambiente (o que está entre colchetes, depois de `env:`): troque nos dois lugares.
+- O PlatformIO Core precisa ser 6.2.0 ou mais novo, que a plataforma pede. No Windows, rode o `pio` pelo PowerShell ou pelo cmd: ela
+  recusa o Git Bash.
+- `pio pkg install` baixa a biblioteca, e os exemplos ficam em `.pio/libdeps/esp32dev/ThingFace/examples`. Para começar pelo `Hello`, copie
+  o `Hello.ino` e o `devui_bundle.h` dele para `src/`.
+- No ESP8266, a plataforma e a flash são outras: o passo a passo está no
+  [README do `Hello8266`](../arduino/examples/Hello8266/README.md).
+
+**Arduino IDE:** em **Ferramentas > Gerenciar Bibliotecas**, procure por **ThingFace** e instale a de autor ThingFace. Ela entrou no
+catálogo em 28/12/2026; se a busca ainda não a mostrar, baixe o `.zip`
+no [repositório da biblioteca](https://github.com/thingface-com/thingface-arduino) (**Code > Download ZIP**) e use **Sketch > Incluir Biblioteca >
+Adicionar biblioteca .ZIP**. Os exemplos aparecem em **Arquivo > Exemplos > ThingFace**.
+
+Nos dois casos, há uma biblioteca de nome parecido, `ThingfaceClient`, que não é nossa. A do ThingFace já vem apontada para a nuvem de
+produção. O repositório do SDK só é preciso para empacotar a sua página ([`devui pack`](cli.md#devui-pack)) ou para apontar a outra
+nuvem.
+
 ## A regra do nome
 
 O método é o nome da função C **sem o prefixo `devui_`, em camelCase**: `devui_factory_reset` é `factoryReset`,
@@ -116,7 +147,7 @@ página do produto.
 A chave da placa mora na partição `devui` da tabela do SDK, que a biblioteca traz no `partitions.csv` da pasta de cada
 exemplo e em `extras/partitions.csv`. No Arduino IDE, deixe o `partitions.csv` na pasta do sketch e escolha
 **Ferramentas > Partition Scheme > "Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)"**; no PlatformIO,
-`board_build.partitions = <a biblioteca>/extras/partitions.csv`. Com a tabela padrão do core, a placa cria uma
+`board_build.partitions = .pio/libdeps/<ambiente>/ThingFace/extras/partitions.csv`. Com a tabela padrão do core, a placa cria uma
 identidade nova na `nvs` comum e avisa na serial.
 
 ## ESP32 sem PSRAM

@@ -103,7 +103,8 @@ production takes no issuer until the DP2 (the exchange answers 404).
 
 `arduino/` is the Arduino library (`ThingFace`, header `DevUI.h`): a thin C++ shell over the core and the ESP-IDF port,
 for the Arduino core 3.3 (ESP-IDF 5.5, as the ESP-IDF component; built on 3.3.12), with `esp_websocket_client` 1.8.0
-vendored in `arduino/third_party` (the core does not ship it). `python tools/pack_arduino.py <out>` builds the library
+vendored in `arduino/third_party` (the core does not ship it). **To use it, install it by its name:** `lib_deps =
+thingface-com/ThingFace` on PlatformIO, `ThingFace` in the Arduino IDE's Library Manager (`docs/arduino.md`). To build it from here, `python tools/pack_arduino.py <out>` builds the library
 as its own repository would hold it (`library.properties` at the root, the core inside) and checks it, pointing to the
 production (`gw-v1.thingface.com:443`, with the roots its gateway presents; `--endpoint HOST:PORT --roots FILE` for
 another cloud), with no CMake needed; the ESP8266's whole way is in `arduino/examples/Hello8266/README.md`; `python
@@ -112,7 +113,7 @@ world of the scope, as it is there (`tools/check_hello.py`). The same package is
 (`library.json` beside `library.properties`). `python tools/check_registries.py <out>` checks the three packages for
 the registries (the ESP-IDF component, the Arduino library, the PlatformIO library) with each registry's own tool
 (`compote component pack`, `arduino-lint --library-manager submit`, `pio pkg pack`) and installs each archive in an
-empty project; nothing is published from here.
+empty project; it publishes nothing.
 
 **Use the SDK's partition table.** The key (the `device_id` and the pairing) lives in the partition `devui` of the SDK's
 table, `ports/esp-idf/devui/partitions.csv`, the same for ESP-IDF, Rust, PlatformIO, `arduino-cli` and the Arduino IDE

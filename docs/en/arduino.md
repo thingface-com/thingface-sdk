@@ -1,4 +1,4 @@
-<!-- pt-BR: 9e72cac19d08c3e1 -->
+<!-- pt-BR: 21001f8b9f9a0a07 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The Arduino library
 
@@ -6,6 +6,35 @@ The `ThingFace` library (the class `DevUI`, the header `DevUI.h`) is a thin C++ 
 family on the Arduino core 3.3 (ESP-IDF 5.5) and on PlatformIO with pioarduino, and for the ESP8266 on the core 3.1.2
 ([The SDK on the ESP8266](esp8266.md), in Portuguese). Each method is one function of `devui.h`, with the same
 arguments, the same errors and the same task rules: the contract is the [C API reference](referencia/devui-h.md)'s.
+
+## Installing
+
+**PlatformIO:** put the library in the project's `lib_deps`, with the owner `thingface-com`. For an ESP32:
+
+```ini
+[env:esp32dev]
+platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.312-1/platform-espressif32.zip
+board = esp32dev
+framework = arduino
+board_build.partitions = .pio/libdeps/esp32dev/ThingFace/extras/partitions.csv
+monitor_speed = 115200
+lib_deps = thingface-com/ThingFace@^1.32.2
+```
+
+- `esp32dev`, in the path of the table, is the name of the environment (what is between brackets, after `env:`): change it in both places.
+- PlatformIO Core must be 6.2.0 or newer, as the platform asks. On Windows, run `pio` from PowerShell or cmd: the platform refuses Git Bash.
+- `pio pkg install` downloads the library, and the examples are in `.pio/libdeps/esp32dev/ThingFace/examples`. To start from `Hello`, copy its
+  `Hello.ino` and `devui_bundle.h` to `src/`.
+- On the ESP8266 the platform and the flash are others: the step by step is in the
+  [README of `Hello8266`](../arduino/examples/Hello8266/README.md), in Portuguese.
+
+**Arduino IDE:** in **Tools > Manage Libraries**, search for **ThingFace** and install the one by ThingFace. It entered the catalog on
+28/12/2026; if the search does not show it yet, download the `.zip`
+from the [library's repository](https://github.com/thingface-com/thingface-arduino) (**Code > Download ZIP**) and use **Sketch > Include Library > Add
+.ZIP Library**. The examples show up in **File > Examples > ThingFace**.
+
+In both, there is a library with a similar name, `ThingfaceClient`, which is not ours. ThingFace's already points to the production cloud. The
+SDK's repository is needed only to pack your own page ([`devui pack`](cli.md#devui-pack)) or to point to another cloud.
 
 ## The naming rule
 
@@ -118,7 +147,7 @@ product's display or page.
 The board's key lives in the `devui` partition of the SDK's table, which the library carries in the `partitions.csv` of
 each example's folder and in `extras/partitions.csv`. In the Arduino IDE, keep `partitions.csv` in the sketch's folder
 and pick **Tools > Partition Scheme > "Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)"**; on PlatformIO,
-`board_build.partitions = <the library>/extras/partitions.csv`. With the core's default table, the board makes a new
+`board_build.partitions = .pio/libdeps/<environment>/ThingFace/extras/partitions.csv`. With the core's default table, the board makes a new
 identity in the common `nvs` and warns on the serial.
 
 ## ESP32 without PSRAM

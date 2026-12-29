@@ -11,6 +11,9 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 
 ### Documentação
 
+- **A biblioteca se instala pelo nome no PlatformIO** (`thingface-com/ThingFace`) e no Arduino IDE (`ThingFace`), sem clonar o SDK:
+  [A biblioteca Arduino](arduino.md#instalar) e o passo a passo do [`Hello8266`](../arduino/examples/Hello8266/README.md). O componente do
+  ESP-IDF ainda não está no registro da Espressif.
 - [O contrato](contrato.md) diz com clareza quem lê o histórico: o convidado como administrador também lê.
 - **O histórico agora se liga no portal,** por quem edita o produto, na aba "Mensagens e histórico". Antes, era preciso pedir.
 - **Webhook com as medições do histórico:** ao criar um webhook, marque "Mandar também as medições do histórico", e a nuvem manda cada medição

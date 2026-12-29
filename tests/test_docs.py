@@ -358,9 +358,11 @@ class Site(unittest.TestCase):
             for href in p.links:
                 with self.subTest(page=os.path.relpath(path, self.tree), href=href):
                     if href.startswith("https://"):
-                        # the page library's public repository (docs/aparencia.md: its simulator), and nothing else
+                        # the page library's public repository (docs/aparencia.md: its simulator), the Arduino library's
+                        # (docs/arduino.md: its .zip), and nothing else
                         self.assertTrue(href.startswith(devui_docs.REPO_URL + "/") or "github.com/thingface-com" not in href
-                                        or href == "https://github.com/thingface-com/thingface-js")
+                                        or href in ("https://github.com/thingface-com/thingface-js",
+                                                    "https://github.com/thingface-com/thingface-arduino"))
                         continue
                     self.assertNotRegex(href, r"\.md(#|$)")  # every page of the site is .html
                     target, _, frag = href.partition("#")
