@@ -1,4 +1,4 @@
-<!-- pt-BR: c159e540043e09e5 -->
+<!-- pt-BR: 1dc5d744b05b0838 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The confirmation levels
 
@@ -45,8 +45,9 @@ if (asks_the_state(m)) {
 ## What an error means
 
 - **`TIMEOUT` does not prove nothing was done.** The request may have been applied and the answer lost in a drop.
-  Or it may be applied later: a board that loses power or Wi-Fi without closing the connection still shows as "Online" for
-  75 to 105 s, and meanwhile the commands end in `TIMEOUT`. If it comes back soon, it may carry out what was on the way.
+  A board that loses power or Wi-Fi without closing the connection still shows as "Online" for 75 to 105 s with the
+  interface open (and for up to 255 s with nobody on it), and meanwhile the commands end in `TIMEOUT`. If it comes back on
+  the same connection, the SDK drops what was on the way for more than 10 s (Expired, below); what came before that is carried out.
   That is why the page shows the board's **state**, not the echo of what it sent: after a drop, the state the board
   sends when the session reopens says what holds.
 - **Expired (4408):** a message waited more than 10 s in the relay's queue, or the device read it more than 10 s old.

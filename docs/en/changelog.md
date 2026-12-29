@@ -1,4 +1,4 @@
-<!-- pt-BR: f4cf8011ed5189dc -->
+<!-- pt-BR: 9e8f6436fda1bb50 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -13,6 +13,8 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
 
 ### Documentation
 
+- [What an error means](confirmacao.md#what-an-error-means): for how long a board that dropped still shows as "Online", with and without the interface
+  open, and what becomes of a command that was on the way.
 - **The library installs by its name on PlatformIO** (`thingface-com/ThingFace`) and in the Arduino IDE (`ThingFace`), without cloning the SDK:
   [The Arduino library](arduino.md#installing) and the step by step of [`Hello8266`](../arduino/examples/Hello8266/README.md), in Portuguese.
   The ESP-IDF component is not in Espressif's registry yet.

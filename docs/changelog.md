@@ -11,6 +11,8 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 
 ### Documentação
 
+- [O que um erro quer dizer](confirmacao.md#o-que-um-erro-quer-dizer): por quanto tempo uma placa que caiu ainda aparece "Online", com e sem a
+  interface aberta, e o que acontece com o comando que ficou no caminho.
 - **A biblioteca se instala pelo nome no PlatformIO** (`thingface-com/ThingFace`) e no Arduino IDE (`ThingFace`), sem clonar o SDK:
   [A biblioteca Arduino](arduino.md#instalar) e o passo a passo do [`Hello8266`](../arduino/examples/Hello8266/README.md). O componente do
   ESP-IDF ainda não está no registro da Espressif.
