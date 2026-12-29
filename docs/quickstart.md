@@ -69,12 +69,24 @@ cd thingface-sdk/examples/led
 Todos os comandos daqui em diante rodam **dentro de `examples/led`**, no terminal com o ESP-IDF carregado.
 
 **Num projeto seu, sem clonar o SDK:** o SDK também é um componente do ESP-IDF, `thingface/devui` (o pacote do ESP
-Component Registry; os exemplos não vêm nele, por isso este guia clona o repositório). Depois da publicação no
-Registry, `idf.py add-dependency "thingface/devui"`, na pasta do projeto, o acrescenta ao `main/idf_component.yml`; até
-lá, com o arquivo do pacote (`devui_<versão>.tgz`) desempacotado numa pasta, a dependência `thingface/devui` do
-`main/idf_component.yml` aponta para ela com `override_path`. Nos dois casos, o projeto precisa, como o
-`sdkconfig.defaults` deste exemplo, da tabela de partições do SDK (o `partitions.csv` do componente). O perfil de
-confiança não precisa de linha nenhuma: o padrão do componente é o de produto (release), que leva a placa ao serviço.
+Component Registry; os exemplos não vêm nele, por isso este guia clona o repositório). Na pasta do projeto:
+
+```
+idf.py add-dependency "thingface/devui"
+```
+
+O comando o acrescenta ao `main/idf_component.yml`, e a próxima compilação o baixa. Para a atualização remota, faça o
+mesmo com `thingface/devui_ota` ([Atualização remota](ota.md)). O projeto precisa ainda da tabela de partições do SDK,
+que vem no componente; no `sdkconfig.defaults`:
+
+```
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="managed_components/thingface__devui/partitions.csv"
+```
+
+O perfil de confiança não precisa de linha nenhuma: o padrão do componente é o de produto (release), que leva a placa ao
+serviço.
 
 ## 3. Achar a porta serial da placa
 

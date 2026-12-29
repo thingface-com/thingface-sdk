@@ -13,9 +13,9 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 
 - [O que um erro quer dizer](confirmacao.md#o-que-um-erro-quer-dizer): por quanto tempo uma placa que caiu ainda aparece "Online", com e sem a
   interface aberta, e o que acontece com o comando que ficou no caminho.
-- **A biblioteca se instala pelo nome no PlatformIO** (`thingface-com/ThingFace`) e no Arduino IDE (`ThingFace`), sem clonar o SDK:
-  [A biblioteca Arduino](arduino.md#instalar) e o passo a passo do [`Hello8266`](../arduino/examples/Hello8266/README.md). O componente do
-  ESP-IDF ainda não está no registro da Espressif.
+- **O SDK se instala pelo nome no PlatformIO** (`thingface-com/ThingFace`), no Arduino IDE (`ThingFace`) e no ESP-IDF, sem clonar o repositório:
+  [A biblioteca Arduino](arduino.md#instalar) e o passo a passo do [`Hello8266`](../arduino/examples/Hello8266/README.md). No
+  ESP-IDF, `idf.py add-dependency "thingface/devui"` ([Quickstart](quickstart.md#2-pegar-o-exemplo)).
 - [O contrato](contrato.md) diz com clareza quem lê o histórico: o convidado como administrador também lê.
 - **O histórico agora se liga no portal,** por quem edita o produto, na aba "Mensagens e histórico". Antes, era preciso pedir.
 - **Webhook com as medições do histórico:** ao criar um webhook, marque "Mandar também as medições do histórico", e a nuvem manda cada medição

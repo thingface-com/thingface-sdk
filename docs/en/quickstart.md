@@ -1,4 +1,4 @@
-<!-- pt-BR: 52c2dc0629dcb8f2 -->
+<!-- pt-BR: d0e91286207d7ab4 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # From zero to the LED on the page
 
@@ -74,12 +74,24 @@ cd thingface-sdk/examples/led
 Every command from here on runs **inside `examples/led`**, in the terminal with ESP-IDF loaded.
 
 **In a project of your own, without cloning the SDK:** the SDK is also an ESP-IDF component, `thingface/devui` (the
-ESP Component Registry's package; the examples do not come in it, which is why this guide clones the repository).
-Once it is published in the Registry, `idf.py add-dependency "thingface/devui"`, in the project's folder, adds it to
-`main/idf_component.yml`; until then, with the package's archive (`devui_<version>.tgz`) unpacked in a folder, the
-`thingface/devui` dependency of `main/idf_component.yml` points to it with `override_path`. Either way, the project
-needs, as this example's `sdkconfig.defaults` has, the SDK's partition table (the component's `partitions.csv`). The
-trust profile needs no line: the component's default is the product's one (release), which takes the board to the
+ESP Component Registry's package; the examples do not come in it, which is why this guide clones the repository). In
+the project's folder:
+
+```
+idf.py add-dependency "thingface/devui"
+```
+
+The command adds it to `main/idf_component.yml`, and the next build downloads it. For the remote update, do the same
+with `thingface/devui_ota` ([Remote update](ota.md)). The project also needs the SDK's partition table, which comes in
+the component; in `sdkconfig.defaults`:
+
+```
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="managed_components/thingface__devui/partitions.csv"
+```
+
+The trust profile needs no line: the component's default is the product's one (release), which takes the board to the
 service.
 
 ## 3. Find the board's serial port

@@ -6,9 +6,9 @@ para a flash por `devui_add_bundle(web)` no `main/CMakeLists.txt`; como o `DEVUI
 SDK usa o que o build embutiu.
 
 **O SDK entra só pela dependência declarada** (`main/idf_component.yml`, `thingface/devui`), sem
-`EXTRA_COMPONENT_DIRS`: é o projeto que consome o componente como o ESP Component Registry o publicaria. Até a
-publicação (F2), o `override_path` aponta para o componente deste repositório; um app próprio fica só com o nome e a
-versão.
+`EXTRA_COMPONENT_DIRS`: é o projeto que consome o componente como o ESP Component Registry o publica. Aqui o
+`override_path` aponta para o componente deste repositório, para o exemplo compilar a versão em que ele está; um app
+próprio fica só com o nome e a versão.
 
 ## Compilar
 
