@@ -1,16 +1,16 @@
-<!-- pt-BR: 89f97c0d062604df -->
+<!-- pt-BR: 144b520db40f1f67 -->
 # From JSON to the contract
 
-This guide takes a product that sends JSON with `devui_broadcast` to the [contract](contrato.md), without stopping any board. JSON stays, with no
-end date: migrate only what gains from it.
+This guide takes a product that sends JSON with `devui_broadcast` to the [contract](contrato.md), without stopping any board. JSON will be
+discontinued after every board that uses it is updated; until then, they keep working.
 
-## Is it worth it?
+## When to migrate
 
 | Your board | Advice |
 |---|---|
-| uses mobile data | migrate: the board sends only the values that changed |
-| writes measurements to the [database](banco-de-dados.md) from time to time, for a chart | migrate: the history of the contract keeps, gathers and sends again by itself |
-| sends few messages, over Wi-Fi | it can stay in JSON |
+| uses mobile data | now: the board sends only the values that changed |
+| writes measurements to the [database](banco-de-dados.md) from time to time, for a chart | now: the history of the contract keeps, gathers and sends again by itself |
+| sends few messages, over Wi-Fi | the next time you change the firmware |
 | uses the vault mode | the screen works with the contract; the history does not |
 
 On the test ESP8266, with 7 fields, a sample every 5 s and the screen closed, the history in packets of 1 minute used 83% less data than the same

@@ -278,7 +278,7 @@ typedef struct {
 
 /* One WebSocket client, the context of its handler: the frame it is assembling is its own, so a client being torn
  * down never writes into the buffer of the next one. */
-typedef struct {
+typedef struct client {
     esp_websocket_client_handle_t h;
     esp_transport_handle_t ssl; /* the transports are the SDK's (ext_transport): it reaches the socket for TCP_NODELAY */
     esp_transport_handle_t ws;
@@ -293,6 +293,7 @@ typedef struct {
     uint16_t close_code;        /* sent by the closer task; 0 = just destroy */
     TaskHandle_t notify;        /* told by the closer task once the close returned (the factory reset waits for it) */
     volatile TaskHandle_t task; /* its WebSocket task, set by that task at WEBSOCKET_EVENT_BEGIN */
+    struct client *next;        /* in s.silent */
 } client_t;
 
 typedef struct {
@@ -455,6 +456,10 @@ static struct {
     uint8_t closers;
     bool stop_owed;
     int64_t stop_at; /* when the owed STOPPED started waiting (esp_timer_get_time) */
+    /* the clients gone silent that found no memory for their closer task (drop_silent), counted in closers; and when they
+     * try again; the SDK's task's */
+    client_t *silent;
+    int64_t silent_at;
     /* LAST_DROP of the HELLO (spec §6.2.1, P61): the OFFLINE of the last connection that was online since boot (0 and
      * 0: none yet); the SDK's task's, as the HELLO */
     uint8_t last_drop;
@@ -1663,6 +1668,18 @@ static void stop_owed_check(void)
     }
 }
 
+/* Everything of a client, once its WebSocket task ended: destroy waits for it. */
+static void client_free(client_t *c)
+{
+    esp_websocket_client_destroy(c->h);
+    esp_transport_destroy(c->ws); /* the client never destroys an ext_transport; the WebSocket's parent goes after it */
+    esp_transport_destroy(c->ssl);
+    mbedtls_x509_crt_free(&c->roots); /* already emptied by the IDF after a handshake: then a no-op */
+    free(c->rx);
+    free(c->frag);
+    free(c);
+}
+
 static void closer_task(void *arg)
 {
     client_t *c = (client_t *)arg;
@@ -1673,38 +1690,64 @@ static void closer_task(void *arg)
     if (c->notify != NULL) {
         xTaskNotifyGive(c->notify); /* the factory reset erases the key only now */
     }
-    esp_websocket_client_destroy(c->h);
-    esp_transport_destroy(c->ws); /* the client never destroys an ext_transport; the WebSocket's parent goes after it */
-    esp_transport_destroy(c->ssl);
-    mbedtls_x509_crt_free(&c->roots); /* already emptied by the IDF after a handshake: then a no-op */
-    free(c->rx);
-    free(c->frag);
-    free(c);
+    client_free(c);
     closer_done();
     vTaskDelete(NULL);
 }
 
-static void drop_ws(uint16_t close_code)
+/* The current client, no longer current: from here on a closer is owed to it. */
+static client_t *cur_out(uint16_t close_code)
 {
     client_t *c = s.cur;
-    if (c == NULL) {
-        return;
+    if (c != NULL) {
+        s.cur = NULL;
+        c->close_code = close_code;
+        taskENTER_CRITICAL(&s_lock);
+        s.closers++;
+        taskEXIT_CRITICAL(&s_lock);
     }
-    s.cur = NULL;
-    c->close_code = close_code;
-    taskENTER_CRITICAL(&s_lock);
-    s.closers++;
-    taskEXIT_CRITICAL(&s_lock);
-    if (xTaskCreate(closer_task, "devui_drop", 3072, c, 4, NULL) != pdPASS) {
+    return c;
+}
+
+static bool closer_start(client_t *c)
+{
+    return xTaskCreate(closer_task, "devui_drop", 3072, c, 4, NULL) == pdPASS;
+}
+
+static void drop_ws(uint16_t close_code)
+{
+    client_t *c = cur_out(close_code);
+    if (c != NULL && !closer_start(c)) {
         bool paused = wdt_pause(); /* destroy waits for the WebSocket task, without limit if it is stuck */
-        esp_websocket_client_destroy(c->h); /* no memory for the task: the slow way */
+        client_free(c); /* no memory for the task: the slow way */
         wdt_resume(paused);
-        esp_transport_destroy(c->ws);
-        esp_transport_destroy(c->ssl);
-        mbedtls_x509_crt_free(&c->roots);
-        free(c->rx);
-        free(c);
         closer_done(); /* done here, before EV_STOP reads s.closers: its STOPPED goes out at once */
+    }
+}
+
+/* The clients gone silent that still have no closer: a try a second. */
+static void silent_turn(void)
+{
+    while (s.silent != NULL && esp_timer_get_time() >= s.silent_at) {
+        client_t *c = s.silent, *next = c->next; /* read before: the closer may have freed c when closer_start returns */
+        if (!closer_start(c)) {
+            s.silent_at = esp_timer_get_time() + 1000000;
+            return;
+        }
+        s.silent = next;
+    }
+}
+
+/* The current client, whose WebSocket task may be stuck for good (watch_ws): destroy could never return, so it is never
+ * called in the SDK's task. With no memory for the closer, the client waits for it in s.silent. */
+static void drop_silent(void)
+{
+    client_t *c = cur_out(0);
+    if (c != NULL) {
+        c->next = s.silent;
+        s.silent = c;
+        s.silent_at = 0;
+        silent_turn();
     }
 }
 
@@ -3704,8 +3747,11 @@ static void handle(ev_t *e, uint32_t conn)
     wdt_feed(); /* one event done: the next one starts the watchdog's time again */
 }
 
-/* A WebSocket task silent for too long is stuck (T4.5): its client is abandoned, never destroyed (destroy would wait
- * for that task forever), and the core reconnects. The product keeps running; the stuck task's memory is lost. */
+/* A connection silent for too long: the cloud or the network stopped answering, or the WebSocket task is stuck (T4.5).
+ * The core reconnects and the product keeps running; the client is destroyed apart (drop_silent). In the first
+ * case its memory comes back (measured on the ESP32 on 30/12/2026, within about a second; until 1.32.2 the client was
+ * abandoned, and each time cost ~6 KB until the restart). With a task stuck for good, its memory and the closer's stay
+ * lost, and each devui_stop after it takes the whole DEVUI_ESP_STOP_WAIT_MAX_MS to tell STOPPED. */
 static void watch_ws(void)
 {
     int64_t now = esp_timer_get_time() / 1000;
@@ -3714,7 +3760,7 @@ static void watch_ws(void)
     }
     ESP_LOGW(TAG, "a task do WebSocket não dá sinal há %lld ms: conexão abandonada", (long long)(now - s.last_event_ms));
     why(DEVUI_OFFLINE_SILENT, 0);
-    s.cur = NULL;
+    drop_silent();
     report_closed(0);
 }
 
@@ -3770,6 +3816,7 @@ static void task(void *arg)
             }
         }
         drain_app();
+        silent_turn(); /* after a devui_stop too: the STOPPED it owes waits for them */
         stop_owed_check();
         if (s.running) {
             if (s.lost_gen != 0 && s.lost_gen == s.gen && s.cur != NULL) {

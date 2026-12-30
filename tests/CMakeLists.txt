@@ -345,6 +345,11 @@ if(Python3_FOUND)
     add_test(NAME partitions COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_partitions.py)
     # every event the ESP-IDF port queues has its case in handle(), per build (test of 31/10: devui_local's had none)
     add_test(NAME port_events COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_port_events.py)
+    # how that port lets go of a connection, its own functions over an ESP-IDF of the test: all the memory comes back, and the
+    # SDK's task never waits for a WebSocket task that is stuck
+    add_test(NAME port_drop COMMAND ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}"
+             ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_port_drop.py)
+    set_tests_properties(port_drop PROPERTIES SKIP_RETURN_CODE 77)
     # the SDK as a component of the Registry (F1 T2.14): the package and the check of the build's lock
     add_test(NAME component COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_check_lock.py)
     # the SDK's version (P86): the same number in every place and the changelog by version (tools/check_version.py),

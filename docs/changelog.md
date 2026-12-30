@@ -7,7 +7,13 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
-## Ainda sem versão
+## 1.32.3 (30/12/2026), protocolo 1.2
+
+- **ESP32: uma conexão que fica muda não gasta mais memória.** Quando a nuvem ou a rede paravam de responder sem fechar a conexão, a placa
+  reconectava sozinha, mas a memória da conexão antiga não voltava: cerca de 6 KB por vez, até reiniciar. Uma placa ligada há muito tempo numa rede
+  instável podia ficar sem memória. Agora ela volta, segundos depois da troca. Vale para o ESP-IDF e para o Arduino, em toda a família
+  ESP32, e o defeito está em todas as versões até a 1.32.2. O ESP8266 e o computador não o têm.
+  - Uma queda com a placa quase sem memória também podia deixar para trás uma mensagem que chegava em partes. Também corrigido.
 
 ### Documentação
 
@@ -42,8 +48,7 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 - **[O contrato da tela e do histórico](contrato.md), com `devui_publish`** (`DevUI.publish` no Arduino), no ESP32, no ESP8266 e no
   computador. O firmware preenche um struct, e o SDK manda sozinho só o que mudou, em binário, sem os nomes dos campos. O mesmo contrato
   pode dizer quais valores viram **histórico**: a placa guarda as amostras até a nuvem confirmar. O histórico só funciona quando a nuvem o liga no
-  produto; sem isso, a tela funciona e as amostras esperam. **O JSON continua, sem data para acabar,** e um firmware que não chama
-  `devui_publish` segue igual.
+  produto; sem isso, a tela funciona e as amostras esperam. Um firmware que não chama `devui_publish` segue igual, em JSON.
 - **Funções novas:** `devui_publish`, `devui_time_ms` (a hora da nuvem), `devui_history_status`, `devui_history_flush` e
   `devui_history_give`; e os eventos `DEVUI_EV_HISTORY_SAMPLE`, `DEVUI_EV_HISTORY_WANT` e `DEVUI_EV_HISTORY_STORED`, para quem guarda as
   amostras no próprio programa.

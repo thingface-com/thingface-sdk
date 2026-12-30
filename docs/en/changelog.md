@@ -1,4 +1,4 @@
-<!-- pt-BR: 02e31060aa2bd7ee -->
+<!-- pt-BR: 634b6581a172b706 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -9,7 +9,13 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
-## Not versioned yet
+## 1.32.3 (30/12/2026), protocol 1.2
+
+- **ESP32: a connection that goes silent no longer costs memory.** When the cloud or the network stopped answering without closing the connection, the
+  board reconnected by itself, but the memory of the old connection did not come back: about 6 KB each time, until a restart. A board on for a long
+  time on an unstable network could run out of memory. Now it comes back, seconds after the switch. This is for ESP-IDF and Arduino, on the whole
+  ESP32 family, and the defect is in every version up to 1.32.2. The ESP8266 and the computer do not have it.
+  - A drop with the board almost out of memory could also leave behind a message that was arriving in parts. Fixed too.
 
 ### Documentation
 
@@ -47,8 +53,7 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
 - **[The contract of the screen and the history](contrato.md), with `devui_publish`** (`DevUI.publish` on Arduino), on the ESP32, on the ESP8266 and
   on a computer. The firmware fills a struct, and the SDK sends by itself only what changed, in binary, without the names of the fields. The same
   contract may say which values become **history**: the board keeps the samples until the cloud confirms them. The history only works once the cloud turns
-  it on in the product; without that, the screen works and the samples wait. **JSON goes on, with no date to end,** and a firmware that does not call
-  `devui_publish` stays the same.
+  it on in the product; without that, the screen works and the samples wait. A firmware that does not call `devui_publish` stays the same, in JSON.
 - **New functions:** `devui_publish`, `devui_time_ms` (the cloud's time), `devui_history_status`, `devui_history_flush` and
   `devui_history_give`; and the events `DEVUI_EV_HISTORY_SAMPLE`, `DEVUI_EV_HISTORY_WANT` and `DEVUI_EV_HISTORY_STORED`, for whoever keeps the
   samples in the program itself.

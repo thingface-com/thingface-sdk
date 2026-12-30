@@ -1,7 +1,7 @@
-## The SDK by its declared dependency only (F1 T2.14). Until it is published in the ESP Component Registry (F2), the
+## The SDK by its declared dependency only (F1 T2.14). It is in the ESP Component Registry; here the
 ## override_path takes the component of this repository; an app of its own keeps only the name and the version.
 dependencies:
   idf: ">=5.5"
   thingface/devui:
-    version: "1.32.2"
+    version: "1.32.3"
     override_path: "../../../ports/esp-idf/devui"

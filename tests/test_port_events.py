@@ -353,7 +353,8 @@ class ResetOrder(unittest.TestCase):
             src = strip_comments(f.read())
         self.assertNotIn("esp_websocket_client_destroy", self.body(src, "t_close"))
         closer = self.body(src, "closer_task")
-        self.in_order(closer, "esp_websocket_client_close", "esp_websocket_client_destroy")
+        self.in_order(closer, "esp_websocket_client_close", "client_free(c)")
+        self.assertIn("esp_websocket_client_destroy", self.body(src, "client_free"))
 
 
 class ReadOnlyReply(ResetOrder):

@@ -1,15 +1,15 @@
 # Passar do JSON para o contrato
 
-Este guia leva um produto que manda JSON por `devui_broadcast` para o [contrato](contrato.md), sem parar nenhuma placa. O JSON continua
-valendo, sem data para acabar: migre só o que ganha com isso.
+Este guia leva um produto que manda JSON por `devui_broadcast` para o [contrato](contrato.md), sem parar nenhuma placa. O JSON será
+descontinuado depois que todas as placas que o usam forem atualizadas; até lá, elas continuam funcionando.
 
-## Vale a pena?
+## Quando migrar
 
 | Sua placa | Recomendação |
 |---|---|
-| usa dados móveis | migre: a placa manda só os valores que mudaram |
-| grava medições de tempos em tempos no [banco de dados](banco-de-dados.md) para fazer gráfico | migre: o histórico do contrato guarda, junta e reenvia sozinho |
-| manda poucas mensagens, por Wi-Fi | pode ficar em JSON |
+| usa dados móveis | já: a placa manda só os valores que mudaram |
+| grava medições de tempos em tempos no [banco de dados](banco-de-dados.md) para fazer gráfico | já: o histórico do contrato guarda, junta e reenvia sozinho |
+| manda poucas mensagens, por Wi-Fi | na próxima vez que mexer no firmware |
 | usa o modo cofre | a tela funciona no contrato; o histórico, não |
 
 No ESP8266 de teste, com 7 campos, leitura a cada 5 s e a tela fechada, o histórico em pacotes de 1 minuto gastou 83% menos dados do que o mesmo

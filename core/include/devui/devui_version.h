@@ -7,7 +7,7 @@ extern "C" {
 
 #define DEVUI_VERSION_MAJOR 1
 #define DEVUI_VERSION_MINOR 32
-#define DEVUI_VERSION_PATCH 2
+#define DEVUI_VERSION_PATCH 3
 
 /* SDK version as "MAJOR.MINOR.PATCH". The string is static and never freed. */
 const char *devui_version(void);

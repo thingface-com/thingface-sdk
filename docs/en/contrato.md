@@ -1,4 +1,4 @@
-<!-- pt-BR: bba3d83adcfe4518 -->
+<!-- pt-BR: 65cfb8297a09fc69 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The contract of the screen and the history
 
@@ -320,8 +320,8 @@ Above that none of the pages gets the screen until one of them closes, and the b
 
 ## Compatibility
 
-**JSON goes on, with no date to end.** Updating the SDK changes nothing: the contract only starts when the firmware calls
-`devui_publish`. Boards in JSON and boards with a contract live side by side in one product.
+**In a new project, use the contract.** JSON will be discontinued, and only after every board that uses it is updated: until then, they keep
+working. Updating the SDK changes nothing: the contract only starts when the firmware calls `devui_publish`. Boards in JSON and boards with a contract live side by side in one product.
 
 | Board | Cloud | What happens |
 |---|---|---|

@@ -1,6 +1,6 @@
 [package]
 name = "devui-pc"
-version = "1.32.2"
+version = "1.32.3"
 edition = "2021"
 rust-version = "1.82"
 publish = false # taken from the repository: thingface-sdk = the C and this crate, one version

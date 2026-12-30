@@ -314,8 +314,8 @@ Acima disso nenhuma das páginas recebe a tela até uma delas fechar, e o log da
 
 ## Compatibilidade
 
-**O JSON continua, sem data para acabar.** Atualizar o SDK não muda nada: o contrato só começa a valer quando o firmware chama
-`devui_publish`. Placas em JSON e placas com contrato convivem no mesmo produto.
+**Em projeto novo, use o contrato.** O JSON será descontinuado, e só depois que todas as placas que o usam forem atualizadas: até lá, elas continuam
+funcionando. Atualizar o SDK não muda nada: o contrato só começa a valer quando o firmware chama `devui_publish`. Placas em JSON e placas com contrato convivem no mesmo produto.
 
 | Placa | Nuvem | O que acontece |
 |---|---|---|
