@@ -1,4 +1,4 @@
-<!-- pt-BR: fdafdf33825f5f58 -->
+<!-- pt-BR: 68f38fc231e6932c -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Files: the board sends a file to the cloud
 
@@ -203,7 +203,7 @@ another tab with `window.open`, which goes through the portal's confirmation.
 ## What the cloud does not do
 
 - **No end-to-end encryption.** The file is kept as the board sent it, even for a product in
-  [vault mode](quickstart.md). Whoever needs secrecy encrypts the file in the app before sending it.
+  vault mode. Whoever needs secrecy encrypts the file in the app before sending it.
 - **No check of the content.** The cloud does not read the bytes. The SHA-256 the SDK computes and declares at the end
   is kept with the file, for whoever downloads it to check; if the file changed on the board between two halves of a
   resumed upload, that hash is what shows it.

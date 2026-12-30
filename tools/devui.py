@@ -14,10 +14,12 @@ Usage:
     devui.py tables get --project-key pk_... [the same options]
     devui.py fetch push <destinos.json> --project-key pk_... [--key-file FILE] [--api URL] [--timeout S]
     devui.py fetch get --project-key pk_... [the same options]
-    devui.py contract check <contract.json> [...]
-    devui.py contract gen <contract.json> [...] [--c OUT.h] [--js OUT.js] [--check]
+    devui.py contract check <contract.json> [...]                     `schema` is the name of now: the same actions
+    devui.py contract gen <contract.json> [...] [--c OUT.h] [--js OUT.js] [--ts OUT.d.ts]
+                    [--rust OUT.rs] [--check]
+    devui.py contract next <schema.json>                              of a schema (`format` 2)
     devui.py contract push <contract.json> --project-key pk_... [the same options]
-    devui.py contract get --project-key pk_... [--name NAME --version V] [the same options]
+    devui.py contract get --project-key pk_... [--name NAME --version V [--out FILE]] [the same options]
     devui.py contract set --name NAME --project-key pk_... [--device ID] [--screen KEY=VALUE] [--history KEY=VALUE]
                      [--defaults] [the same options]
     devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [--version V] [--security-version N]
@@ -118,11 +120,23 @@ when a file is not what the contracts give now. The other three talk to the clou
 credential) and exit codes as `tables`: `contract push` checks the file here and registers that version, for good (PUT
 <api>/v1/products/<project_key>/contracts/<name>/<version>, the file as it is in the body: 201 created, 200 already there;
 409 contract_version_taken when that number has another content: raise "version"); `contract get` prints the product's
-contracts, or one version's source, ready for `gen`; `contract set` changes the rates in force, of the product or of
+contracts, or one version's source, ready for `gen` (--out writes it to a file); `contract set` changes the rates in force, of the product or of
 one device (--device), with no new firmware (PUT .../contracts/<name>/rates): --screen every=5s, --screen alive=1min,
 --history send.time=5min, --history live=false, each repeated as needed. The values given are the whole adjustment, not an
 addition to the one before; --defaults leaves none, back to the contract's. The cloud checks them together with
 the contract's and the product's (422 with the spec's code).
+
+**The schema, `format` 2 of the same file (thingface-hub docs/protocol/contrato-2.md).** `devui schema` is the new name of
+`devui contract`; both take the same actions. The person edits one file (casa.json), and the versions already published
+are beside it, frozen, in esquema/<name>.v<N>.json: `push` leaves the copy there, and `check`, `gen` and `push` read them
+all, with no need to name them. A version of `format` 1 of the same contract may be there too. The file with the number
+of a copy and anything else changed is exit code 2, with nothing written nor sent: `contract next` gives the file the next
+number, with no other byte changed. The unit and the label are out of the hash, and even so a published version never
+changes, not in one of them: the cloud refuses it (409), and so does the CLI, before. Only how the same thing is written may
+be another: the spaces, the order of the keys, a default in full. `check` adds the sizes of the requests, replies and
+actions; `gen` writes --js and --ts, the module and its types, with every version, and, of the highest one, the code of the
+board: --c (casa.h, in C and C++) and --rust (casa.rs: tools/devui_contract_rust.py). A cloud that does not take
+the `format` 2 yet refuses the `push` (exit code 5), and no copy is left.
 
 **The product's firmware (OTA, T38.5; D-OTA20 of thingface-hub's OTA proposal).** With the same key (or the OIDC's
 credential) and no second factor, `firmware publish <app.bin> --chip CHIP` sends the raw app image (the IDF's
@@ -232,11 +246,12 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import devui_contract  # noqa: E402
+import devui_contract_rust  # noqa: E402
 import devui_pack  # noqa: E402
 import devui_sign  # noqa: E402
 
 # The SDK's version (core/include/devui/devui_version.h; tests/test_devui_cli.py keeps them equal)
-VERSION = "1.32.3"
+VERSION = "1.33.0"
 USER_AGENT = (f"devui-cli/{VERSION} (python/{platform.python_version()}; {sys.platform}; "
               "+https://github.com/thingface-com/thingface-sdk)")
 DEFAULT_API = "https://api.thingface.com"
@@ -892,17 +907,101 @@ def fetch_get(a):
     return OK
 
 
+def refused_text(*sources):
+    return ("esquema" if any(isinstance(x, dict) and x.get("format") == 2 for x in sources) else "contrato") + " recusado"
+
+
 def read_contract(path):
     """(the contract normalized, the file's bytes); Fail(USAGE) naming the file, the field, the reason and the code."""
+    src = None
     try:
         with open(path, "rb") as f:
             raw = f.read(devui_contract.MAX_FILE + 1)
     except OSError as e:
         raise Fail(USAGE, f"não li {path}: {e.strerror or e}")
     try:
-        return devui_contract.normalize(devui_contract.parse(raw)), raw
+        src = devui_contract.parse(raw)
+        return devui_contract.normalize_any(src), raw
     except devui_contract.ContractError as e:
-        raise Fail(USAGE, f"contrato recusado: {path}: {e}")
+        raise Fail(USAGE, f"{refused_text(src)}: {path}: {e}")
+
+
+# The published versions of a schema (`format` 2): frozen copies beside the file the person edits
+COPIES = "esquema"
+
+
+def copy_name(c):
+    return f"{c['name']}.v{c['version']}.json"
+
+
+def is_copy(path, c):
+    """The file is itself one of the copies, as when a CI pushes them to another product."""
+    return (os.path.basename(path), os.path.basename(os.path.dirname(os.path.abspath(path)))) == (copy_name(c), COPIES)
+
+
+def how_to_get(name, version, copy):
+    """The command that brings a published version back, whole: a redirection of the shell may write it in UTF-16."""
+    return f"devui schema get --name {name} --version {version} --project-key pk_... --out {quoted(copy)}"
+
+
+def copies_folder(path, c):
+    return os.path.dirname(path) if is_copy(path, c) else os.path.join(os.path.dirname(path), COPIES)
+
+
+def published(path, c):
+    """{version: (contract, bytes, path)} of the copies of this schema beside the file; none of a `format` 1."""
+    folder, out = copies_folder(path, c), {}
+    try:
+        names = sorted(os.listdir(folder or ".")) if c["format"] == 2 else []
+    except OSError:  # no folder: nothing published yet
+        names = []
+    for n in names:
+        m = re.fullmatch(re.escape(c["name"]) + r"\.v([1-9][0-9]{0,4})\.json", n)
+        if m:
+            where = os.path.join(folder, n)
+            copy, raw = read_contract(where)
+            if copy_name(copy) != n:
+                raise Fail(USAGE, f"{where} traz {contract_name_text(copy)}: a cópia de uma versão publicada não se edita nem "
+                                  f"muda de nome; traga de volta a original, do git ou com {how_to_get(c['name'], m[1], where)}")
+            out[copy["version"]] = (copy, raw, where)
+    return out
+
+
+def quoted(path):
+    """A path inside a command to copy: with /, which every shell of the Windows takes, and Git Bash takes nothing else."""
+    path = path.replace(os.sep, "/")
+    return f'"{path}"' if " " in path else path
+
+
+def every_version(paths, done):
+    """[(contract, bytes, path)] of every version, sorted: the files given and, of a schema, the copies of what was published;
+    and the numbers of these. Fail(USAGE) when they do not agree, or a file changed what was published."""
+    given = [(*read_contract(p), p) for p in paths]
+    copies = {}
+    for c, _, path in given:
+        copies.update(published(path, c))
+    for c, raw, path in given:
+        v = c["version"]
+        if v not in copies or copies[v][0]["name"] != c["name"]:
+            continue
+        what = None
+        if devui_contract.digest(copies[v][0]) != devui_contract.digest(c):
+            what = f"{path} mudou"
+        else:  # the cloud takes neither one of these, which the hash does not have (contrato-2.md §6)
+            old, new = (devui_contract.notes(devui_contract.parse(x)) for x in (copies[v][1], raw))
+            where = next((at for (at, a), (_, b) in zip(old, new) if a != b), None)
+            if where:
+                what = f"em {path} mudou {where}"
+        if what:
+            raise Fail(USAGE, f"{what}, mas a versão {v} já foi publicada: rode devui schema next {quoted(path)} para "
+                              f"criar a versão {max(copies) + 1} com o que você mudou; nada foi {done}")
+    numbers = {c["version"] for c, _, _ in given}
+    versions = given + [x for v, x in copies.items() if v not in numbers]
+    try:
+        devui_contract.check_versions([c for c, _, _ in versions])
+    except devui_contract.ContractError as e:
+        raise Fail(USAGE, f"{refused_text(*[c for c, _, _ in versions])}: {e}")
+    return sorted(versions, key=lambda x: x[0]["version"]), sorted(copies)
 
 
 def contract_name_text(c):
@@ -910,30 +1009,43 @@ def contract_name_text(c):
 
 
 def contract_check(a):
-    contracts = [read_contract(p)[0] for p in a.files]
-    try:
-        contracts = devui_contract.check_versions(contracts)
-    except devui_contract.ContractError as e:
-        raise Fail(USAGE, f"contrato recusado: {e}")
-    for c in contracts:
-        print(f"devui contract: {contract_name_text(c)}: válido, hash {devui_contract.digest(c)}")
-        for line in devui_contract.account(c, pt=True):
+    versions, copies = every_version(a.files, "gravado")
+    for c in (c for c, _, path in versions if path in a.files):
+        print(f"devui {a.cmd}: {contract_name_text(c)}: válido, hash {devui_contract.digest(c)}")
+        for line in devui_contract.account(c, pt=True) + (devui_contract.messages_account(c) if c["format"] == 2 else []):
             print(f"  {line}")
+    if copies:
+        print(f"devui {a.cmd}: já publicadas, com a cópia em {COPIES}/: {', '.join(str(v) for v in copies)}")
     return OK
 
 
 def contract_gen(a):
-    """The two generated files. Everything is checked and made before the first one is written."""
-    if a.c is None and a.js is None:
-        raise Fail(USAGE, "diga o que gerar: --c ARQUIVO.h, --js ARQUIVO.js ou os dois")
-    contracts = [read_contract(p)[0] for p in a.files]
+    """The generated files. Everything is checked and made before the first one is written."""
+    if a.c is None and a.js is None and a.ts is None and a.rust is None:
+        raise Fail(USAGE, "diga o que gerar: --c ARQUIVO.h, --js ARQUIVO.js ou os dois; de um esquema (formato 2), "
+                          "também --ts ARQUIVO.d.ts e --rust ARQUIVO.rs")
+    if a.ts is not None and not a.ts.endswith(".d.ts"):
+        raise Fail(USAGE, f"o arquivo dos tipos termina em .d.ts, ao lado do --js e com o mesmo nome; veio {a.ts}; nada foi gravado")
+    versions = every_version(a.files, "gravado")[0]
+    contracts = [c for c, _, _ in versions]
+    newest = contracts[-1]
+    schema = any(c["format"] == 2 for c in contracts)
+    if not schema and a.ts is not None:
+        raise Fail(USAGE, "--ts é só do esquema (formato 2), e o contrato é do formato 1: gere --c e --js; nada foi gravado")
+    if a.rust is not None and newest["format"] != 2:
+        raise Fail(USAGE, f"--rust é só do esquema (formato 2), e {contract_name_text(newest)} é do formato 1; nada foi gravado")
+    texts, sources = [], [(devui_contract.parse(raw), c) for c, raw, _ in versions]
     try:
-        contracts = devui_contract.check_versions(contracts)
-        texts = [(a.c, devui_contract.c_header(contracts[-1]))] if a.c is not None else []
+        if a.c is not None:
+            texts.append((a.c, devui_contract.schema_header(*sources[-1]) if newest["format"] == 2 else devui_contract.c_header(newest)))
+        if a.rust is not None:
+            texts.append((a.rust, devui_contract_rust.rust_module(*sources[-1])))
     except devui_contract.ContractError as e:
-        raise Fail(USAGE, f"contrato recusado: {e}")
+        raise Fail(USAGE, f"{refused_text(newest)}: {e}; nada foi gravado")
     if a.js is not None:
-        texts.append((a.js, devui_contract.js_module(contracts)))
+        texts.append((a.js, devui_contract.schema_module(sources) if schema else devui_contract.js_module(contracts)))
+    if a.ts is not None:
+        texts.append((a.ts, devui_contract.schema_types(sources)))
     if a.check:
         stale = []
         for path, text in texts:
@@ -945,8 +1057,8 @@ def contract_gen(a):
             if not same:
                 stale.append(path)
         if stale:
-            raise Fail(UNEXPECTED, f"desatualizado: {', '.join(stale)}; rode devui contract gen sem --check")
-        print(f"devui contract: em dia: {', '.join(p for p, _ in texts)}")
+            raise Fail(UNEXPECTED, f"desatualizado: {', '.join(stale)}; rode devui {a.cmd} gen sem --check")
+        print(f"devui {a.cmd}: em dia: {', '.join(p for p, _ in texts)}")
         return OK
     for path, text in texts:
         try:
@@ -954,8 +1066,41 @@ def contract_gen(a):
                 f.write(text)
         except OSError as e:
             raise Fail(USAGE, f"não gravei {path}: {e.strerror or e}")
-        print(f"devui contract: {path} gerado de " + ", ".join(
-            contract_name_text(c) for c in (contracts if path == a.js else contracts[-1:])))
+        print(f"devui {a.cmd}: {path} gerado de " + ", ".join(
+            contract_name_text(c) for c in ([newest] if path in (a.c, a.rust) else contracts)))
+        if path == a.c and newest["format"] == 2:
+            for line in devui_contract.board_account(newest):
+                print(f"  {line}")
+    return OK
+
+
+def contract_next(a):
+    """The next number in the schema's file, for what was published to stay as it is."""
+    c, raw = read_contract(a.file)
+    if c["format"] == 1:
+        raise Fail(USAGE, "next é do esquema (formato 2). No formato 1 cada versão tem o seu arquivo: copie este com outro nome "
+                          'e suba o "version" na cópia; nada foi gravado')
+    if is_copy(a.file, c):
+        raise Fail(USAGE, f"{a.file} é a cópia de uma versão publicada, que não muda: rode next no arquivo que você edita, "
+                          f"ao lado da pasta {COPIES}/; nada foi gravado")
+    copies = published(a.file, c)
+    version = max([c["version"], *copies]) + 1
+    if version > 65535:
+        raise Fail(USAGE, "a versão 65535 é a última; nada foi gravado")
+    try:
+        text = devui_contract.next_version(raw, version)
+    except devui_contract.ContractError as e:
+        raise Fail(USAGE, f"{a.file}: {e}; nada foi gravado")
+    try:
+        with open(a.file, "wb") as f:
+            f.write(text)
+    except OSError as e:
+        raise Fail(USAGE, f"não gravei {a.file}: {e.strerror or e}")
+    print(f"devui {a.cmd}: {a.file} agora é a versão {version}")
+    if c["version"] not in copies:
+        copy = os.path.join(copies_folder(a.file, c), copy_name(c))
+        say(f"aviso: a versão {c['version']} não tem cópia em {copy}. Se ela nunca foi publicada, está tudo certo. Se foi, traga-a "
+            f"do produto, para a página continuar falando com as placas que a usam: {how_to_get(c['name'], c['version'], copy)}", a.cmd)
     return OK
 
 
@@ -980,32 +1125,76 @@ def contract_refusal(status, headers, raw, what):
 def contract_push(a):
     """PUT /v1/products/<pk>/contracts/<name>/<version> with the file as it is, checked here first."""
     api_url(a.api, a.project_key)  # a bad --api or --project-key comes before the file, as in the others
-    c, raw = read_contract(a.file)
+    c, raw = next((c, raw) for c, raw, path in every_version([a.file], "enviado")[0] if path == a.file)
     want = devui_contract.digest(c)
     url = api_url(a.api, a.project_key, f"contracts/{c['name']}/{c['version']}")
-    key = credential(a, "contract")
+    key = credential(a, a.cmd)
     status, headers, answer_raw = request(url, "PUT", {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
         "Accept": "application/json",
     }, raw, a.timeout)
     if status not in (200, 201):
-        contract_refusal(status, headers, answer_raw, "contrato recusado")
+        if c["format"] == 2:
+            schema_refusal(a, c, status, body_json(answer_raw))
+        contract_refusal(status, headers, answer_raw, refused_text(c))
     got = body_json(answer_raw).get("hash")
     if got != want:
         raise Fail(UNEXPECTED, f"a nuvem aceitou, mas respondeu o hash {str(got)[:64]!r}, não o do contrato ({want}): o "
                                "--api aponta para outro servidor? A placa seria recusada; confira o contrato no produto")
-    print(f"devui contract: {contract_name_text(c)} " + ("registrada" if status == 201 else "já estava registrada, igual")
+    print(f"devui {a.cmd}: {contract_name_text(c)} " + ("registrada" if status == 201 else "já estava registrada, igual")
           + f": hash {want}")
+    if c["format"] == 2:
+        freeze(a, c, raw)
     return OK
 
 
+def schema_refusal(a, c, status, v):
+    """Fail for the two refusals of a `push` that a schema has its own way out of; the others are the contract's."""
+    # a cloud of before the `format` 2 stops at the first thing it does not know: the format, or one of the two new keys
+    if status == 422 and (v.get("code") == "bad_format" or v.get("code") == "unknown_key" and v.get("field") in ("actions", "refuse")):
+        raise Fail(BUNDLE_REFUSED, "a nuvem ainda não registra o esquema (formato 2): tente de novo depois que ela for atualizada. O "
+                                   "registro só faz falta para o histórico, a API e os webhooks; o estado e as actions entre a "
+                                   f"página e a placa não dependem dele. Nada mudou na nuvem, e a versão {c['version']} segue livre "
+                                   f"para mudar (422, {v['code']})")
+    if status == 409 and v.get("error") == "contract_version_taken":
+        copy = os.path.join(copies_folder(a.file, c), copy_name(c))
+        if is_copy(a.file, c):
+            raise Fail(BUNDLE_REFUSED, f"a versão {c['version']} já foi publicada neste produto com outro conteúdo (409, "
+                                       f"contract_version_taken), e {a.file} é a cópia dela, que não se edita: se você a mudou, traga a "
+                                       f"original, do git ou com {how_to_get(c['name'], c['version'], copy)}; nada mudou na nuvem")
+        bring = "" if os.path.exists(copy) else f"traga a que está lá ({how_to_get(c['name'], c['version'], copy)}) e "
+        raise Fail(BUNDLE_REFUSED, f"a versão {c['version']} já foi publicada neste produto com outro conteúdo (409, "
+                                   f"contract_version_taken), nem que seja só um unit ou um label: {bring}rode devui schema next {quoted(a.file)}; nada mudou na nuvem")
+
+
+def freeze(a, c, raw):
+    """The copy of what was just published, the file as it is. Over the one that is already there it only changes how the same
+    thing is written: every_version let nothing else through."""
+    folder = copies_folder(a.file, c)
+    copy = os.path.join(folder, copy_name(c))
+    try:
+        if is_copy(a.file, c):
+            return
+        os.makedirs(folder, exist_ok=True)
+        with open(copy, "wb") as f:
+            f.write(raw)
+    except OSError as e:
+        raise Fail(UNEXPECTED, f"a versão foi publicada, mas não gravei a cópia dela em {copy}: {e.strerror or e}; resolva isso e "
+                               "rode o mesmo push de novo, que não publica duas vezes")
+    print(f"devui {a.cmd}: cópia em {copy}: guarde-a com o projeto, no git; para mudar o esquema daqui em diante, comece por "
+          f"devui schema next {quoted(a.file)}")
+
+
 def contract_get(a):
-    """GET /v1/products/<pk>/contracts, the list, or .../<name>/<version>, its source, as JSON on the standard output."""
+    """GET /v1/products/<pk>/contracts, the list, or .../<name>/<version>, its source, as JSON on the standard output, or in
+    the file of --out."""
     if (a.name is None) != (a.version is None):
         raise Fail(USAGE, "--name e --version vão juntos; sem os dois, a lista dos contratos do produto")
+    if a.out is not None and a.name is None:
+        raise Fail(USAGE, "--out grava uma versão: diga qual, com --name e --version")
     url = api_url(a.api, a.project_key, "contracts" + (f"/{a.name}/{a.version}" if a.name else ""))
-    key = credential(a, "contract", notice_on_stderr=True)
+    key = credential(a, a.cmd, notice_on_stderr=True)
     status, headers, raw = request(url, "GET", {"Authorization": f"Bearer {key}", "Accept": "application/json"},
                                    None, a.timeout, MAX_TABLES_ANSWER)
     if status != 200:
@@ -1018,8 +1207,17 @@ def contract_get(a):
     if not isinstance(v, dict) or not isinstance(v.get(what), dict if a.name else list):
         raise Fail(UNEXPECTED, f"a nuvem respondeu sem o campo {what}: o --api aponta para outro servidor?")
     if a.name:
-        say(f"{a.name} versão {a.version}: hash {v.get('hash')}", "contract")
+        say(f"{a.name} versão {a.version}: hash {v.get('hash')}", a.cmd)
     v = v[what]
+    if a.out is not None:
+        try:
+            os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+            with open(a.out, "w", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(v, ensure_ascii=False, indent=2) + "\n")
+        except OSError as e:
+            raise Fail(USAGE, f"não gravei {a.out}: {e.strerror or e}")
+        print(f"devui {a.cmd}: {a.name} versão {a.version} gravada em {a.out}")
+        return OK
     print(json.dumps(v, ensure_ascii=True, indent=2))
     return OK
 
@@ -1078,7 +1276,7 @@ def contract_set(a):
                           "ao que o contrato diz; nada foi enviado")
     body = json.dumps({"device": a.device, "screen": screen, "history": history}, ensure_ascii=True,
                       separators=(",", ":")).encode("ascii")
-    key = credential(a, "contract")
+    key = credential(a, a.cmd)
     status, headers, raw = request(url, "PUT", {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
@@ -1087,13 +1285,13 @@ def contract_set(a):
     if status not in (200, 201, 204):
         contract_refusal(status, headers, raw, "ajuste recusado")
     whose = f"do dispositivo {a.device}" if a.device else "do produto"
-    print(f"devui contract: {a.name}: " + (f"o ajuste {whose} saiu" if a.defaults else f"ajuste {whose} gravado"))
+    print(f"devui {a.cmd}: {a.name}: " + (f"o ajuste {whose} saiu" if a.defaults else f"ajuste {whose} gravado"))
     return OK
 
 
 def contract(a):
     return {"check": contract_check, "gen": contract_gen, "push": contract_push, "get": contract_get,
-            "set": contract_set}[a.action](a)
+            "set": contract_set, "next": contract_next}[a.action](a)
 
 
 def unpublish(a):
@@ -1420,10 +1618,10 @@ def bounded_int(lo, hi):
 
 
 def firmware_notes(text):
-    """The release notes as the cloud keeps them (FirmwareReleaseNotes.TryNormalize): the line breaks as \\n, the ends
-    trimmed, None for an empty text; Fail(USAGE) for a control character other than the line break and the tab, or past
+    """The release notes as the cloud keeps them (FirmwareReleaseNotes.TryNormalize): the line breaks as \\n, the byte
+    order mark of a text file dropped, the ends trimmed, None for an empty text; Fail(USAGE) for a control character other than the line break and the tab, or past
     the ceilings."""
-    s = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    s = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff").strip()
     if not s:
         return None
     if any((ord(c) < 0x20 and c not in "\n\t") or 0x7F <= ord(c) < 0xA0 for c in s):
@@ -2163,6 +2361,52 @@ def pubkey(path):
     return OK
 
 
+def contract_parser(sub, cmd, credentials):
+    """The parser of `devui schema` (a file of `format` 2) or of `devui contract` (`format` 1)."""
+    schema = cmd == "schema"
+    what, the, of_it, these = (("esquema", "o esquema", "do esquema", "os esquemas") if schema else
+                               ("contrato", "o contrato", "do contrato", "os contratos"))
+    co = sub.add_parser(cmd, allow_abbrev=False,
+                        help="o esquema, o que a placa tem e o que ela faz: confere (check), gera o código (gen), registra no produto "
+                             "(push), cria a versão seguinte (next), mostra (get) e ajusta as frequências (set)" if schema else
+                             "o formato anterior do esquema (\"format\": 1), para quem já o usa: os mesmos comandos")
+    cosub = co.add_subparsers(dest="action", required=True)
+    cp = cosub.add_parser("check", allow_abbrev=False, help=f"confere {the}, sem rede")
+    cp.add_argument("files", nargs="+", metavar="file", help=f"o JSON {of_it}; com mais de um, versões do mesmo {what}")
+    cp = cosub.add_parser("gen", allow_abbrev=False, help="gera o código da placa e o módulo da página, sem rede")
+    cp.add_argument("files", nargs="+", metavar="file",
+                    help="o JSON do esquema, só o arquivo que você edita: as versões publicadas entram sozinhas" if schema else
+                         "o JSON do contrato, uma ou mais versões dele")
+    cp.add_argument("--c", metavar="OUT.h", help="o código da placa, em C e C++, da versão mais alta")
+    cp.add_argument("--js", metavar="OUT.js", help="o módulo ES da página, com todas as versões")
+    only = "" if schema else " (só de um esquema)"
+    cp.add_argument("--ts", metavar="OUT.d.ts", help=f"os tipos do módulo, para o editor completar os nomes{only}; "
+                                                     "ao lado do --js e com o mesmo nome")
+    cp.add_argument("--rust", metavar="OUT.rs", help=f"o código da placa em Rust, da versão mais alta{only}; num projeto do "
+                                                     "cargo, o devui_build::schema do build.rs já o gera")
+    cp.add_argument("--check", action="store_true", help="não grava: sai com 1 se um arquivo está desatualizado")
+    cp = cosub.add_parser("push", allow_abbrev=False, help=f"confere {the} aqui e registra a versão dele no produto")
+    cp.add_argument("file", help=f"o JSON {of_it}")
+    credentials(cp)
+    cp = cosub.add_parser("next", allow_abbrev=False, help="dá ao arquivo do esquema o número da versão seguinte, sem mudar mais nada")
+    cp.add_argument("file", help="o JSON do esquema" + ("" if schema else " (formato 2)"))
+    contract_name = pattern_type(re.compile(devui_contract.NAME), f"o nome de um {what}")
+    cp = cosub.add_parser("get", allow_abbrev=False, help=f"mostra {these} do produto, ou uma versão, em JSON")
+    cp.add_argument("--name", type=contract_name, help=f"o nome {of_it} (com --version)")
+    cp.add_argument("--version", type=bounded_int(1, 65535), help=f"a versão {of_it} (com --name)")
+    cp.add_argument("--out", metavar="FILE", help="grava a versão neste arquivo, em vez de mostrá-la")
+    credentials(cp)
+    cp = cosub.add_parser("set", allow_abbrev=False, help="ajusta as frequências em vigor, sem firmware novo")
+    cp.add_argument("--name", type=contract_name, required=True, help=f"o nome {of_it}")
+    cp.add_argument("--device", type=pattern_type(DEVICE_ID, "o id de uma placa, de 1 a 64 de a-z e 0-9"),
+                    help="só para esta placa (sem ele, para o produto)")
+    for kind in ("screen", "history"):
+        cp.add_argument(f"--{kind}", action="append", metavar="CHAVE=VALOR",
+                        help=f"um valor do ajuste, repetível: {', '.join(CONTRACT_RATES[kind])}")
+    cp.add_argument("--defaults", action="store_true", help=f"tira o ajuste: volta ao que {the} diz")
+    credentials(cp)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["units"]:
@@ -2221,34 +2465,8 @@ def main(argv=None):
                                  "max_bytes?, min_interval_s?}])")
     credentials(fp)
     credentials(fesub.add_parser("get", allow_abbrev=False, help="mostra a lista de destinos do produto, em JSON"))
-    co = sub.add_parser("contract", allow_abbrev=False,
-                        help="o contrato binário da tela e do histórico: confere (check), gera o código (gen), registra no "
-                             "produto (push), mostra (get) e ajusta as frequências (set)")
-    cosub = co.add_subparsers(dest="action", required=True)
-    cp = cosub.add_parser("check", allow_abbrev=False, help="confere os contratos, sem rede")
-    cp.add_argument("files", nargs="+", metavar="file", help="o JSON do contrato; com mais de um, versões do mesmo contrato")
-    cp = cosub.add_parser("gen", allow_abbrev=False, help="gera o cabeçalho do firmware e o módulo da página, sem rede")
-    cp.add_argument("files", nargs="+", metavar="file", help="o JSON do contrato, uma ou mais versões dele")
-    cp.add_argument("--c", metavar="OUT.h", help="o cabeçalho em C e C++, da versão mais alta")
-    cp.add_argument("--js", metavar="OUT.js", help="o módulo ES da página, com todas as versões dadas")
-    cp.add_argument("--check", action="store_true", help="não grava: sai com 1 se um arquivo está desatualizado")
-    cp = cosub.add_parser("push", allow_abbrev=False, help="confere o contrato aqui e registra a versão dele no produto")
-    cp.add_argument("file", help="o JSON do contrato")
-    credentials(cp)
-    contract_name = pattern_type(re.compile(devui_contract.NAME), "o nome de um contrato")
-    cp = cosub.add_parser("get", allow_abbrev=False, help="mostra os contratos do produto, ou uma versão, em JSON")
-    cp.add_argument("--name", type=contract_name, help="o nome do contrato (com --version)")
-    cp.add_argument("--version", type=bounded_int(1, 65535), help="a versão do contrato (com --name)")
-    credentials(cp)
-    cp = cosub.add_parser("set", allow_abbrev=False, help="ajusta as frequências em vigor, sem firmware novo")
-    cp.add_argument("--name", type=contract_name, required=True, help="o nome do contrato")
-    cp.add_argument("--device", type=pattern_type(DEVICE_ID, "o id de uma placa, de 1 a 64 de a-z e 0-9"),
-                    help="só para esta placa (sem ele, para o produto)")
-    for kind in ("screen", "history"):
-        cp.add_argument(f"--{kind}", action="append", metavar="CHAVE=VALOR",
-                        help=f"um valor do ajuste, repetível: {', '.join(CONTRACT_RATES[kind])}")
-    cp.add_argument("--defaults", action="store_true", help="tira o ajuste: volta ao que o contrato diz")
-    credentials(cp)
+    for cmd in ("schema", "contract"):  # the same command by its two names, each with the help of its own file
+        contract_parser(sub, cmd, credentials)
     credentials(sub.add_parser("unpublish", allow_abbrev=False,
                                help="tira do ar a publicação do produto em vigor, em todos os dispositivos dele"))
     p = sub.add_parser("publish", allow_abbrev=False, help="publica a UI na nuvem pela chave de publicação do produto")
@@ -2391,7 +2609,7 @@ def main(argv=None):
             return tables_push(a) if a.action == "push" else tables_get(a)
         if a.cmd == "fetch":
             return fetch_push(a) if a.action == "push" else fetch_get(a)
-        if a.cmd == "contract":
+        if a.cmd in ("contract", "schema"):
             return contract(a)
         if a.cmd == "unpublish":
             return unpublish(a)

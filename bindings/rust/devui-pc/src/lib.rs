@@ -46,6 +46,8 @@ pub mod file;
 #[path = "../../devui/src/retire.rs"]
 mod retire;
 pub mod sys;
+#[path = "../../devui/src/thing/mod.rs"]
+pub mod thing;
 
 pub use sys::{DEVUI_BINDING_HEADERS_SHA256, DEVUI_BINDING_SDK_VERSION};
 
@@ -357,6 +359,12 @@ unsafe extern "C" fn log_trampoline(level: i32, msg: *const c_char, _ctx: *mut c
 /// Opens the data folder, creates or loads the key and starts connecting; returns once the SDK's thread runs
 /// (`devui_start`). No network is needed: the SDK keeps trying.
 pub fn start(cfg: &Config) -> Result<()> {
+    // SAFETY: the C copies the config and its strings; the bundle, its manifest and its signature are 'static
+    with_config(cfg, |c| unsafe { sys::devui_start(c) })
+}
+
+/// The configuration as the C has it, during `start`: [`start`]'s, or the `begin` of a schema ([`thing`]).
+pub(crate) fn with_config(cfg: &Config, start: impl FnOnce(&sys::devui_config_t) -> sys::devui_err_t) -> Result<()> {
     if c_version() != DEVUI_BINDING_SDK_VERSION {
         return Err(Error::VersionMismatch);
     }
@@ -399,8 +407,7 @@ pub fn start(cfg: &Config) -> Result<()> {
         direct_address: ptr(&direct_address),
         direct_memory: cfg.direct_memory,
     };
-    // SAFETY: the C copies the config and its strings; the bundle, its manifest and its signature are 'static
-    check(unsafe { sys::devui_start(&c) })
+    check(start(&c))
 }
 
 /// Closes the connection and stops the SDK (`devui_stop`; the key stays). Outside a callback it returns with the SDK's
@@ -747,7 +754,7 @@ pub fn session_info(session: u16) -> Result<SessionInfo> {
 
 /// The firmware closes a session (`devui_session_close`; F3 B18, decision B9 of 27/10): a person's tab, an API call or
 /// a stream of events. `reason` is a code of the single registry (1000 to 4999), 0 for none; 4405 refuses a machine
-/// (the call gets `403 proibido`, the stream ends with the event `closed`). The session is forgotten at once:
+/// (the call gets `403 forbidden`, the stream ends with the event `closed`). The session is forgotten at once:
 /// [`session_info`] answers [`Error::NotFound`], its messages still queued are dropped, and no [`Event::SessionClose`]
 /// comes for it; a message of the cloud to it still in flight is dropped, and a [`send`] to it afterwards is taken and
 /// dropped, as to any session closed. [`Error::InvalidArg`] session 0 or a reason outside the registry; [`Error::InvalidState`] stopped or
@@ -890,19 +897,19 @@ pub enum CallStatus {
     /// `offline`: the callee is not connected, or dropped during the call; if it dropped after the call reached it,
     /// it MAY have acted (as the device API's 503).
     Offline,
-    /// `sem_resposta`: no answer in time; the callee MAY have acted.
+    /// `no_reply`: no answer in time; the callee MAY have acted.
     NoReply,
-    /// `nao_ligado`: no link with this alias on this device.
+    /// `not_linked`: no link with this alias on this device.
     NotLinked,
-    /// `proibido`: blocked, the link's role refused, or the callee's firmware refused it.
+    /// `forbidden`: blocked, the link's role refused, or the callee's firmware refused it.
     Forbidden,
-    /// `limite`: 60 calls a minute per link, 4 at once, or a quota ([`CallResult::retry_after_ms`]).
+    /// `limit`: 60 calls a minute per link, 4 at once, or a quota ([`CallResult::retry_after_ms`]).
     Limit,
-    /// `firmware_sem_suporte`: the callee's SDK takes no call of a device.
+    /// `unsupported`: the callee's SDK takes no call of a device.
     Unsupported,
-    /// `ocupado`: the callee's sessions are full.
+    /// `busy`: the callee's sessions are full.
     Busy,
-    /// `grande_demais`: the call or the answer above what the other side takes.
+    /// `too_large`: the call or the answer above what the other side takes.
     TooLarge,
     /// The connection ended before the call left: nothing was done.
     NotSent,

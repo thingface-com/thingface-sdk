@@ -79,13 +79,13 @@
 
 #include <new>
 
+#include "devui_arduino.h" /* the first of ours: it brings the package's endpoint, which devui.h reads as it is included */
 #include "devui_8266_contract.h"
 #include "devui_8266_ota.h"
 #include "devui_8266_stack.h"
 #include "devui_8266_store.h"
 #include "devui_8266_ws.h"
 #include "devui_8266_x509.h"
-#include "devui_arduino.h"
 #include "devui_build_epoch.h"
 #include "devui/devui.h"
 #include "devui/devui_cb.h"
@@ -255,7 +255,7 @@ static_assert(offsetof(devui8266::Stack, bot) == DEVUI_8266_STK_BOT &&
  * (stack_take): with no stack, top is null. Each thunk in a section of its own (.text.devui_thunk_<fn>), so the
  * linker drops the ones nothing calls, and what they call: in the object's plain .text, which is never dropped, a
  * thunk keeps its function and everything under it in every sketch (the firmware's Ed25519 of the OTA's ESP8266
- * platform, T43.2, would take Monocypher into every sketch, OTA or not: +19 KB of flash and 1.8 KB of RAM). */
+ * platform, T43.2, would take Monocypher into every sketch, OTA or not: +19 KB of flash and 0.2 KB of RAM). */
 #define DEVUI_8266_THUNK(fn)                                                                                           \
     __asm__("\n"                                                                                                       \
     ".section .text.devui_thunk_" #fn ",\"ax\",@progbits\n"                                                            \
@@ -2856,6 +2856,18 @@ struct CtHost {
     static void turn() { delay(10); }
     static uint32_t ms() { return millis(); }
     static const devui_conn_contract_port_t *port();
+    static const devui_thing_port_t *thing_port();
+    static void thing_clash()
+    {
+        LOGE("um firmware tem um esquema só, com um objeto só: inclua o .h gerado num arquivo só (ou não junte C e C++ nele), "
+             "e não use DevUI.publish com outro contrato");
+    }
+    static void thing_late()
+    {
+        LOGE("thing.begin com o SDK já iniciado: ele substitui o DevUI.begin, chame só o thing.begin");
+    }
+    static void thing_abi() { LOGE(DEVUI_THING_ABI_TEXT); }
+    static void wipe();
     static void random(uint8_t *p, size_t n) { ESP.random(p, n); }
     static void emit(const devui_event_t *ev) { emit_ev(ev); }
 };
@@ -2869,6 +2881,24 @@ const devui_conn_contract_port_t *CtHost::port()
 {
     return &CT_PORT;
 }
+
+/* and a schema of format 2's */
+typedef devui8266::Thing<CtHost> Th;
+const devui_thing_port_t TH_PORT PROGMEM = {{nullptr, k_now, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, Ct::on_record,
+                                             Ct::on_want, Ct::on_stored},
+                                            Th::reply, Th::emit, Th::wake_sdk, nullptr, Th::published, Th::wipe};
+const devui_thing_port_t *CtHost::thing_port()
+{
+    return &TH_PORT;
+}
+void CtHost::wipe()
+{
+    if (s.tr != nullptr) {
+        memset(s.tr->rbuf + s.tr->rlen, 0, sizeof s.tr->rbuf - s.tr->rlen);
+    }
+}
+/* the memory of format 1's contract, which its generated header counts on, and format 2 has to leave as it was */
+static_assert(sizeof(devui_contract_engine_t) == 248 && sizeof(devui_conn_contract_t) == 320, "the engine of the contract grew");
 
 /* What a callback of the app may have asked for, once the SDK is out of its turn. */
 void after_callbacks()
@@ -4015,6 +4045,48 @@ devui_err_t devui_history_flush(uint32_t timeout_ms)
 devui_err_t devui_history_give(uint32_t id, const void *records, size_t len, size_t *used)
 {
     return Ct::give(id, records, len, used);
+}
+
+} /* extern "C" */
+
+/* --- a schema of format 2 (contrato-2.md; devui_thing.h): devui_8266_contract.h, Thing --------------------------------- */
+
+extern "C" {
+
+devui_err_t devui_arduino_start(const devui_config_t *cfg); /* DevUI.begin (DevUI.cpp): the serial and the pairing code there */
+
+int devui_thing_begin(const devui_thing_contract_t *c, const struct devui_thing_options *o)
+{
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+    const devui_config_t standard = DEVUI_CONFIG_DEFAULT();
+#pragma GCC diagnostic pop
+    return Th::begin(c, o, devui_arduino_start, standard);
+}
+
+void devui_thing_loop(const devui_thing_contract_t *c)
+{
+    (void)Th::loop(c);
+}
+
+void devui_thing_wait(const devui_thing_contract_t *c, uint32_t wait_ms)
+{
+    Th::wait(c, wait_ms);
+}
+
+bool devui_thing_emit(const devui_thing_contract_t *c, uint8_t action, const void *params)
+{
+    return Th::send(c, action, params);
+}
+
+bool devui_thing_done(const devui_thing_contract_t *c, uint8_t action, uint16_t answer, const void *returns)
+{
+    return Th::done(c, action, answer, returns);
+}
+
+uint32_t devui_thing_now_s(void)
+{
+    return static_cast<uint32_t>(k_now(nullptr) / 1000u);
 }
 
 } /* extern "C" */

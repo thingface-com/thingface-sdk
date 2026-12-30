@@ -1,4 +1,4 @@
-<!-- pt-BR: 27e91b00af20c7cb -->
+<!-- pt-BR: 6ed7dad77a38f927 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The SDK on a computer (Linux and Windows)
 
@@ -154,9 +154,12 @@ wait for the other for ever.
 | Wi-Fi from the phone, Improv, OTA | yes | no |
 | [Direct channel](canal-direto.md) with the page, for video and files | no | yes |
 
-The rest is the same: the [contract of the screen and the history](contrato.md), [database](banco-de-dados.md), [account preferences](preferencias.md),
+The rest is the same: the [schema](esquema.md), [database](banco-de-dados.md), [account preferences](preferencias.md),
 [requests through the cloud](requisicoes-pela-nuvem.md), [files](arquivos.md), business events, calls to another device,
 [confirmation levels](confirmacao.md) and the vault mode.
+
+**With the schema, ask for the pairing code in the program,** with `devui_pair_begin()` after `home_begin`, as in the first example of this page. Only on
+boards does it come by itself.
 
 **The cloud does not update the program.** Update it the way you already update the rest of the machine: a package, a container
 image, an installer.

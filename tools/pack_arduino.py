@@ -19,7 +19,7 @@ The package (src/ is compiled recursively by the Arduino builder, with src/ on t
     it PlatformIO builds the library as with library.properties alone, src/ recursively and on the include path),
     README.md (arduino/README.md, the Library Manager's and the PlatformIO registry's page), LICENSE, NOTICE,
     examples/ (each with its devui_bundle.h, packed from its web/, and the SDK's partitions.csv; the F2 twins also with
-    the page and the C files of their ESP-IDF example, TWINS)
+    the page and the C files of their ESP-IDF example, TWINS, and Casa with what is generated from its schema, SCHEMAS)
     src/DevUI.h, ThingFace.h, DevUI.cpp, devui_arduino.h, devui_esp_arduino.c,
         devui_arduino_roots.c, devui_esp8266.cpp, devui_8266_*.h,
         esp_websocket_client_arduino.c                      (arduino/src, every file; ThingFace.h only includes DevUI.h)
@@ -27,6 +27,8 @@ The package (src/ is compiled recursively by the Arduino builder, with src/ on t
     src/devui/devui_why.h, devui_waits.h                    (ports/esp-idf/devui: the port's own headers)
     src/devui/esp_err.h, sdkconfig.h                        (arduino/compat: what devui.h includes, for the ESP8266;
                                                              elsewhere they only include the ESP-IDF's own)
+    src/devui/monocypher*.c, devui_monocypher_flash.h       (ports/esp-idf/devui_ota/monocypher, with two tables kept in
+                                                             the ESP8266's flash: MONOCYPHER_FLASH, the only change)
     src/devui/*.h, src/core/*.c                             (core/)
     src/devui_build_epoch.h                                 (the clock floor's start: cmake/DevuiBuildEpoch.cmake)
     src/devui_endpoint_local.h                              (the endpoint and its roots: the production's, or those of
@@ -38,6 +40,9 @@ The package (src/ is compiled recursively by the Arduino builder, with src/ on t
                                                              esp_websocket_client_arduino.c, never for the ESP8266)
     extras/partitions.csv                                   (the SDK's partition table, ports/esp-idf/devui)
     extras/partitions-2mb.csv                               (its table for a 2 MB flash, no OTA: partitions/)
+    extras/devui/*.py                                       (the CLI, tools/devui*.py, and the PlatformIO's step that
+                                                             generates a schema's code, arduino/extras: library.json
+                                                             names it in build.extraScript)
 
 The SDK's table (scope §6.10: the key in its own partition `devui`) goes byte for byte into each example's folder, where
 the core 3.3.12 takes the table from (the Arduino IDE and arduino-cli alike), and into extras/partitions.csv, for the
@@ -108,6 +113,8 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import devui  # noqa: E402
+import devui_contract  # noqa: E402
 import devui_pack  # noqa: E402
 import devui_trust  # noqa: E402
 import pack_component  # noqa: E402
@@ -141,8 +148,9 @@ SHELL = ["DevUI.h", "ThingFace.h", "DevUI.cpp", "devui_arduino.h", "devui_esp_ar
          "devui_8266_contract.h",  # the binary contract on the ESP8266 (P95)
          "DevUIOta.h", "DevUIOta.cpp", "devui_ota_arduino.c", "devui_8266_ota.h", "devui_8266_ota.cpp"]
 # what devui.h includes from the ESP-IDF, for the ESP8266's core, which has none (arduino/compat), beside devui.h; and
-# the stand-in of the header the devui_ota component's CMakeLists.txt writes from its Kconfig (no ring from a config)
-COMPAT = ["esp_err.h", "sdkconfig.h", "devui_ota_cfg_keys.h"]
+# the stand-in of the header the devui_ota component's CMakeLists.txt writes from its Kconfig (no ring from a config);
+# and where the ESP8266 keeps Monocypher's two tables (MONOCYPHER_FLASH)
+COMPAT = ["esp_err.h", "sdkconfig.h", "devui_ota_cfg_keys.h", "devui_monocypher_flash.h"]
 # The firmware update (P87): the ESP-IDF component devui_ota, beside devui.h in src/devui/ ({its path: the package's}):
 # its header, its platform as devui_ota_esp.c.inc (compiled by devui_ota_arduino.c, never for the ESP8266), the HAL's
 # Ed25519 and Monocypher 4.0.2 (BSD-2-Clause or CC0-1.0, NOTICE), which the ESP8266's platform uses too
@@ -152,6 +160,27 @@ OTA_FILES = {"include/devui_ota.h": "devui_ota.h", "devui_ota_esp.c": "devui_ota
              "monocypher/monocypher.c": "monocypher.c", "monocypher/monocypher.h": "monocypher.h",
              "monocypher/monocypher-ed25519.c": "monocypher-ed25519.c",
              "monocypher/monocypher-ed25519.h": "monocypher-ed25519.h", "monocypher/LICENCE.md": "LICENCE.monocypher.md"}
+# Monocypher 4.0.2 as its author published it (monocypher.org, monocypher-4.0.2.tar.gz: src/ and src/optional/): the
+# SHA-256 of each file, which the repository's copy must have
+MONOCYPHER = {"monocypher/monocypher.c": "afe2b098c8569577a84488e0b98d276d1fba6506adea68bb9241a52111734c59",
+              "monocypher/monocypher.h": "f78bb31255cfb7beba66afd2137f5194c8a025cf40488b6cc1e295234d43f374",
+              "monocypher/monocypher-ed25519.c": "7c9b16056cbd27521919e8a6f56a228808b9e718afc42e3d33f28c08e5abdee2",
+              "monocypher/monocypher-ed25519.h": "bd546edcd468d64e28caa3dbf4b1d6bfad7435c0ce994723fd81aae26405121b"}
+# The only change the package makes to it, line for line: on the ESP8266 the two tables of the signature's check stay in
+# the flash, not in the RAM (1,600 B; arduino/compat/devui_monocypher_flash.h, which says why it is safe). {its path:
+# [(the author's line, the package's)]}: the check undoes them and asks for the author's file, byte for byte. The tables
+# of the signing (b_comb_low and b_comb_high) stay as they are: no sketch of the SDK links them.
+MONOCYPHER_FLASH = {
+    "monocypher/monocypher.c": [
+        ('#include "monocypher.h"\n',
+         '#include "devui_monocypher_flash.h" // ThingFace: monocypher.h and DEVUI_MONOCYPHER_FLASH\n'),
+        ("static const ge_precomp b_window[8] = {\n",
+         "static const ge_precomp b_window[8] DEVUI_MONOCYPHER_FLASH = { // ThingFace: in the ESP8266's flash\n")],
+    "monocypher/monocypher-ed25519.c": [
+        ('#include "monocypher-ed25519.h"\n',
+         '#include "devui_monocypher_flash.h" // ThingFace: monocypher-ed25519.h and DEVUI_MONOCYPHER_FLASH\n'),
+        ("static const u64 K[80] = {\n",
+         "static const u64 K[80] DEVUI_MONOCYPHER_FLASH = { // ThingFace: in the ESP8266's flash\n")]}
 # A file sent to the cloud (1.14.0): the ESP-IDF component devui_file, beside devui.h in src/devui/: its header, its
 # upload as devui_file.c.inc (compiled by devui_file_arduino.c, never for the ESP8266) and the parsing of the cloud's
 # answers, which has no ESP-IDF header and is compiled as it is on both chips
@@ -207,7 +236,14 @@ TWINS = {
 }
 # The other examples that take a file of the repository when packed, as the twins: the hello world of the ESP8266 has
 # the page of Hello's (F2, decision of 18/10); the OTA's, the page of the ESP-IDF's examples/ota and its JSON (P87)
-SIBLINGS = {"Hello8266": [("arduino/examples/Hello/web", "web")], "Ota": [("examples/ota/web", "web")] + _JSON}
+SIBLINGS = {"Hello8266": [("arduino/examples/Hello/web", "web")], "Ota": [("examples/ota/web", "web")] + _JSON,
+            "Casa": [("examples/casa/main/casa.json", "casa.json"), ("examples/casa/main/web", "web")]}
+# The examples with a schema of `format` 2, and its file. The Arduino IDE runs nothing before a build, so what `devui schema gen`
+# makes of it goes in the package (schema_texts), and it is in no folder of the repository
+SCHEMAS = {"Casa": "examples/casa/main/casa.json"}
+# the step that generates a schema's code in each build of the PlatformIO, beside the CLI it uses
+CLI_IN_PACKAGE = "extras/devui"
+PIO_STEP = "devui_schema_pio.py"
 FORBIDDEN = ("build", "tests", "__pycache__", "managed_components", "sdkconfig", "dependencies.lock")
 # the planning's acronyms (a proposal P87, a decision D-OTA15, a task T42.2), out of the package's texts for people
 INTERNAL_ACRONYM = re.compile(r"\bP\d{2}\b|\bD-OTA\d+|\bT\d+\.\d+\b")
@@ -280,9 +316,11 @@ def pio_problems(path):
     if not (m.get("export") or {}).get("exclude"):
         out.append("library.json: sem export.exclude, o pio pkg pack tira do pacote extras/ e o web/ dos exemplos")
     build = m.get("build") or {}
-    for k in ("srcDir", "includeDir", "srcFilter", "flags", "extraScript", "libLDFMode", "libCompatMode"):
+    for k in ("srcDir", "includeDir", "srcFilter", "flags", "libLDFMode", "libCompatMode"):
         if k in build:
             out.append(f"library.json: build.{k} muda o build do PlatformIO em relação ao library.properties")
+    if build.get("extraScript") != f"{CLI_IN_PACKAGE}/{PIO_STEP}":
+        out.append(f"library.json: build.extraScript deve ser {CLI_IN_PACKAGE}/{PIO_STEP}, que gera o código do esquema")
     return out
 
 
@@ -371,6 +409,23 @@ def bundle_header(web, path):
     return container
 
 
+def schema_texts(ex):
+    """{file in the sketch's folder: text} of what `devui schema gen` makes of an example's schema: the board's code, and the
+    page's module with its types; nothing for an example with no schema."""
+    if ex not in SCHEMAS:
+        return {}
+    contract, raw = devui.read_contract(os.path.join(ROOT, *SCHEMAS[ex].split("/")))
+    source, stem = (devui_contract.parse(raw), contract), os.path.splitext(os.path.basename(SCHEMAS[ex]))[0]
+    return {f"{stem}.h": devui_contract.schema_header(*source), f"web/{stem}.js": devui_contract.schema_module([source]),
+            f"web/{stem}.d.ts": devui_contract.schema_types([source])}
+
+
+def generated_in(folder, names):
+    """shutil's ignore for a folder of examples/: what a build of the ESP-IDF generated there is not the repository's."""
+    made = {f"{os.path.splitext(os.path.basename(s))[0]}{e}" for s in SCHEMAS.values() for e in (".h", ".js", ".d.ts")}
+    return [n for n in names if n in made]
+
+
 def c_string(s):
     """A C string literal for a #define: one piece per line of `s`, joined by the macro's line continuation."""
     pieces = ['"' + ln.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
@@ -454,6 +509,10 @@ def copy(src, dst):
     shutil.copy2(src, dst)
 
 
+def cli_files():
+    return [os.path.join(ROOT, "tools", n) for n in pack_component.CLI] + [os.path.join(ARDUINO, "extras", PIO_STEP)]
+
+
 def pack(out, endpoint=None, roots=None, order_keys=None):
     """<out>/ThingFace; endpoint and roots None: the production's (PRODUCTION_ENDPOINT, PRODUCTION_ROOTS, with
     PRODUCTION_ORDER_KEYS); order_keys None with an endpoint: STAGING_ORDER_KEYS."""
@@ -491,6 +550,8 @@ def pack(out, endpoint=None, roots=None, order_keys=None):
     copy(os.path.join(ROOT, "LICENSE"), os.path.join(dest, "LICENSE"))
     copy(TABLE, os.path.join(dest, *TABLE_IN_PACKAGE.split("/")))
     copy(TABLE_2MB, os.path.join(dest, *TABLE_2MB_IN_PACKAGE.split("/")))
+    for path in cli_files():
+        copy(path, os.path.join(dest, *CLI_IN_PACKAGE.split("/"), os.path.basename(path)))
     for name in SHELL:
         copy(os.path.join(ARDUINO, "src", name), os.path.join(src, name))
     # devui.h beside the core's headers, never in src/: on a file system that ignores case (Windows, macOS) it is
@@ -501,6 +562,11 @@ def pack(out, endpoint=None, roots=None, order_keys=None):
         copy(os.path.join(PORT, "include", name), os.path.join(src, "devui", name))
     for rel, place in OTA_FILES.items():
         copy(os.path.join(OTA, *rel.split("/")), os.path.join(src, "devui", place))
+    for rel in MONOCYPHER_FLASH:
+        p = os.path.join(src, "devui", OTA_FILES[rel])
+        data = lf(p)
+        with open(p, "wb") as f:
+            f.write(monocypher_swap(rel, data))
     for rel, place in FILE_FILES.items():
         copy(os.path.join(FILE, *rel.split("/")), os.path.join(src, "devui", place))
     for rel, place in WIFI_FILES.items():
@@ -530,8 +596,11 @@ def pack(out, endpoint=None, roots=None, order_keys=None):
                 f"unmodified, from {meta.get('repository')} ({meta.get('path')}, commit {meta.get('commit')}).\n"
                 "Copyright Espressif Systems (Shanghai) CO LTD. Apache-2.0 (src/esp_websocket_client/LICENSE).\n\n"
                 "src/devui/monocypher.c, monocypher.h, monocypher-ed25519.c and monocypher-ed25519.h: Monocypher 4.0.2, "
-                "unmodified, the Ed25519 of the firmware update, by Loup Vaillant, Michael Savage and Fabio Scotoni. "
-                "BSD-2-Clause or CC0-1.0, at your choice (src/devui/LICENCE.monocypher.md).\n")
+                "the Ed25519 of the firmware update, by Loup Vaillant, Michael Savage and Fabio Scotoni. "
+                "BSD-2-Clause or CC0-1.0, at your choice (src/devui/LICENCE.monocypher.md).\n"
+                "The two .h are unmodified. In each .c, ThingFace changed two lines, marked \"ThingFace\": the #include, and "
+                "the declaration of one table of constants (b_window, K), which stays in the flash on the ESP8266 "
+                "(src/devui/devui_monocypher_flash.h). The values and the code are the author's.\n")
     with open(os.path.join(src, "devui_build_epoch.h"), "w", encoding="ascii", newline="\n") as f:
         f.write("/* Written by tools/pack_arduino.py: the clock floor's start (scope section 6.5, F1 T2.12), the\n"
                 " * date of the SDK's newest commit when the package was built (cmake/DevuiBuildEpoch.cmake). */\n"
@@ -543,9 +612,12 @@ def pack(out, endpoint=None, roots=None, order_keys=None):
         for rel, place in TWINS.get(ex, []) + SIBLINGS.get(ex, []):  # what it shares with its twin or sibling
             s, d = os.path.join(ROOT, *rel.split("/")), os.path.join(dest, "examples", ex, place)
             if os.path.isdir(s):
-                shutil.copytree(s, d)
+                shutil.copytree(s, d, ignore=generated_in)
             else:
                 copy(s, d)
+        for name, text in schema_texts(ex).items():
+            with open(os.path.join(dest, "examples", ex, *name.split("/")), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
         # the SDK's table where the core takes it from: the sketch's folder (F2 DP39)
         copy(TABLE, os.path.join(dest, "examples", ex, "partitions.csv"))
         web = os.path.join(dest, "examples", ex, "web")
@@ -675,6 +747,47 @@ def port_includes():
             if os.path.isfile(os.path.join(PORT, "include", n)) or os.path.isfile(os.path.join(PORT, n))]
 
 
+def lf(path):
+    """The bytes of a text file with its lines ended in LF (a clone of Windows with core.autocrlf has them in CRLF)."""
+    with open(path, "rb") as f:
+        return f.read().replace(b"\r\n", b"\n")
+
+
+def monocypher_swap(rel, data, back=False):
+    """The bytes of one of Monocypher's sources with the package's lines (MONOCYPHER_FLASH), or, back, with the author's
+    again. ValueError when a line to change is not there exactly once: nothing is changed by halves."""
+    for theirs, ours in MONOCYPHER_FLASH[rel]:
+        a, b = (ours, theirs) if back else (theirs, ours)
+        a, b = b"\n" + a.encode("utf-8"), b"\n" + b.encode("utf-8")  # a whole line, not the end of another
+        if data.count(a) != 1:
+            raise ValueError(f"{rel}: a linha {a.decode('utf-8').strip()!r} aparece {data.count(a)} vezes, não uma")
+        data = data.replace(a, b)
+    return data
+
+
+def monocypher_problems(src):
+    """Monocypher in the repository is the author's, byte for byte (MONOCYPHER), and the package's differs from it only by
+    the lines of MONOCYPHER_FLASH: with them undone, its .c are the author's again."""
+    out = []
+    if not os.path.isfile(os.path.join(src, "devui", "devui_monocypher_flash.h")):
+        out.append("pacote: falta src/devui/devui_monocypher_flash.h (o Monocypher do pacote o inclui: não compilaria)")
+    for rel, want in MONOCYPHER.items():
+        if hashlib.sha256(lf(os.path.join(OTA, *rel.split("/")))).hexdigest() != want:
+            out.append(f"Monocypher 4.0.2: ports/esp-idf/devui_ota/{rel} não é o que o autor publicou (sha256 {want})")
+        p = os.path.join(src, "devui", OTA_FILES[rel])
+        if rel not in MONOCYPHER_FLASH or not os.path.isfile(p):
+            continue
+        try:
+            same = hashlib.sha256(monocypher_swap(rel, lf(p), back=True)).hexdigest() == want
+        except ValueError as e:
+            out.append(f"pacote: src/devui/{OTA_FILES[rel]}: as constantes da assinatura ficariam na RAM do ESP8266 ({e})")
+            continue
+        if not same:
+            out.append(f"pacote: src/devui/{OTA_FILES[rel]} difere do ports/esp-idf/devui_ota/{rel} em mais que as "
+                       "linhas de MONOCYPHER_FLASH")
+    return out
+
+
 def package_problems(dest, endpoint=False):
     out = properties_problems(os.path.join(dest, "library.properties"))
     out += pio_problems(os.path.join(dest, "library.json"))
@@ -710,10 +823,12 @@ def package_problems(dest, endpoint=False):
         p = os.path.join(src, "devui", name)
         if os.path.isfile(p) and sha256(p) != sha256(os.path.join(ARDUINO, "compat", name)):
             out.append(f"pacote: src/devui/{name} não é o de arduino/compat")
-    for rel, place in OTA_FILES.items():  # the OTA's, as they are in the component (Monocypher unmodified)
+    for rel, place in OTA_FILES.items():  # the OTA's, as they are in the component
         p = os.path.join(src, "devui", place)
-        if os.path.isfile(p) and sha256(p) != sha256(os.path.join(OTA, *rel.split("/"))):
+        if rel not in MONOCYPHER_FLASH and os.path.isfile(p) and \
+                sha256(p) != sha256(os.path.join(OTA, *rel.split("/"))):
             out.append(f"pacote: src/devui/{place} não é o ports/esp-idf/devui_ota/{rel}")
+    out += monocypher_problems(src)
     for name in PORT_INCLUDES:
         p = os.path.join(src, "devui", name)
         if os.path.isfile(p) and sha256(p) != sha256(os.path.join(PORT, "include", name)):
@@ -769,6 +884,12 @@ def package_problems(dest, endpoint=False):
     elif sha256(table) != sha256(TABLE_2MB):
         out.append(f"pacote: {TABLE_2MB_IN_PACKAGE} difere da tabela de 2 MB do SDK "
                    "(ports/esp-idf/devui/partitions/single-app-2mb.csv)")
+    for path in cli_files():  # the step of the PlatformIO and the CLI it uses
+        p = os.path.join(dest, *CLI_IN_PACKAGE.split("/"), os.path.basename(path))
+        if not os.path.isfile(p):
+            out.append(f"pacote: falta {CLI_IN_PACKAGE}/{os.path.basename(path)}")
+        elif sha256(p) != sha256(path):
+            out.append(f"pacote: {CLI_IN_PACKAGE}/{os.path.basename(path)} não é o do SDK")
     # the vendored client is the pinned one, unmodified (SOURCE)
     meta, hashes = vendored()
     placed = {"esp_websocket_client.c": WS_SOURCE,
@@ -825,11 +946,15 @@ def package_problems(dest, endpoint=False):
             out.append(f"examples/{ex}: falta o devui_bundle.h do web/")
         for rel, place in TWINS.get(ex, []) + SIBLINGS.get(ex, []):  # the copies, as they are in the repository
             s, d = os.path.join(ROOT, *rel.split("/")), os.path.join(examples, ex, place)
-            pairs = [(os.path.join(s, n), os.path.join(d, n)) for n in sorted(os.listdir(s))] if os.path.isdir(s) \
-                else [(s, d)]
+            pairs = [(os.path.join(s, n), os.path.join(d, n)) for n in sorted(os.listdir(s)) if not generated_in(s, [n])] \
+                if os.path.isdir(s) else [(s, d)]
             for a, b in pairs:
                 if not os.path.isfile(b) or sha256(a) != sha256(b):
                     out.append(f"examples/{ex}/{os.path.relpath(b, os.path.join(examples, ex))}: não é o {rel} do SDK")
+        for name, text in schema_texts(ex).items():
+            p = os.path.join(examples, ex, *name.split("/"))
+            if not os.path.isfile(p) or lf(p) != text.encode("utf-8"):
+                out.append(f"examples/{ex}/{name}: não é o que o devui schema gen faz do {SCHEMAS[ex]}")
     return out
 
 

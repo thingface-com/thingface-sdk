@@ -12,7 +12,7 @@ The C SDK is the SDK: this crate builds it as an extra component of the ESP-IDF 
 
 `sys` is generated from `devui.h` by `bindings/rust/gen` and carries a version mark. The build script fails when the headers changed after the generation, and `start` refuses to run a C library of another version than the one the binding was generated from (`Error::VersionMismatch`): the lesson of the "old C" (scope §17).
 
-The simple database (`devui_db_*`, P82) is the module `db`, since 1.5.0.
+The simple database (`devui_db_*`, P82) is the module `db`, since 1.5.0. A board by its schema (`devui schema`), with its state and its actions both ways, is the module `thing`.
 
 What it does not wrap yet, of the C functions added after the first twelve: the local password (`devui_local_secret`, `devui_local_secret_renew`), the owner account's preferences (`devui_get_prefs`; the `DEVUI_EV_PREFS` event comes as `Event::Other`) and the vault mode (`devui_vault_psk_text`, `devui_vault_reset`, `devui_vault_enroll`). `start` passes `vault: false` (the vault off, as an app of before it), `manual_tz: false` (the SDK applies the account's time zone to `TZ`, as the C does by default) and no `provision_token` (the device pairs by its code). A firmware that needs them calls the C through `sys`.
 
@@ -368,13 +368,13 @@ What a `call` gave (`devui_call_result_t.status`; F3 B18 stage 4). The cloud's a
 |---|---|
 | `Ok` | The callee answered: `CallResult::data`. |
 | `Offline` | `offline`: the callee is not connected, or dropped during the call; if it dropped after the call reached it, it MAY have acted (as the device API's 503). |
-| `NoReply` | `sem_resposta`: no answer in time; the callee MAY have acted. |
-| `NotLinked` | `nao_ligado`: no link with this alias on this device. |
-| `Forbidden` | `proibido`: blocked, the link's role refused, or the callee's firmware refused it. |
-| `Limit` | `limite`: 60 calls a minute per link, 4 at once, or a quota (`CallResult::retry_after_ms`). |
-| `Unsupported` | `firmware_sem_suporte`: the callee's SDK takes no call of a device. |
-| `Busy` | `ocupado`: the callee's sessions are full. |
-| `TooLarge` | `grande_demais`: the call or the answer above what the other side takes. |
+| `NoReply` | `no_reply`: no answer in time; the callee MAY have acted. |
+| `NotLinked` | `not_linked`: no link with this alias on this device. |
+| `Forbidden` | `forbidden`: blocked, the link's role refused, or the callee's firmware refused it. |
+| `Limit` | `limit`: 60 calls a minute per link, 4 at once, or a quota (`CallResult::retry_after_ms`). |
+| `Unsupported` | `unsupported`: the callee's SDK takes no call of a device. |
+| `Busy` | `busy`: the callee's sessions are full. |
+| `TooLarge` | `too_large`: the call or the answer above what the other side takes. |
 | `NotSent` | The connection ended before the call left: nothing was done. |
 | `Error` | An answer this version does not know (`CallResult::result`), or the cloud refused the call's frame (`CallResult::error_code`). |
 | `Other(u8)` | A value a later SDK may add. |
@@ -492,7 +492,7 @@ pub fn session_info(session: u16) -> Result<SessionInfo>
 pub fn session_close(session: u16, reason: u16) -> Result<()>
 ```
 
-The firmware closes a session (`devui_session_close`; F3 B18, decision B9 of 27/10): a person's tab, an API call or a stream of events. `reason` is a code of the single registry (1000 to 4999), 0 for none; 4405 refuses a machine (the call gets `403 proibido`, the stream ends with the event `closed`). The session is forgotten at once: `session_info` answers `Error::NotFound`, its messages still queued are dropped, and no `Event::SessionClose` comes for it; a message of the cloud to it still in flight is dropped, and a `send` to it afterwards is taken and dropped, as to any session closed. `Error::InvalidArg` session 0 or a reason outside the registry; `Error::InvalidState` stopped or offline; `Error::NotFound` no such session open; `Error::NoMem` the queue is full, try again. Added in the F3.
+The firmware closes a session (`devui_session_close`; F3 B18, decision B9 of 27/10): a person's tab, an API call or a stream of events. `reason` is a code of the single registry (1000 to 4999), 0 for none; 4405 refuses a machine (the call gets `403 forbidden`, the stream ends with the event `closed`). The session is forgotten at once: `session_info` answers `Error::NotFound`, its messages still queued are dropped, and no `Event::SessionClose` comes for it; a message of the cloud to it still in flight is dropped, and a `send` to it afterwards is taken and dropped, as to any session closed. `Error::InvalidArg` session 0 or a reason outside the registry; `Error::InvalidState` stopped or offline; `Error::NotFound` no such session open; `Error::NoMem` the queue is full, try again. Added in the F3.
 
 ### `status`
 

@@ -152,9 +152,12 @@ O `devui_send` copia para uma fila e volta na hora. Com a fila cheia, responde `
 | Wi-Fi pelo celular, Improv, OTA | sim | não |
 | [Canal direto](canal-direto.md) com a página, para vídeo e arquivos | não | sim |
 
-O resto é igual: o [contrato da tela e do histórico](contrato.md), [banco de dados](banco-de-dados.md), [preferências da conta](preferencias.md),
+O resto é igual: o [esquema](esquema.md), [banco de dados](banco-de-dados.md), [preferências da conta](preferencias.md),
 [requisições pela nuvem](requisicoes-pela-nuvem.md), [arquivos](arquivos.md), eventos de negócio, chamada a outro
 dispositivo, [níveis de confirmação](confirmacao.md) e o modo cofre.
+
+**Com o esquema, peça o código de pareamento no programa,** com `devui_pair_begin()` depois do `casa_begin`, como no primeiro exemplo desta página. Só nas
+placas ele sai sozinho.
 
 **O programa não é atualizado pela nuvem.** Atualize-o como você já atualiza o resto da máquina: pacote, imagem de contêiner,
 instalador.

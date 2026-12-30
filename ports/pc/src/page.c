@@ -34,11 +34,26 @@ static struct {
     os_sock_t lis[2];
     size_t n_lis;
     client_t *c; /* CLIENTS */
+    bool wipe;   /* page_wipe */
     int next_handle;
     char etag[67], lib_etag[67], contract_etag[67];
     char cookie[32];     /* the cookie's name here: a browser keeps one jar for every port of a machine */
     uint64_t deaf_until; /* no accept until then: the process has no descriptor left */
 } p;
+
+static struct {
+    const uint8_t *gz;
+    size_t len;
+    const char *sha256;
+} more[2]; /* page_lib */
+
+void page_lib(int which, const uint8_t *gz, size_t len, const char *sha256)
+{
+    const int i = which - (int)DEVUI_LOCAL_R_LIB_THING;
+    more[i].gz = gz;
+    more[i].len = len;
+    more[i].sha256 = sha256;
+}
 
 static void put(client_t *c, const void *data, size_t n)
 {
@@ -115,6 +130,9 @@ static void drop(client_t *c)
     os_sock_close(c->sock);
     free(c->out);
     c->out = NULL;
+    if (p.wipe) { /* closed inside the message that had the secret */
+        memset(c->in, 0, sizeof c->in);
+    }
     c->out_at = c->out_len = c->out_cap = c->in_len = 0;
     c->used = c->ws = c->closing = false;
     c->sock = OS_NO_SOCK;
@@ -461,6 +479,18 @@ static void request(client_t *c)
         gz(c, head, "text/javascript; charset=utf-8", p.contract_etag, devui_local_contract_gz, devui_local_contract_gz_len,
            strcmp(method, "HEAD") == 0);
         return;
+    case DEVUI_LOCAL_R_LIB_THING:
+    case DEVUI_LOCAL_R_LIB_BIND: {
+        const int which = (int)rt - (int)DEVUI_LOCAL_R_LIB_THING;
+        char etag[67];
+        if (more[which].gz == NULL) {
+            plain(c, 404); /* a program with no schema of format 2 */
+            return;
+        }
+        snprintf(etag, sizeof etag, "\"%.64s\"", more[which].sha256);
+        gz(c, head, "text/javascript; charset=utf-8", etag, more[which].gz, more[which].len, strcmp(method, "HEAD") == 0);
+        return;
+    }
     case DEVUI_LOCAL_R_FILE:
         gz(c, head, f.type, p.etag, p.l.cfg.bundle + f.offset, f.len, strcmp(method, "HEAD") == 0);
         return;
@@ -519,7 +549,16 @@ static void frames(client_t *c)
     if (c->used && c->handle == h) {
         memmove(c->in, c->in + at, c->in_len - at);
         c->in_len -= at;
+        if (p.wipe) { /* where the memmove left a copy of what comes after */
+            memset(c->in + c->in_len, 0, sizeof c->in - c->in_len);
+            p.wipe = false;
+        }
     }
+}
+
+void page_wipe(void)
+{
+    p.wipe = true;
 }
 
 /* --- the sockets ---------------------------------------------------------------------------------------------------- */

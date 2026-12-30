@@ -7,6 +7,7 @@ mod direct | #[cfg(feature = "direct")] pub mod direct;
 mod fetch | pub mod fetch;
 mod file | pub mod file;
 mod sys | pub mod sys;
+mod thing | pub mod thing;
 use DEVUI_BINDING_HEADERS_SHA256 | pub use sys::DEVUI_BINDING_HEADERS_SHA256;
 use DEVUI_BINDING_SDK_VERSION | pub use sys::DEVUI_BINDING_SDK_VERSION;
 const ALL | pub const ALL: u16 = sys::DEVUI_ALL as u16;

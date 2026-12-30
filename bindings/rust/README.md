@@ -11,6 +11,9 @@ vem depois da F2.
 | `devui/` | o crate: `src/sys.rs` (gerado), `src/lib.rs` (a camada segura), `build.rs` (a conferência da marca) |
 | `gen/` | o gerador do `sys.rs`, que roda no PC (bindgen 0.71.1, o mesmo do `esp-idf-sys`) |
 | `mark.rs` | a marca de versão, comum ao gerador e ao `build.rs` |
+| `devui-build/` | gera o código do esquema na compilação do programa (o `build.rs` dele) |
+| `casa/` | o exemplo do esquema, inteiro, num computador |
+| `thing-tests/` | os testes do módulo `thing` e do código gerado, no PC e sem OpenSSL |
 
 O exemplo que usa o binding é o [`examples/rust`](../../examples/rust/README.md).
 
@@ -101,6 +104,141 @@ Os ganchos (`on_offer`, `on_ready`, `is_healthy`) são closures num `Hooks`, gua
 A parte pura (`devui-ota/src/model.rs`) é testada no PC no mesmo `cargo test` (`gen/src/ota_tests.rs`): os valores
 contra o texto dos cabeçalhos, a oferta lida dos campos do C (a versão pelo comprimento, nunca além de 32 bytes) e os
 ganchos com os padrões do SDK quando o app não dá nenhum.
+
+## O esquema (`devui::thing`)
+
+Quem usa um esquema (`format` 2, estado e action nos dois sentidos) escreve o [`casa.json`](casa/casa.json) e mexe em
+variáveis. Vale igual para o crate do ESP-IDF (`devui`) e para o de computador (`devui-pc`, que no programa também se chama
+`devui`). Com o `casa.json` ao lado do `Cargo.toml` e um dos dois crates já nas dependências, são três passos:
+
+```toml
+# Cargo.toml
+[build-dependencies]
+devui-build = { path = "<sdk>/bindings/rust/devui-build" }
+```
+
+```rust
+// build.rs, inteiro
+fn main() {
+    devui_build::schema("casa.json");
+}
+```
+
+```rust
+// src/main.rs, no ESP-IDF
+use std::time::Duration;
+
+devui::schema!(casa); // gerado de casa.json
+
+struct Placa { /* a lâmpada, o relé do portão, o sensor... */ }
+
+impl casa::Actions for Placa {
+    // o front chamou
+    fn portao_abrir(&mut self, _thing: &mut casa::Thing, p: casa::PortaoAbrir) -> casa::Answer {
+        if !self.tem_energia() {
+            return p.sem_energia(); // o motivo declarado no esquema
+        }
+        self.abrir_por_segundos(p.tempo);
+        p.ok()
+    }
+}
+
+fn main() -> devui::Result<()> {
+    // antes: nvs_flash_init e o Wi-Fi, como em todo exemplo
+    let mut placa = Placa::nova();
+    let mut thing = casa::begin(c"pk_...")?; // a chave do produto; toma o lugar do devui::start
+    loop {
+        placa.lampada(thing.lampada.intensidade); // o front pode ter mudado
+        thing.temperatura = placa.temperatura();
+        thing.portao.aberto = placa.portao_esta_aberto();
+
+        if placa.botao_apertado() {
+            placa.abrir_por_segundos(5);
+            thing.ui.portao.abrir(casa::PortaoAbrirParams { tempo: 5 }); // avisa as telas abertas
+        }
+        thing.loop_for(&mut placa, Duration::from_millis(50));
+    }
+}
+```
+
+`Placa` e as funções dela são da pessoa: dependem do que está ligado na placa. No computador, o `begin` recebe a configuração,
+por causa da pasta de dados: `casa::begin(devui::Config::new(pasta, versao))`. O exemplo inteiro, que roda, é o
+[`casa/`](casa/src/main.rs). Nos trechos abaixo, o que não está no `casa.json` (`cartao.formatar`, `modo`, `rede`, `forno.falta`, `tempo`)
+é de outros esquemas.
+
+- **As funções** são as do trait `casa::Actions`, uma para cada action. Falta uma, o compilador diz qual. Elas rodam dentro
+  do `loop_for`, na thread do programa, e recebem o `self` do programa e o `thing`: não há trava, nem variável global.
+  `set` (confere uma mudança antes de valer) e `changed` (o front mudou, e já vale) são opcionais. A action que a placa não
+  atende devolve `casa::Answer::UNSUPPORTED`.
+- **A resposta** sai do pedido: `p.ok()`, com os valores se a action devolve algum
+  (`p.ok(casa::CartaoFormatarReturns { livre: 1200 })`), um motivo do esquema (`p.sem_energia()`) ou `p.later()`. Quem
+  respondeu `later` termina depois, com `thing.done.portao.abrir.ok()` ou `.sem_energia()`. Quem pediu está em `p.from`,
+  `p.role` e `p.who`.
+- **Números, `bool` e `enum`** aceitam atribuição (`thing.modo = casa::Modo::Frio`). Texto, bytes, endereço e contagem têm
+  `set`: `thing.rede.set(&ssid)`, que corta no máximo do esquema, e `thing.forno.falta.set(300)`, que começa a contar. Decimal
+  sem valor é `f32::NAN` no estado (`f64::NAN` no `decimal32`), e `None` num parâmetro que o aceita.
+- **Uma variável dentro do `set` de outra** precisa de uma cópia antes, senão o compilador recusa:
+  `let s = thing.tempo; thing.forno.falta.set(s.into());`.
+- **Um parâmetro ou retorno `optional`** é um `Option`. Texto é `&str`: vale durante a função; para guardar, copie.
+- **A versão do firmware** de quem não dá outra é a do `Cargo.toml` do programa. Em C e C++, é a data da compilação.
+- **Só há um `thing`:** o segundo `begin` devolve `Error::InvalidState`. Ele pode ir para outra thread, inteiro, e não pode ser
+  usado por duas.
+- **Um `panic` dentro de uma função** encerra o programa: ele não atravessa o C.
+- **Não há `unsafe` no código da pessoa.** O gerado tem: um programa com `#![forbid(unsafe_code)]` usa `deny` no lugar.
+- **Precisa do Python 3.8 ou mais novo** na máquina que compila, sem nenhum pacote. A variável `PYTHON` diz qual, se não for o do
+  `PATH`.
+- **O `name` do esquema** é o nome do módulo no programa, e por isso não pode ser palavra reservada do Rust.
+- **Sem o cargo no meio,** `devui schema gen casa.json --rust casa.rs` grava o mesmo arquivo, e com `--check` diz se ele está em dia.
+
+### As listas
+
+A lista com `size` é um array do Rust, e a com `max` é uma `devui::thing::List`, que cresce até ele. O tipo do item leva o nome da
+lista: `casa::LampadasItem`, `casa::AlarmesItem`, e numa action, `casa::AlarmeOrdenarIdsItem`.
+
+```rust
+thing.lampadas[56].intensidade = 125;                       // size: 64
+for l in &mut thing.lampadas {
+    l.intensidade = 0;
+}
+
+if let Some(a) = thing.alarmes.add() {                      // max: 8; um novo no fim, ou None com a lista cheia
+    a.id = 7;
+    a.nome.set("Acordar");
+    a.volume.set(30);                                       // um campo `optional`: set(None) o deixa sem valor
+}
+thing.alarmes.push(casa::AlarmesItem { id: 8, nome: "Almoço".into(), ..Default::default() });
+if let Some(a) = thing.alarmes.find_mut(7) {                // pelo campo `id` do item; `find`, só para ler
+    a.volume.set(50);
+}
+thing.alarmes.remove(7);                                    // false se não havia
+thing.alarmes.remove_at(0);                                 // pela posição
+```
+
+- **As duas são fatias:** `len()`, `iter()`, `iter_mut()`, `[i]`, `first()`. A `List` tem ainda `is_full()` e `clear()`. Uma posição que não
+  existe é um `panic`, como em todo o Rust: a que vem de fora se lê com `get(i)`.
+- **`find` e `remove` pedem um campo `id`** no item, do tipo dele: `find(7)`, `find("sala")`. Sem ele, o compilador diz o que usar.
+- **Num parâmetro, a lista é uma fatia dos itens** (`p.ids`, `&[casa::AlarmeOrdenarIdsItem]`), que vale durante a função; a `optional` é um `Option` dela.
+- **Num retorno ou num aviso às telas,** é uma fatia também, de onde ela estiver:
+  `p.ok(casa::AlarmeListarReturns { itens: &itens })`. O que passa do `max` ou do `size` é cortado; o que falta para o `size` vai sem valor.
+  Para montar uma sem alocar: `let mut itens = devui::thing::List::<casa::AlarmeListarItensItem, 12>::EMPTY;`.
+- **Um pedido ou uma resposta com mais de 512 B** ocupa a memória livre só enquanto a função roda, e não a pilha. Sem memória, quem pediu
+  recebe "ocupado", e a função não roda.
+
+O `casa.rs` sai do `tools/devui_contract_rust.py`, com as mesmas conferências da CLI, também a de versão já publicada. O
+módulo é um só para os dois crates (`devui/src/thing/`), e o `sys.rs` dele tem marca própria, só dos cabeçalhos do núcleo
+(`devui_thing.h`, `devui_schema.h` e `devui_contract.h`): um aumento de versão não o toca, e uma mudança neles pede o gerador.
+
+```
+cargo test --manifest-path bindings/rust/thing-tests/Cargo.toml   # sobre o motor de verdade: tipos, listas, pedidos, respostas e as tabelas contra as do casa.h
+python bindings/rust/thing-tests/test_generator.py                # o gerador
+cargo build --manifest-path bindings/rust/casa/Cargo.toml --features vendored
+python bindings/rust/casa/test_casa.py bindings/rust/casa/target/debug/casa   # a casa contra a nuvem dos testes
+```
+
+O `ctest` do SDK roda os três e os testes de `gen/` (`rust_schema`, `rust_thing`, `rust_gen` e `rust_casa`, por
+`tests/test_rust.py`). Sem o cargo, ou sem as dependências e sem rede, os três do cargo são pulados, e o teste diz por quê.
+
+No Windows, em vez de `--features vendored`, que pede perl e make, aponte `OPENSSL_DIR` para um OpenSSL já compilado, como o do vcpkg.
 
 ## O banco de dados (`devui::db`, 1.5.0)
 

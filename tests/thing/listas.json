@@ -1,0 +1,30 @@
+{
+  "format": 2,
+  "name": "listas",
+  "version": 3,
+  "fields": [
+    {"name": "modo", "type": "enum", "values": ["fraco", "forte"]},
+    {"name": "casa.luzes", "type": "list", "size": 3, "set": "operator", "fields": [
+      {"name": "nivel", "type": "uint8", "max": 100}, {"name": "modo", "type": "enum", "values": ["fraco", "forte"]},
+      {"name": "alvo", "type": "decimal", "decimals": 1, "null": true}, {"name": "nome", "type": "text", "max": 5}]},
+    {"name": "casa.aberta", "type": "bool"},
+    {"name": "alarmes", "type": "list", "max": 3, "urgent": true, "fields": [
+      {"name": "id", "type": "uint16"}, {"name": "default", "type": "bool"}, {"name": "texto", "type": "text", "max": 8},
+      {"name": "peso", "type": "decimal32", "decimals": 2}, {"name": "volume", "type": "uint8", "optional": true}]},
+    {"name": "tags", "type": "list", "max": 2, "fields": [{"name": "id", "type": "text", "max": 4}]},
+    {"name": "leituras", "type": "list", "max": 2, "fields": [{"name": "v", "type": "float"}]}
+  ],
+  "actions": [
+    {"name": "ordenar", "refuse": ["faltam"], "params": [
+      {"name": "ids", "type": "list", "max": 4, "fields": [{"name": "id", "type": "uint16", "min": 1}]},
+      {"name": "par", "type": "list", "size": 2, "optional": true, "fields": [{"name": "x", "type": "int8"}]},
+      {"name": "nomes", "type": "list", "max": 2, "optional": true, "fields": [
+        {"name": "nome", "type": "text", "max": 6}, {"name": "vezes", "type": "uint16", "optional": true}]}]},
+    {"name": "ler", "reads": true, "params": [{"name": "de", "type": "uint8"}], "returns": [
+      {"name": "total", "type": "uint8"},
+      {"name": "itens", "type": "list", "max": 12, "fields": [
+        {"name": "titulo", "type": "text", "max": 60}, {"name": "grau", "type": "decimal", "decimals": 1}]},
+      {"name": "extremos", "type": "list", "size": 2, "fields": [{"name": "grau", "type": "float"}]}]},
+    {"name": "mostrar", "to": ["front"], "params": [{"name": "cores", "type": "list", "size": 2, "fields": [{"name": "cor", "type": "bytes", "max": 3}]}]}
+  ]
+}

@@ -759,7 +759,7 @@ core/src/devui_conn_contract.c :: s->room = s->room > k->largest ? k->largest : 
 core/src/devui_conn_contract.c :: if (k->tokens < 1000u) { ==> if (0) {
 core/src/devui_conn_contract.c :: if (k->per_s > 1u && k->tokens < 2000u) { ==> if (0) {
 core/src/devui_conn_contract.c :: devui_contract_lost(&k->e, now); ==> (void)0;
-core/src/devui_conn_contract.c :: return; /* never a page: of the API, of a webhook or of another device */ ==> at = 0;
+core/src/devui_conn_contract.c :: return; /* the close of one that was never a page */ ==> at = 0;
 core/src/devui_conn_contract.c :: retry = retry > RETRY_MAX_MS ? RETRY_MAX_MS : retry; ==> (void)0;
 core/src/devui_conn_contract.c :: devui_contract_no_history(&k->e); ==> (void)0;
 core/src/devui_conn.c :: if (c->contract == NULL || len != 1u || data[0] != DEVUI_CONTRACT_WANT || ==> if (len != 1u || data[0] != DEVUI_CONTRACT_WANT ||

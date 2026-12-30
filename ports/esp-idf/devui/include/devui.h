@@ -454,7 +454,8 @@ devui_status_t devui_status(void);
  * new code in its place), else a new one, which stays at the connection. Runs in the SDK's task and waits for it
  * up to 14.5 s (the code's send on a network with no room takes up to 12.5 s). ESP_OK; DEVUI_ERR_HAS_OWNER when the
  * last HELLO_ACK (kept in the NVS, so also one of an earlier boot) said the device has an owner; ESP_ERR_INVALID_STATE
- * when the SDK is stopped or has no entropy source. */
+ * when the SDK is stopped or has no entropy source. A program with a schema (docs/esquema.md) does not need it, nor any on the
+ * Arduino: online with no owner, the SDK asks by itself. */
 devui_err_t devui_pair_begin(void);
 /* 10. One press of the button, after DEVUI_EV_PAIR_BUTTON: the SDK counts the presses and tells the cloud 5 s after the
  * last one, or at the end of the window. ESP_ERR_INVALID_STATE with no BUTTON open. */
@@ -539,8 +540,8 @@ devui_err_t devui_audit(const char *text);
  * code of the single registry, 1000 to 4999; 0 for none, which the cloud reads as 1000) and forgets the session at
  * once: devui_session_info answers ESP_ERR_NOT_FOUND, its messages still in the SDK's queue (devui_send, devui_reply
  * waiting for credit) are dropped, and DEVUI_EV_SESSION_CLOSE does not come for it (the app asked). To refuse a
- * machine, use 4405: the API call gets 403 proibido, and the stream of events ends with the event closed
- * {"erro":"proibido"} (spec §13e.1). On the ESP32 it goes after what the app queued before it, in order; callable from
+ * machine, use 4405: the API call gets 403 forbidden, and the stream of events ends with the event closed
+ * {"error":"forbidden"} (spec §13e.1). On the ESP32 it goes after what the app queued before it, in order; callable from
  * the callbacks (DEVUI_EV_SESSION_OPEN included). A message of the cloud to it still in flight is dropped, and a
  * devui_send to it afterwards is taken and dropped, as to any session closed (D8: at most once).
  *   ESP_OK                 closed (on the ESP32: queued for the SDK's task, behind what was queued before)
@@ -558,13 +559,13 @@ devui_err_t devui_session_close(uint16_t session, uint16_t reason);
 #define DEVUI_CALL_OK 0u           /* the callee answered: data, len, text */
 #define DEVUI_CALL_OFFLINE 1u      /* offline: the callee is not connected, or dropped during the call; if it dropped
                                     * after the call reached it, it MAY have acted (as the device API's 503) */
-#define DEVUI_CALL_NO_REPLY 2u     /* sem_resposta: no answer in time; the callee MAY have acted (do not repeat blindly) */
-#define DEVUI_CALL_NOT_LINKED 3u   /* nao_ligado: no link with this alias on this device (or it has no owner) */
-#define DEVUI_CALL_FORBIDDEN 4u    /* proibido: blocked, the link's role refused, or the callee's firmware refused it */
-#define DEVUI_CALL_LIMIT 5u        /* limite: 60 calls a minute per link, 4 at once, or a quota; retry_after_ms */
-#define DEVUI_CALL_UNSUPPORTED 6u  /* firmware_sem_suporte: the callee's SDK takes no call of a device */
-#define DEVUI_CALL_BUSY 7u         /* ocupado: the callee's sessions are full */
-#define DEVUI_CALL_TOO_LARGE 8u    /* grande_demais: the call or the answer above what the other side takes */
+#define DEVUI_CALL_NO_REPLY 2u     /* no_reply: no answer in time; the callee MAY have acted (do not repeat blindly) */
+#define DEVUI_CALL_NOT_LINKED 3u   /* not_linked: no link with this alias on this device (or it has no owner) */
+#define DEVUI_CALL_FORBIDDEN 4u    /* forbidden: blocked, the link's role refused, or the callee's firmware refused it */
+#define DEVUI_CALL_LIMIT 5u        /* limit: 60 calls a minute per link, 4 at once, or a quota; retry_after_ms */
+#define DEVUI_CALL_UNSUPPORTED 6u  /* unsupported: the callee's SDK takes no call of a device */
+#define DEVUI_CALL_BUSY 7u         /* busy: the callee's sessions are full */
+#define DEVUI_CALL_TOO_LARGE 8u    /* too_large: the call or the answer above what the other side takes */
 #define DEVUI_CALL_NOT_SENT 0xFEu  /* the connection ended (or the SDK stopped) before the call left: nothing was done */
 #define DEVUI_CALL_ERROR 0xFFu     /* an answer this version does not know (result has it), or the cloud refused the
                                     * call's frame (error_code) */
@@ -587,7 +588,7 @@ typedef struct {
  * dispositivo"; F3 B18 stage 4, decision D6 of 27/10, spec §13f): data (len bytes, opaque: the callee gets them as a
  * request, DEVUI_REQUEST, in a session of DEVUI_SESSION_DEVICE) goes through this device's own connection, with no
  * second TLS, and cb gets what came, once, in the SDK's task (keep it short, as the other callbacks): the callee's
- * devui_reply, a refusal of the cloud, sem_resposta when nothing came in timeout_ms (0 or above 10,000: 10,000) and a
+ * devui_reply, a refusal of the cloud, no_reply when nothing came in timeout_ms (0 or above 10,000: 10,000) and a
  * few seconds more, or DEVUI_CALL_NOT_SENT when the connection ended before the call left. At most once (D8): the SDK
  * never repeats it; put a nonce in the data so the callee can tell a repetition, as with the device API. A call waits
  * in the SDK's queue behind what the app queued before it, but takes no credit of the cloud. Callable from any task

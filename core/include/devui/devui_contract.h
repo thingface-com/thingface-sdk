@@ -47,9 +47,9 @@ extern "C" {
 #define DEVUI_CF_NULL 0x08u /* a decimal that may be null */
 
 typedef struct {
-    uint32_t offset;    /* in the state's struct */
+    uint32_t offset;    /* in the state's struct; of a LIST (devui_schema.h), where all of it begins: with `max`, its quantity */
     uint32_t tolerance; /* in wire units; for FLOAT, the bits of the float */
-    uint32_t scale;     /* DECIMAL, DECIMAL32; 1 in the others */
+    uint32_t scale;     /* DECIMAL, DECIMAL32; in a LIST, its bytes in that struct; 1 in the others */
     uint16_t max;       /* TEXT, BYTES; in an ENUM, how many values it has; 0 in the others */
     uint8_t type;       /* DEVUI_CT_* */
     uint8_t flags;      /* DEVUI_CF_* */
@@ -230,6 +230,9 @@ typedef struct {
     bool started : 1, fresh : 1, scan : 1, whole_sent : 1, cloud_whole_sent : 1;
     bool restart : 1, first_block : 1, discard : 1, none : 1;
     bool app_back : 1, app_open : 1;
+    bool schema : 1; /* a schema of format 2 (contrato-2.md): the whole state carries the series with no history too */
+    bool urge : 1;   /* devui_contract_urge: until the pages have what changed */
+    bool urge_made : 1; /* and the message on its way out was made since */
 } devui_contract_engine_t;
 
 /* The field `src` of the contract's table into *dst: the table is in the flash on the ESP8266. */
@@ -241,6 +244,19 @@ typedef struct {
  * contract whose memories are too small or whose rates break the rules: a generated header never is. */
 bool devui_contract_init(devui_contract_engine_t *e, const devui_contract_t *c, uint32_t series, uint16_t number,
                          uint32_t generation);
+
+/* The same for the contract of a schema of format 2 (contrato-2.md, §3): one with no field for the screen has a whole state
+ * all the same, with no values, which tells the pages the boot, at the default rates: its own are of nothing. */
+bool devui_contract_init_schema(devui_contract_engine_t *e, const devui_contract_t *c, uint32_t series, uint16_t number,
+                                uint32_t generation);
+/* What the last publish() changed goes now, and not at the next instant of `every`: a request changed it, and is about to
+ * be answered. Only what changed when every page is up to date, else the whole state; 300 ms after the last message.
+ * devui_contract_urging: false once the pages have it, or there is nobody to have it; asked before devui_contract_next at
+ * each turn too, for it ends it as well. A message made after devui_contract_urge has all that was published until then, and is
+ * enough: a state that changes at each publish() would otherwise never be the one the pages have. Format 2 only: format 1 does
+ * not carry any of it. */
+void devui_contract_urge(devui_contract_engine_t *e);
+bool devui_contract_urging(devui_contract_engine_t *e, uint64_t now);
 
 /* The state now, a struct of the contract's type. True: it took a sample. With buffer "app" the port then hands the
  * record of devui_contract_record() to the app, before it releases the lock: the next sample goes over it. */

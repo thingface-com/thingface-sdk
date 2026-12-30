@@ -1,11 +1,14 @@
-# Exemplo "Contrato binário" (P95)
+# Exemplo "Contrato": o formato anterior do esquema
+
+**Em projeto novo, use o [esquema](../../docs/esquema.md)**, com o exemplo [Casa](../casa/README.md). Este mostra o formato anterior (`"format": 1`), que continua
+funcionando, para quem já tem um produto com ele.
 
 Um termostato com a sala simulada, dois relés (aquecer e resfriar) e dois alvos. O estado vai para as páginas abertas e para o
 histórico da nuvem **por um contrato**: o firmware preenche um `struct` e chama `devui_publish()`; o SDK decide o que mandar e
 quando, em binário, e guarda as amostras até a nuvem confirmar, também sem internet. Não há JSON, código de histórico nem
 temporizador no exemplo.
 
-O contrato, o que cada chave diz e o que a página recebe estão em [`docs/contrato.md`](../../docs/contrato.md). O mesmo
+O contrato, o que cada chave diz e o que a página recebe estão na [referência do formato 1](../../docs/formato-1.md). O mesmo
 assunto em Arduino, para o ESP32 e o ESP8266: [`arduino/examples/Contrato`](../../arduino/examples/Contrato).
 
 ## As peças

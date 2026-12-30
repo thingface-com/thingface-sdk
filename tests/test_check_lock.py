@@ -88,6 +88,14 @@ try:
     check(pack_component.package_problems(dest) == [], f"pacote: {pack_component.package_problems(dest)}")
     os.remove(os.path.join(dest, "core", "src", "devui_rx.c"))
     check(any("devui_rx.c" in p for p in pack_component.package_problems(dest)), "o fonte que falta é acusado")
+    # the CLI inside it runs alone, with all that it imports
+    cli = [sys.executable, "-I", "-B", os.path.join(dest, "tools", "devui.py"), "schema", "gen", os.path.join(ROOT, "tests", "thing", "listas.json")]
+    said = subprocess.run([*cli, "--c", os.path.join(d, "l.h"), "--js", os.path.join(d, "l.js"), "--rust", os.path.join(d, "l.rs")], capture_output=True)
+    check(said.returncode == 0 and os.path.isfile(os.path.join(d, "l.rs")), f"a CLI do pacote gera o código: {said.stderr!r}")
+    # the CLI and the step that generates a schema's code (cmake/DevuiSchema.cmake)
+    for n in ("tools/devui_contract.py", "tools/devui_contract_rust.py", "tools/devui_build.py", "cmake/DevuiSchema.cmake"):
+        os.remove(os.path.join(dest, *n.split("/")))
+        check(any(n in p for p in pack_component.package_problems(dest)), f"{n} que falta é acusado")
     # the SDK's partition table goes in the package, the one the packer's warning names (F2 T3.2)
     os.remove(os.path.join(dest, "partitions.csv"))
     check(any("partitions.csv" in p for p in pack_component.package_problems(dest)), "a tabela que falta é acusada")

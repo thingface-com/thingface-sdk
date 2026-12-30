@@ -1,4 +1,4 @@
-<!-- pt-BR: 88aef9eb62272301 -->
+<!-- pt-BR: 744536ec44fe6a1f -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Remote firmware update (OTA)
 
@@ -678,6 +678,14 @@ DevUIOta.begin("<the portal's Public key (hex)>", &hooks);
 DevUI.begin(cfg);                      // cfg.fw_version: the version the release carries
 ```
 
+**With a [schema](esquema.md),** the order is the same: `DevUIOta.begin` comes before `thing.begin`, which takes the version at the end. In C, on ESP-IDF, `devui_ota_begin`
+comes before `home_begin`, and the version is the project's `PROJECT_VER`.
+
+```cpp
+DevUIOta.begin("<the portal's Public key (hex)>");
+thing.begin("pk_...", "1.1.0");        // the version the release carries
+```
+
 `DevUIOta.begin` refuses with `ESP_ERR_INVALID_ARG` (and says it on the serial) a text that is not a key: fewer or more
 than 64 hex characters, only zeros, a key twice in the ring. The whole ring (up to 4, after a rotation) goes in
 `DevUIOta.begin(keys, n, &options)`. `DevUIOta.restartNow()` and `DevUIOta.state()` are `devui_ota_restart_now()` and
@@ -807,8 +815,8 @@ Care:
   [ESP8266](esp8266.md)).
 
 What the OTA adds, measured on the core 3.1.2's build (the same sketch with and without the calls of `DevUIOta`, layout
-4m1m): +38 KB of flash (21 KB of it Monocypher) and 4.4 KB of static RAM (1.8 KB are Monocypher's constants, which the
-core puts in the DRAM). During the download, the `Updater` takes 4 KB more of the heap (the buffer of one sector). A
+4m1m): +47 KB of flash and 4.7 KB of static RAM. Up to the SDK 1.32.2 it was 1.6 KB more of RAM: the two tables that
+check the signature now stay in the flash. During the download, the `Updater` takes 4 KB more of the heap (the buffer of one sector). A
 sketch without the OTA carries none of this.
 
 The channel's window (the options' `window`, in bytes) is four pieces (4,032 B) since 0.4.0. Measured on 16/11 through

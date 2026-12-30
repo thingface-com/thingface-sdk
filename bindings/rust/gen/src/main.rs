@@ -59,14 +59,17 @@ fn plain(p: PathBuf) -> PathBuf {
 /// One generated file: the crate's folder (under bindings/rust), the headers of its mark, its wrapper's names and what
 /// bindgen keeps.
 struct Target {
-    /// the crate's folder, under bindings/rust: its wrapper.h is read and its src/sys.rs written
+    /// the crate's folder, under bindings/rust
     crate_dir: &'static str,
+    /// in it, the header that is read and the file that is written
+    wrapper: &'static str,
+    out: &'static str,
     /// the headers of its mark, in the order they are hashed (mark.rs)
     headers: &'static [&'static str],
     /// the wrapper's headers, said in the first line of the file
     from: &'static str,
-    /// where the crate checks the C's version against the mark
-    checked_at: &'static str,
+    /// where the crate checks the C's version against the mark; None: the mark has no version (THING_MARK_PREFIX)
+    checked_at: Option<&'static str>,
     /// the machine the headers are read as
     clang_target: &'static str,
     /// a 32-bit machine it is read as too, when the crate runs on both: the layout tests that differ go out twice
@@ -81,9 +84,11 @@ struct Target {
 
 const DEVUI: Target = Target {
     crate_dir: "devui",
+    wrapper: "wrapper.h",
+    out: "src/sys.rs",
     headers: &MARK_HEADERS,
     from: "devui.h and devui_version.h",
-    checked_at: "devui::start",
+    checked_at: Some("devui::start"),
     clang_target: "riscv32-unknown-none-elf",
     clang_target_32: None,
     include: &["ports/esp-idf/devui/include", "core/include", "tests/api/stub"],
@@ -97,9 +102,11 @@ const DEVUI: Target = Target {
 /// The `devui-ota` crate (1.6.0): devui_ota.h and the types of the core it takes (the offer, the hooks, the progress).
 const DEVUI_OTA: Target = Target {
     crate_dir: "devui-ota",
+    wrapper: "wrapper.h",
+    out: "src/sys.rs",
     headers: &OTA_MARK_HEADERS,
     from: "devui_ota.h, devui_ota_engine.h, devui_fw.h and devui_version.h",
-    checked_at: "devui_ota::begin",
+    checked_at: Some("devui_ota::begin"),
     clang_target: "riscv32-unknown-none-elf",
     clang_target_32: None,
     include: &["ports/esp-idf/devui_ota/include", "ports/esp-idf/devui/include", "core/include", "tests/api/stub"],
@@ -112,9 +119,11 @@ const DEVUI_OTA: Target = Target {
 /// The `devui-file` crate (1.14.0): devui_file.h, which takes nothing of the ESP-IDF nor of the core.
 const DEVUI_FILE: Target = Target {
     crate_dir: "devui-file",
+    wrapper: "wrapper.h",
+    out: "src/sys.rs",
     headers: &FILE_MARK_HEADERS,
     from: "devui_file.h and devui_version.h",
-    checked_at: "devui_file::send",
+    checked_at: Some("devui_file::send"),
     clang_target: "riscv32-unknown-none-elf",
     clang_target_32: None,
     include: &["ports/esp-idf/devui_file/include", "core/include"],
@@ -129,9 +138,11 @@ const DEVUI_FILE: Target = Target {
 /// read here as Linux. 32-bit x86 is not one of its machines: it aligns 8 bytes to 4, and the tests stop its build.
 const DEVUI_PC: Target = Target {
     crate_dir: "devui-pc",
+    wrapper: "wrapper.h",
+    out: "src/sys.rs",
     headers: &PC_MARK_HEADERS,
     from: "ports/pc/include/devui.h, devui_file.h and devui_version.h",
-    checked_at: "devui::start",
+    checked_at: Some("devui::start"),
     clang_target: "x86_64-unknown-linux-gnu",
     clang_target_32: Some("armv7-unknown-linux-gnueabihf"),
     include: &["ports/pc/include", "ports/esp-idf/devui_file/include", "core/include"],
@@ -141,7 +152,26 @@ const DEVUI_PC: Target = Target {
     from_esp_idf_sys: &[],
 };
 
-const TARGETS: [&Target; 4] = [&DEVUI, &DEVUI_OTA, &DEVUI_FILE, &DEVUI_PC];
+/// The module `thing` of both crates (contrato-2.md): devui_thing.h and the tables of its schema, which are of the core and
+/// so the same on a board and on a computer. Read as both, for the layout tests to run on whichever compiles it.
+const DEVUI_THING: Target = Target {
+    crate_dir: "devui",
+    wrapper: "src/thing/wrapper.h",
+    out: "src/thing/sys.rs",
+    headers: &THING_MARK_HEADERS,
+    from: "devui_thing.h, devui_schema.h and devui_contract.h",
+    checked_at: None,
+    clang_target: "x86_64-unknown-linux-gnu",
+    clang_target_32: Some("riscv32-unknown-none-elf"),
+    include: &["core/include"],
+    functions: "devui_thing_.*|devui_schema_lists",
+    types: "devui_thing_(options|contract_t|def_t|call_t|later_t|who_t)|devui_count(down|up)_t|\
+            devui_schema_(t|value_t|action_t|list_t|once_t)|devui_contract_(t|field_t|rates_t)",
+    vars: "DEVUI_THING_.*|DEVUI_SCHEMA_(ABI|OWNER|OPERATOR|READER|PEOPLE|API|TO_.*|ONCE|READS|NO_LIMIT)|DEVUI_CT_.*|DEVUI_CF_.*",
+    from_esp_idf_sys: &[],
+};
+
+const TARGETS: [&Target; 5] = [&DEVUI, &DEVUI_OTA, &DEVUI_FILE, &DEVUI_PC, &DEVUI_THING];
 
 /// What bindgen writes before each layout test.
 const LAYOUT_TEST: &str = "const _: () = {";
@@ -206,7 +236,7 @@ fn both_widths(b64: &str, b32: &str) -> Result<String, String> {
 /// bindgen runs writes CRLF (seen on 15/10), and the file would differ from the one the VM writes.
 fn bindings_of(root: &Path, t: &Target, clang_target: &str) -> Result<String, String> {
     let mut b = bindgen::Builder::default()
-        .header(root.join("bindings/rust").join(t.crate_dir).join("wrapper.h").display().to_string())
+        .header(root.join("bindings/rust").join(t.crate_dir).join(t.wrapper).display().to_string())
         .clang_args([format!("--target={clang_target}"), "-ffreestanding".to_string()])
         .clang_args(t.include.iter().map(|p| format!("-I{}", root.join(p).display())))
         .use_core()
@@ -228,11 +258,22 @@ fn bindings_of(root: &Path, t: &Target, clang_target: &str) -> Result<String, St
 fn generate(root: &Path, t: &Target) -> Result<String, String> {
     let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
     let fingerprint = headers_fingerprint_of(t.headers, &read)?;
-    let version = sdk_version(&String::from_utf8(read(VERSION_HEADER)?).map_err(|e| e.to_string())?)?;
     let mut bindings = bindings_of(root, t, t.clang_target)?;
     if let Some(t32) = t.clang_target_32 {
         bindings = both_widths(&bindings, &bindings_of(root, t, t32)?)?;
     }
+    let Some(at) = t.checked_at else {
+        return Ok(format!(
+            "// @generated by bindings/rust/gen from {} of this SDK; do not edit.\n\
+             // Regenerate with `cargo run --manifest-path bindings/rust/gen/Cargo.toml` after any change of those headers:\n\
+             // the build script of who uses it compares the mark below with the headers and fails while they differ.\n\
+             {THING_MARK_PREFIX}{fingerprint}\n\
+             #![allow(non_camel_case_types, non_upper_case_globals, non_snake_case, dead_code, clippy::all)]\n\n\
+             {bindings}",
+            t.from
+        ));
+    };
+    let version = sdk_version(&String::from_utf8(read(VERSION_HEADER)?).map_err(|e| e.to_string())?)?;
     Ok(format!(
         "// @generated by bindings/rust/gen from wrapper.h ({from}) of this SDK; do not edit.\n\
          // Regenerate with `cargo run --manifest-path bindings/rust/gen/Cargo.toml` after any change of those headers:\n\
@@ -248,7 +289,6 @@ fn generate(root: &Path, t: &Target) -> Result<String, String> {
         bindings,
         from = t.from,
         name = t.crate_dir,
-        at = t.checked_at,
     ))
 }
 
@@ -257,7 +297,7 @@ fn main() -> ExitCode {
     let root = sdk_root();
     let mut stale = false;
     for t in TARGETS {
-        let out = root.join("bindings/rust").join(t.crate_dir).join("src/sys.rs");
+        let out = root.join("bindings/rust").join(t.crate_dir).join(t.out);
         let text = match generate(&root, t) {
             Ok(t) => t,
             Err(e) => {
@@ -431,6 +471,17 @@ mod tests {
         let gen = std::fs::read_to_string(root.join("bindings/rust/devui/src/sys.rs")).unwrap();
         let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
         check_mark(&gen, &read).unwrap();
+    }
+
+    #[test]
+    fn the_thing_sys_rs_of_the_repository_matches_its_headers() {
+        let root = sdk_root();
+        let gen = std::fs::read_to_string(root.join("bindings/rust/devui").join(DEVUI_THING.out)).unwrap();
+        let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
+        check_thing_mark(&gen, &read).unwrap();
+        let changed = |name: &str| read(name).map(|b| [b, b" ".to_vec()].concat());
+        assert!(check_thing_mark(&gen, &changed).is_err());
+        assert!(check_thing_mark("// nothing\n", &read).is_err());
     }
 
     #[test]

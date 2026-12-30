@@ -33,6 +33,9 @@ bool wire_ready(const wire_t *w);             /* bytes already read wait: wire_r
 #define WIRE_REFUSED (-4)                     /* a frame out of the rules or too large: close with *code */
 /* What arrived, message by message, to msg; it stops when msg returns false (the connection was closed inside it). */
 int wire_read(wire_t *w, bool (*msg)(void *ctx, const uint8_t *data, size_t len), void *ctx, uint16_t *code);
+/* Inside msg: what was read is zeroed too once msg returns, for that message had a secret; its own memory, `data`, is msg's to
+ * zero. */
+void wire_wipe(wire_t *w);
 int wire_send(wire_t *w, const uint8_t *data, size_t len);
 int wire_ping(wire_t *w);
 /* Ends it and frees it, in any state. code: the close frame's, 0 none; linger_ms: how long the other side has to take what

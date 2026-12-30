@@ -1,0 +1,23 @@
+{
+  "format": 2,
+  "name": "casa",
+  "version": 1,
+  "fields": [
+    {"name": "temperatura", "type": "decimal", "decimals": 1, "unit": "°C", "history": true},
+    {"name": "lampada.intensidade", "type": "uint8", "max": 200, "set": "operator"},
+    {"name": "portao.aberto", "type": "bool"},
+    {"name": "forno.falta", "type": "countdown"},
+    {"name": "ligada", "type": "countup"},
+    {"name": "nome", "type": "text", "max": 10, "set": "owner", "from": ["people"]}
+  ],
+  "refuse": ["trancada", "travada"],
+  "actions": [
+    {"name": "avisar", "to": ["front"], "params": [{"name": "texto", "type": "text", "max": 300}]},
+    {"name": "portao.abrir", "to": ["board", "front"], "params": [{"name": "tempo", "type": "uint16", "min": 1, "max": 120, "unit": "s"}],
+     "refuse": ["sem_energia", "travado"]},
+    {"name": "ler", "role": "reader", "reads": true, "returns": [{"name": "nota", "type": "text", "max": 600}]},
+    {"name": "cartao.formatar", "role": "owner", "timeout": "10min", "once": true, "returns": [{"name": "livre", "type": "uint32"}]},
+    {"name": "rede", "from": ["people"], "timeout": "2s", "params": [{"name": "senha", "type": "text", "max": 20}]},
+    {"name": "sem_funcao"}
+  ]
+}

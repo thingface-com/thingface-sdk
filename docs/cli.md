@@ -1,7 +1,7 @@
 # Referência da CLI
 
 A CLI do SDK, `tools/devui.py`, empacota a interface (a pasta `web/`), publica e despublica a interface do produto,
-grava as tabelas do banco do produto, confere, gera e registra o contrato da tela e do histórico, publica e implanta o firmware do produto (OTA), pré-registra a placa ligada no
+grava as tabelas do banco do produto, confere, gera e registra o esquema, publica e implanta o firmware do produto (OTA), pré-registra a placa ligada no
 cabo e cria a chave de assinatura. É só Python 3, com a biblioteca padrão: nada a instalar (menos o `units`, que usa o
 `pyserial`). Cada comando sai com um código, para um CI decidir sem ler a mensagem.
 
@@ -11,8 +11,9 @@ python tools/devui.py publish <pasta web | bundle.dvu> --project-key pk_... [op�
 python tools/devui.py unpublish --project-key pk_... [opções]
 python tools/devui.py tables push <tabelas.json> --project-key pk_... [opções]
 python tools/devui.py tables get --project-key pk_... [opções]
-python tools/devui.py contract check|gen <contrato.json> [...] [opções]
-python tools/devui.py contract push|get|set ... --project-key pk_... [opções]
+python tools/devui.py schema check|gen|next <esquema.json> [opções]
+python tools/devui.py schema push <esquema.json> --project-key pk_... [opções]
+python tools/devui.py schema get|set ... --project-key pk_... [opções]
 python tools/devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [opções]
 python tools/devui.py firmware releases|rollout|status|pause|resume|complete|advance ... --project-key pk_... [opções]
 python tools/devui.py units register --port PORTA --project-key pk_... [opções]
@@ -24,9 +25,11 @@ python tools/devui.py pubkey <arquivo da chave privada>
 
 `python tools/devui.py --help`, e `--help` depois de cada comando, mostram as opções.
 
+No Arduino e no PlatformIO, a CLI vem dentro da biblioteca, em `extras/devui/devui.py`, com os mesmos comandos.
+
 ## A chave e o endereço
 
-Os comandos que falam com a nuvem (`publish`, `unpublish`, `tables`, `contract push`, `get` e `set`, e `firmware`) levam as mesmas opções:
+Os comandos que falam com a nuvem (`publish`, `unpublish`, `tables`, `schema push`, `get` e `set`, e `firmware`) levam as mesmas opções:
 
 | Opção | O que é |
 |---|---|
@@ -42,7 +45,7 @@ que parece uma chave (ou um token OIDC) é recusado antes de tudo, com o código
 cria no portal: **Desenvolvedor** > o produto > **Chaves de publicação**. Com chave e token ao mesmo tempo, vale a
 chave; sem nenhum dos dois, o comando pede o token ao GitHub Actions (o job precisa de `permissions: id-token: write`)
 e o troca na nuvem por uma credencial de 15 minutos daquele produto ([Publicar pelo CI sem chave
-guardada](quickstart.md#publicar-pelo-ci-sem-chave-guardada-oidc)). A CLI nunca segue um redirecionamento, para a chave
+guardada](exemplo-led.md#publicar-pelo-ci-sem-chave-guardada-oidc)). A CLI nunca segue um redirecionamento, para a chave
 não ir junto.
 
 ## `devui pack`
@@ -81,7 +84,7 @@ lado da pasta `web/` é erro: as tabelas do banco são do produto ([Banco de dad
 ## `devui publish`
 
 Publica a interface para o **produto**: ela passa a ser a de todos os dispositivos do produto, e nenhuma placa a tira
-do ar ([Trocar a interface sem regravar a placa](quickstart.md#9-trocar-a-interface-sem-regravar-a-placa-opcional)).
+do ar ([Trocar a interface sem regravar a placa](exemplo-led.md#9-trocar-a-interface-sem-regravar-a-placa-opcional)).
 Aceita a pasta `web/` (empacotada na hora, como o `pack`) ou um `bundle.dvu` já empacotado.
 
 ```
@@ -181,32 +184,62 @@ as contas): confira a lista antes de mandar.
 | 9 | nuvem indisponível agora |
 | 10 | a nuvem não aceita token OIDC |
 
-## `devui contract`
+## `devui schema`
 
-O [contrato binário da tela e do histórico](contrato.md): confere o arquivo, gera o código dos dois lados e o registra no
-produto. O `check` e o `gen` rodam sem rede e sem chave; os outros três levam as opções da chave e do endereço.
+O [esquema](esquema.md): confere o arquivo, gera o código da placa e o da página, e registra as versões no produto. No PlatformIO e no ESP-IDF
+a compilação já gera o código, e no Arduino IDE quem gera é o portal: use estes comandos para conferir sem compilar, para o CI e para
+registrar. `check`, `gen` e `next` rodam sem rede e sem chave; `push`, `get` e `set` levam as opções da chave e do endereço.
 
 ```
-python tools/devui.py contract check thermostat.v1.json thermostat.v2.json
-python tools/devui.py contract gen thermostat.v1.json thermostat.v2.json --c main/thermostat_contract.h --js web/thermostat_contract.js
-python tools/devui.py contract push thermostat.v2.json --project-key pk_... --key-file ~/.devui-chave
-python tools/devui.py contract get --project-key pk_... --key-file ~/.devui-chave
-python tools/devui.py contract set --name thermostat --screen every=5s --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py schema check casa.json
+python tools/devui.py schema gen casa.json --c casa.h --js web/casa.js --ts web/casa.d.ts
+python tools/devui.py schema push casa.json --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py schema next casa.json
+python tools/devui.py schema get --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py schema get --name casa --version 1 --out esquema/casa.v1.json --project-key pk_... --key-file ~/.devui-chave
 ```
 
 | Comando | O que faz |
 |---|---|
-| `check` | diz se os arquivos valem, se as versões combinam entre si, e a conta da memória |
-| `gen` | `--c ARQ`: o cabeçalho do firmware, da versão mais alta; `--js ARQ`: o módulo da página, com todas as versões; `--check`: não grava, e sai com 1 se um arquivo está desatualizado |
-| `push` | confere aqui e registra a versão, que não muda mais |
-| `get` | mostra os contratos do produto em JSON; com `--name` e `--version`, o arquivo daquela versão |
-| `set` | ajusta as frequências sem firmware novo: `--screen CHAVE=VALOR`, `--history CHAVE=VALOR`, `--device ID` para uma placa só, `--defaults` para voltar ao contrato |
+| `check` | diz se o esquema vale e, se não, o campo e o motivo. Mostra quanto cada mensagem ocupa e por quanto tempo a placa guarda o histórico sem internet |
+| `gen` | gera os arquivos pedidos (abaixo), com pelo menos uma das opções, e mostra a conta da memória |
+| `push` | confere aqui, registra a versão no produto e deixa uma cópia em `esquema/<nome>.v<N>.json`, ao lado do arquivo. Registrada, ela não muda mais. Repetir o mesmo `push` não faz nada |
+| `next` | troca o número da versão no arquivo pelo seguinte, sem mudar mais nada: é o primeiro passo para mudar o que já foi registrado |
+| `get` | mostra os esquemas do produto, em JSON; com `--name` e `--version`, o arquivo daquela versão |
+| `set` | muda as frequências de um esquema registrado, sem firmware novo (abaixo) |
+
+**A pasta `esquema/`** guarda as cópias do que já foi registrado: ponha-a no git. Você passa só o arquivo que edita, e o `check`, o `gen` e o `push` leem as cópias
+sozinhos. É por elas que a página continua falando com as placas antigas, e que a CLI recusa mudar uma versão já registrada. Perdeu uma?
+Traga-a de volta com o `get --out`.
+
+| Opção do `gen` | O que gera |
+|---|---|
+| `--c ARQ.h` | o código da placa, em C e C++, da versão mais alta |
+| `--rust ARQ.rs` | o mesmo, em Rust |
+| `--js ARQ.js` | o módulo da página, com todas as versões |
+| `--ts ARQ.d.ts` | os tipos do módulo, para o editor completar os nomes; ao lado do `--js` e com o mesmo nome |
+| `--check` | não grava nada: sai com 1 se um dos arquivos não é o que o esquema dá agora. É para o CI |
+
+| Opção do `get` | O que faz |
+|---|---|
+| `--name NOME`, `--version N` | uma versão só; os dois vão juntos |
+| `--out ARQ` | grava a versão neste arquivo, em vez de mostrá-la |
+
+| Opção do `set` | O que faz |
+|---|---|
+| `--name NOME` | o esquema a ajustar; obrigatória |
+| `--screen CHAVE=VALOR` | `every`, `alive`, `whole` ou `idle`; repita para cada um |
+| `--history CHAVE=VALOR` | `every`, `keep`, `live`, `guest`, `send=now`, `send.time`, `send.samples` ou `send.bytes`; repita para cada um |
+| `--device ID` | só para esta placa; sem ela, para o produto inteiro |
+| `--defaults` | tira o ajuste: volta ao que o esquema diz |
+
+O que vai no `set` é o ajuste inteiro, e não um acréscimo ao anterior.
 
 | Código | O que houve |
 |---|---|
 | 0 | feito |
-| 1 | resposta fora do esperado; no `gen --check`, um arquivo gerado está desatualizado |
-| 2 | uso errado, ou o contrato quebra uma regra (com o campo, o motivo e o código); nada foi enviado nem gravado |
+| 1 | resposta fora do esperado, ou o produto não tem aquela versão; no `gen --check`, um arquivo gerado está desatualizado; no `push`, a versão foi registrada, mas a cópia não pôde ser gravada (rode de novo) |
+| 2 | uso errado, o esquema quebra uma regra, ou o arquivo mudou uma versão já registrada (rode o `next`); nada foi enviado nem gravado |
 | 3 | sem a chave (nem token OIDC), ou o texto não é uma chave; nada foi enviado |
 | 4 | chave ou token OIDC recusado; nada mudou |
 | 5 | recusado pela nuvem, com o motivo: a versão já existe com outro conteúdo, ou o ajuste não cabe; nada mudou |
@@ -214,6 +247,18 @@ python tools/devui.py contract set --name thermostat --screen every=5s --project
 | 8 | rede: sem conexão, erro de TLS ou tempo esgotado |
 | 9 | nuvem indisponível agora |
 | 10 | a nuvem não aceita token OIDC |
+
+## `devui contract`
+
+O nome anterior do `devui schema`. Os dois aceitam os mesmos comandos, e um roteiro que usa `contract` não precisa mudar. Continua servindo ao
+formato anterior do esquema (`"format": 1`), para os produtos que já o usam: ali não há `next`, `--ts` nem `--rust`, e cada versão tem o seu
+arquivo, dado inteiro no comando ([a referência do formato 1](formato-1.md)).
+
+```
+python tools/devui.py contract check thermostat.v1.json thermostat.v2.json
+python tools/devui.py contract gen thermostat.v1.json thermostat.v2.json --c main/thermostat_contract.h --js web/thermostat_contract.js
+python tools/devui.py contract push thermostat.v2.json --project-key pk_... --key-file ~/.devui-chave
+```
 
 ## `devui firmware`
 
@@ -404,7 +449,7 @@ python tools/devui.py pubkey ~/.devui-assinatura.pem
 usuário (no Windows também: o comando troca as permissões herdadas da pasta por uma só, a sua). Depois mostra a
 impressão e a chave pública, para registrar no portal (**Desenvolvedor** > o produto > **Chaves de assinatura**).
 `pubkey` mostra de novo a impressão e a chave pública de uma chave que já existe. A chave privada nunca vai à nuvem
-([Interface assinada](quickstart.md#interface-assinada)).
+([Interface assinada](exemplo-led.md#interface-assinada)).
 
 | Código | O que houve |
 |---|---|

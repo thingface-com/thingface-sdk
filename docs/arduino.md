@@ -16,7 +16,7 @@ board = esp32dev
 framework = arduino
 board_build.partitions = .pio/libdeps/esp32dev/ThingFace/extras/partitions.csv
 monitor_speed = 115200
-lib_deps = thingface-com/ThingFace@^1.32.2
+lib_deps = thingface-com/ThingFace
 ```
 
 - `esp32dev`, no caminho da tabela, é o nome do ambiente (o que está entre colchetes, depois de `env:`): troque nos dois lugares.
@@ -33,8 +33,11 @@ no [repositório da biblioteca](https://github.com/thingface-com/thingface-ardui
 Adicionar biblioteca .ZIP**. Os exemplos aparecem em **Arquivo > Exemplos > ThingFace**.
 
 Nos dois casos, há uma biblioteca de nome parecido, `ThingfaceClient`, que não é nossa. A do ThingFace já vem apontada para a nuvem de
-produção. O repositório do SDK só é preciso para empacotar a sua página ([`devui pack`](cli.md#devui-pack)) ou para apontar a outra
-nuvem.
+produção. O repositório do SDK só é preciso para apontar a outra nuvem: a [CLI](cli.md), que empacota a página e gera o código do esquema, já vem na
+biblioteca, em `extras/devui/devui.py`.
+
+**Projeto novo?** Comece pelo [guia do LED](quickstart.md) e pelo [esquema](esquema.md), em que a placa mexe em variáveis e o SDK cuida das
+mensagens. Esta página é a referência da classe `DevUI`, para quem manda e recebe as próprias mensagens.
 
 ## A regra do nome
 
@@ -132,7 +135,7 @@ void loop() {}
 A pasta `web/` do sketch vira o `devui_bundle.h` com `devui pack web/` ([Referência da CLI](cli.md#devui-pack)). Um
 firmware sem interface (num produto com a interface na nuvem) passa um `DevUIBundle` vazio,
 `{nullptr, 0, nullptr, 0, nullptr}`, e não inclui `devui_bundle.h`
-([Firmware sem interface](quickstart.md#firmware-sem-interface)).
+([Firmware sem interface](exemplo-led.md#firmware-sem-interface)).
 
 ## A Serial
 

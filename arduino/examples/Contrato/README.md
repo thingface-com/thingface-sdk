@@ -1,4 +1,7 @@
-# Contrato: a tela e o histórico em binário
+# Contrato: o formato anterior do esquema
+
+**Em projeto novo, use o esquema**, com o exemplo Casa: <https://thingface.com/docs/esquema/>. Este mostra o formato anterior (`"format": 1`), que
+continua funcionando, para quem já tem um produto com ele.
 
 Um termostato com a temperatura simulada, no ESP32 e no ESP8266. O arquivo `contract/thermostat.v1.json` diz os campos,
 de quanto em quanto tempo a página recebe o que mudou (2 s) e de quanto em quanto tempo uma amostra vai para o histórico

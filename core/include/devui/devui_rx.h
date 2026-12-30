@@ -112,6 +112,22 @@ typedef struct {
     uint64_t fw_end;
 } devui_rx_t;
 
+/* A message in pieces may be a request of a schema (contrato-2.md, §4), and have a password: nothing that held a piece of it stays
+ * as it was. For the two that put messages together, devui_rx.c and devui_local.c, with the message's flags and msg[0..len) what
+ * there is of it: `n` bytes more, its end, and the piece p[0..n) that is in msg now. With the "8266" profile there is none of
+ * this: a frame there holds the longest request. */
+#if defined(DEVUI_PROFILE_8266) && DEVUI_PROFILE_8266
+#define DEVUI_RX_SECRETS 0
+#else
+#define DEVUI_RX_SECRETS 1
+uint8_t *devui_rx_grow(uint8_t flags, uint8_t *msg, size_t len, size_t n);
+void devui_rx_free(uint8_t flags, uint8_t *msg, size_t len);
+bool devui_rx_took(uint8_t flags, const uint8_t *msg, size_t len, const uint8_t *p, size_t n);
+/* NULL until a schema is in use (devui_conn_thing.c), and an application's messages are what they were. Then: whether msg is a
+ * request, and if so p[0..n) is zeroed. */
+extern bool (*devui_rx_secret)(uint8_t flags, const uint8_t *msg, size_t len, const uint8_t *p, size_t n);
+#endif
+
 /* Defaults of spec §7.4 for the role. */
 void devui_rx_config_default(devui_rx_config_t *cfg, devui_role_t role);
 

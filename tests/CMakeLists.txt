@@ -243,6 +243,19 @@ foreach(devui_contract_core devui_core devui_core_8266)
     string(REPLACE test_ "" devui_contract_name ${devui_contract_test})
     add_test(NAME ${devui_contract_name} COMMAND ${devui_contract_test} ${CMAKE_CURRENT_SOURCE_DIR}/vectors/contrato-1.vec)
 endforeach()
+# The schema, format 2 of the contract (contrato-2.md): the bytes of esquema-2.vec (a byte-for-byte copy of the hub's), in
+# the two builds of the core.
+foreach(devui_schema_core devui_core devui_core_8266)
+    string(REPLACE devui_core test_schema devui_schema_test ${devui_schema_core})
+    add_executable(${devui_schema_test} test_schema.c sha256.c)
+    target_link_libraries(${devui_schema_test} PRIVATE ${devui_schema_core} $<$<BOOL:${UNIX}>:m>)
+    target_compile_options(${devui_schema_test} PRIVATE ${DEVUI_WARNINGS})
+    if(MSVC)
+        target_compile_definitions(${devui_schema_test} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+    string(REPLACE test_ "" devui_schema_name ${devui_schema_test})
+    add_test(NAME ${devui_schema_name} COMMAND ${devui_schema_test} ${CMAKE_CURRENT_SOURCE_DIR}/vectors/esquema-2.vec)
+endforeach()
 # The same contract on the device's connection (devui_conn_contract.c), with the generated header of tests/contract; and what
 # a device with no contract sends, against the frames of the SDK 1.31.0
 foreach(devui_contract_core devui_core devui_core_8266)
@@ -256,6 +269,28 @@ foreach(devui_contract_core devui_core devui_core_8266)
     endif()
     string(REPLACE test_ "" devui_contract_name ${devui_contract_test})
     add_test(NAME ${devui_contract_name} COMMAND ${devui_contract_test})
+endforeach()
+# And a schema of format 2 on that connection (devui_conn_thing.c): the requests, the program's functions, the answers and the
+# actions to the front, with the program of tests/contract/casa_thing.h, which `devui schema gen` wrote: C11, as it asks for
+# (conn_thing); and one with lists, of tests/contract/lampadas_thing.h (conn_lists)
+foreach(devui_thing_core devui_core devui_core_8266)
+    foreach(devui_thing_base test_conn_thing test_conn_lists)
+        string(REPLACE devui_core ${devui_thing_base} devui_thing_test ${devui_thing_core})
+        add_executable(${devui_thing_test} ${devui_thing_base}.c sha256.c)
+        if(devui_thing_base STREQUAL "test_conn_thing")
+            target_sources(${devui_thing_test} PRIVATE contract/more_things.c)
+        endif()
+        set_target_properties(${devui_thing_test} PROPERTIES C_STANDARD 11)
+        target_compile_definitions(${devui_thing_test} PRIVATE DEVUI_CONTRACT_FLASH=DEVUI_RODATA)
+        target_include_directories(${devui_thing_test} PRIVATE contract)
+        target_link_libraries(${devui_thing_test} PRIVATE ${devui_thing_core} $<$<BOOL:${UNIX}>:m>)
+        target_compile_options(${devui_thing_test} PRIVATE ${DEVUI_WARNINGS})
+        if(MSVC)
+            target_compile_definitions(${devui_thing_test} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        endif()
+        string(REPLACE test_ "" devui_thing_name ${devui_thing_test})
+        add_test(NAME ${devui_thing_name} COMMAND ${devui_thing_test})
+    endforeach()
 endforeach()
 add_executable(test_conn_frames test_conn_frames.c sha256.c)
 target_link_libraries(test_conn_frames PRIVATE devui_core)
@@ -288,9 +323,11 @@ if(OPENSSL_FOUND)
     target_link_libraries(test_vault_vec PRIVATE devui_core OpenSSL::Crypto)
     target_compile_options(test_vault_vec PRIVATE ${DEVUI_WARNINGS})
     add_test(NAME vault_vectors COMMAND test_vault_vec ${CMAKE_CURRENT_SOURCE_DIR}/vectors/vault-1.vec)
+    # and a schema of format 2 in that mode (contrato-2.md), with the program of tests/contract/casa_thing.h
     add_executable(test_vault test_vault.c p256.c ${devui_vault_crypto})
-    target_include_directories(test_vault PRIVATE ${PROJECT_SOURCE_DIR}/ports/posix/include)
-    target_link_libraries(test_vault PRIVATE devui_core OpenSSL::Crypto)
+    set_target_properties(test_vault PROPERTIES C_STANDARD 11)
+    target_include_directories(test_vault PRIVATE ${PROJECT_SOURCE_DIR}/ports/posix/include contract)
+    target_link_libraries(test_vault PRIVATE devui_core OpenSSL::Crypto $<$<BOOL:${UNIX}>:m>)
     target_compile_options(test_vault PRIVATE ${DEVUI_WARNINGS})
     add_test(NAME vault COMMAND test_vault ${CMAKE_CURRENT_SOURCE_DIR}/vectors/vault-1.vec)
     # the handshake's cost on the device's side (the responder), on the host with OpenSSL: a reference only (T8.2)
@@ -309,10 +346,30 @@ if(Python3_FOUND)
     # `devui contract` and its generator (P95): the vectors, the refusals, and the generated header compiled
     add_test(NAME devui_contract COMMAND ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}"
              ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_contract.py)
-    # a program with no contract does not carry its engine
+    # the schema, `format` 2 of the same command (contrato-2.md): the vectors, the refusals, the page's files and the copies
+    add_test(NAME devui_schema COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_schema.py)
+    # the board's code of a schema (casa.h and devui_thing.hpp), compiled, and running over a false engine, over the real one,
+    # and over it in the ESP8266's port
+    add_test(NAME devui_thing COMMAND ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}"
+             ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_thing.py)
+    # the step that generates that code in each build: the PlatformIO's, and devui_add_schema in a real one
+    add_test(NAME devui_build COMMAND ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}" "CMAKE=${CMAKE_COMMAND}"
+             ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_build.py)
+    # the same schema in Rust (bindings/rust): the generator, which asks for nothing; the module and the generated code over the
+    # real engine, their tables against the ones of casa.h; and the generator of the sys.rs, with the marks of the headers they
+    # came from. The two of cargo are skipped (77), saying why, on a machine without it or without the crates they ask for
+    add_test(NAME rust_schema COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/bindings/rust/thing-tests/test_generator.py)
+    foreach(devui_rust thing gen)
+        add_test(NAME rust_${devui_rust} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_rust.py
+                 ${CMAKE_CURRENT_BINARY_DIR}/cargo ${devui_rust})
+        set_tests_properties(rust_${devui_rust} PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK devui_cargo)
+    endforeach()
+    # a program with no contract does not carry its engine, nor one with no schema of format 2 its codec
     if(CMAKE_NM)
         add_test(NAME contract_link COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_contract_link.py
-                 ${CMAKE_NM} $<TARGET_FILE:test_conn_contract> $<TARGET_FILE:test_conn> $<TARGET_FILE:test_conn_frames>)
+                 ${CMAKE_NM} $<TARGET_FILE:test_conn_contract> $<TARGET_FILE:test_schema> $<TARGET_FILE:test_conn_thing>
+                 $<TARGET_FILE:test_conn>
+                 $<TARGET_FILE:test_conn_frames>)
     endif()
     # `devui units register`: the board's identity from a fake serial port, and the pre-registration in a fake API
     add_test(NAME devui_units COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_units.py)
@@ -407,6 +464,14 @@ if(CMAKE_USE_PTHREADS_INIT)
     target_link_libraries(test_cb PRIVATE devui_core Threads::Threads)
     target_compile_options(test_cb PRIVATE ${DEVUI_WARNINGS})
     add_test(NAME cb COMMAND test_cb)
+    # a schema of format 2 with the SDK and the program in two threads (devui_conn_thing.c), for ThreadSanitizer too
+    # (DEVUI_THING_STRESS_MS, 1000 ms by default)
+    add_executable(test_thing_threads test_thing_threads.c sha256.c)
+    set_target_properties(test_thing_threads PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+    target_include_directories(test_thing_threads PRIVATE contract)
+    target_link_libraries(test_thing_threads PRIVATE devui_core Threads::Threads $<$<BOOL:${UNIX}>:m>)
+    target_compile_options(test_thing_threads PRIVATE ${DEVUI_WARNINGS})
+    add_test(NAME thing_threads COMMAND test_thing_threads)
 endif()
 
 # The Arduino layer (F2 T11.1): arduino/src/DevUI.cpp on the PC against fakes of the SDK and of the serial, with the
@@ -502,6 +567,26 @@ if(CMAKE_CXX_COMPILER)
         set_target_properties(test_${contract_name} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
         target_compile_options(test_${contract_name} PRIVATE ${arduino_warnings})
         add_test(NAME ${contract_name} COMMAND test_${contract_name})
+    endforeach()
+    # and a schema of format 2's (devui_8266_contract.h, Thing), with a connection of the core and the program of
+    # tests/contract/casa_thing.h in C++: one thread, a delay() inside the program's functions included
+    foreach(thing_core devui_core devui_core_8266)
+        set(thing_name thing8266)
+        if(thing_core STREQUAL "devui_core_8266")
+            set(thing_name thing8266_pgm)
+        endif()
+        add_executable(test_${thing_name} arduino/test_thing8266.cpp contract/more_things.c sha256.c)
+        set_target_properties(test_${thing_name} PROPERTIES C_STANDARD 11)
+        target_include_directories(test_${thing_name} PRIVATE ${PROJECT_SOURCE_DIR}/arduino/src "${arduino_inc}"
+                                   api/stub contract ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(test_${thing_name} PRIVATE ${thing_core} $<$<BOOL:${UNIX}>:m>)
+        set_target_properties(test_${thing_name} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+        target_compile_options(test_${thing_name} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${arduino_warnings}>)
+        if(MSVC)
+            target_compile_definitions(test_${thing_name} PRIVATE _CRT_SECURE_NO_WARNINGS)
+            target_compile_options(test_${thing_name} PRIVATE /wd4459) # the harness's short names, in C, beside the header's
+        endif()
+        add_test(NAME ${thing_name} COMMAND test_${thing_name})
     endforeach()
     # and the way in of its WebSocket: a message in fragments joined, the limit, what the server must not send
     add_executable(test_ws8266 arduino/test_ws8266.cpp)

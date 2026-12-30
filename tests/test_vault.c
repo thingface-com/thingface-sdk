@@ -7,10 +7,12 @@
  * READY (ALERT 3), the access list (owner only the first, the effective role, the reader without READER_DATA, the closed
  * enrolment: ALERT 2), the HELLO's bits, the API session refused, the init without x25519; and from the review of 31/10:
  * a point of small order with an X25519 that does not refuse it, a storage that fails to read the PSK, a new PSK
- * with half the entropy or half the stores, the keys wiped.
+ * with half the entropy or half the stores, the keys wiped. And a schema of format 2 in that mode (contrato-2.md).
  * Usage: test_vault <path to vault-1.vec> */
 
+#include "casa_thing.h" /* devui schema gen, of casa_thing.json */
 #include "devui/devui_conn.h"
+#include "devui/devui_conn_thing.h"
 #include "devui/devui_posix_vault.h"
 #include "devui_test.h"
 #include "p256.h"
@@ -478,13 +480,18 @@ static bool last_alert(int from, uint16_t s, uint8_t code)
 }
 
 /* the tab's MSG to the device: sealed with k_i2r */
+static void feed_bytes(uint16_t s, const uint8_t key[32], uint64_t n, uint8_t hflags, uint8_t ad_flags, uint8_t iflags,
+                       const uint8_t *b, size_t len)
+{
+    uint8_t env[512];
+    CHECK(devui_vault_seal(&hal.crypto, key, n, ad_flags, iflags, b, len, env) == DEVUI_OK);
+    feed_data((uint8_t)(DEVUI_F_E2E | hflags), s, env, len + DEVUI_VAULT_OVERHEAD);
+}
+
 static void feed_msg(uint16_t s, const uint8_t key[32], uint64_t n, uint8_t hflags, uint8_t ad_flags, uint8_t iflags,
                      const char *text)
 {
-    uint8_t env[512];
-    size_t len = strlen(text);
-    CHECK(devui_vault_seal(&hal.crypto, key, n, ad_flags, iflags, (const uint8_t *)text, len, env) == DEVUI_OK);
-    feed_data((uint8_t)(DEVUI_F_E2E | hflags), s, env, len + DEVUI_VAULT_OVERHEAD);
+    feed_bytes(s, key, n, hflags, ad_flags, iflags, (const uint8_t *)text, strlen(text));
 }
 
 /* --- tests ------------------------------------------------------------------------------------------------------- */
@@ -857,6 +864,142 @@ static void test_wipe(void)
     CHECK(all_zero((const uint8_t *)C.vault.sess, sizeof C.vault.sess));
 }
 
+enum { CASA_PORTAO_ABRIR = 1 };
+
+/* A schema of format 2 in the vault mode (contrato-2.md): the requests come sealed, and the state, the answers and the
+ * actions go sealed, a copy for each session that is ready. Nothing of it in clear, no CONTRACT, no history. */
+
+static devui_thing_t thing;
+
+static int v_reply(void *x, uint32_t conn, uint16_t session, uint32_t id, uint8_t flags, const uint8_t *d, size_t n)
+{
+    (void)x;
+    return devui_conn_reply(&C, conn, session, id, flags, d, n);
+}
+
+static bool v_emit(void *x, bool cloud, const uint8_t *d, size_t n)
+{
+    (void)x;
+    return cloud && devui_conn_send(&C, 0, 0, d, n) == DEVUI_OK;
+}
+
+static void v_wake(void *x)
+{
+    (void)x;
+}
+
+uint32_t devui_thing_now_s(void)
+{
+    return (uint32_t)(f.now / 1000u);
+}
+
+static uint16_t v_abrir(const CasaPortaoAbrirParams *a, const devui_thing_who_t *who)
+{
+    CHECK(a->tempo == 5 && who->from == DEVUI_SCHEMA_PEOPLE && who->role == DEVUI_ROLE_OWNER);
+    return 0;
+}
+
+static uint16_t v_ler(CasaLerReturns *r, const devui_thing_who_t *who)
+{
+    CHECK(who->role == DEVUI_ROLE_READER);
+    r->nota[0] = 'x';
+    return 0;
+}
+
+/* What the device sent to a session from index from on: message `nth`, opened. Its length, 0 when there is none. */
+static size_t opened(int from, uint16_t s, const uint8_t key[32], int nth, uint8_t *flags, uint8_t out[512])
+{
+    int i;
+    for (i = from; i < f.n_sent; i++) {
+        devui_hdr_t h;
+        if (devui_hdr_decode(f.sent[i].buf, f.sent[i].len, &h) && h.type == DEVUI_T_DATA && h.session == s && nth-- == 0) {
+            const size_t len = f.sent[i].len - DEVUI_HDR_SIZE;
+            uint64_t n = 0;
+            *flags = h.flags;
+            CHECK(devui_vault_open(&hal.crypto, key, false, 0, f.sent[i].buf + DEVUI_HDR_SIZE, len, h.flags, flags + 1, out, &n) ==
+                  DEVUI_VAULT_OPEN_OK);
+            memmove(out, out + 1, len - DEVUI_VAULT_OVERHEAD);
+            return len - DEVUI_VAULT_OVERHEAD;
+        }
+    }
+    return 0;
+}
+
+static void test_schema(void)
+{
+    static const devui_thing_port_t port = {
+        {NULL, k_now, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL}, v_reply, v_emit, v_wake, v_wake, NULL, NULL};
+    uint8_t SET[] = {0xE0, 0, 0, 0, 0, 0x01, 125}, ABRIR[] = {0xE1, 0, 0, 0, 0, 1, 5, 0}, LER[] = {0xE1, 0, 0, 0, 0, 2};
+    const CasaPortaoAbrirParams nine = {9};
+    uint8_t fl[2] = {0, 0}, out[512];
+    int from, i;
+    memcpy(SET + 1, casa_contract.contract.hash, 4);
+    memcpy(ABRIR + 1, casa_contract.contract.hash, 4);
+    memcpy(LER + 1, casa_contract.contract.hash, 4);
+    setup();
+    f.now = 100000;
+    memset(&casa, 0, sizeof casa);
+    casa.on.portao_abrir = v_abrir;
+    casa.on.ler = v_ler;
+    CHECK(devui_conn_init(&C, &hal, &cfg, &ev) == DEVUI_OK);
+    CHECK(devui_conn_thing_init(&thing, &casa_contract, &port, 9, 100, 0) == DEVUI_OK);
+    devui_conn_contract_attach(&C, &thing.k);
+    to_ready();
+    (void)devui_conn_thing_loop(&thing);
+    CHECK(!devui_conn_thing_emit(&thing, CASA_PORTAO_ABRIR, &nine));
+    from = f.n_sent;
+    open_session(1, DEVUI_ROLE_OWNER, -1);
+    handshake(1, &V_OK, 1);
+    f.now += 400;
+    devui_conn_tick(&C);
+    CHECK(opened(from + 1, 1, V_OK.k_r2i, 0, fl, out) == 15 + 2 + 1 + 1 + 2 + 4 + 1 && out[0] == 0xD5); /* + 1: after the HS2 */
+    CHECK(devui_get_u32(out + 9) == 9 && fl[0] == DEVUI_F_E2E && fl[1] == DEVUI_F_STATE);
+
+    f.now += 400;
+    from = f.n_sent;
+    feed_bytes(1, V_OK.k_i2r, 0, DEVUI_F_REQUEST, DEVUI_F_REQUEST, 0, SET, sizeof SET);
+    feed_bytes(1, V_OK.k_i2r, 1, DEVUI_F_REQUEST, DEVUI_F_REQUEST, 0, ABRIR, sizeof ABRIR);
+    CHECK(count_type(from, DEVUI_T_DATA, 1) == 0 && f.n_data == 0 && thing.used > 28);
+    (void)devui_conn_thing_loop(&thing);
+    devui_conn_tick(&C);
+    CHECK(casa.state.lampada.intensidade == 125);
+    CHECK(opened(from, 1, V_OK.k_r2i, 0, fl, out) == 7 && out[0] == 0xD1 && out[6] == 125 && fl[0] == DEVUI_F_E2E); /* the state first */
+    CHECK(opened(from, 1, V_OK.k_r2i, 1, fl, out) == 2 && out[0] == 0xE2 && out[1] == 0 && fl[0] == (DEVUI_F_E2E | DEVUI_F_REPLY));
+    CHECK(opened(from, 1, V_OK.k_r2i, 2, fl, out) == 2 && out[1] == 0);
+
+    /* a reader, whom only the schema lets send; two sessions, a copy of the action for each */
+    open_session(4, DEVUI_ROLE_READER, -1);
+    handshake(4, &V_SECOND, 0);
+    f.now += 400;
+    devui_conn_tick(&C);
+    from = f.n_sent;
+    feed_bytes(4, V_SECOND.k_i2r, 0, DEVUI_F_REQUEST, DEVUI_F_REQUEST, 0, LER, sizeof LER);
+    (void)devui_conn_thing_loop(&thing);
+    devui_conn_tick(&C);
+    CHECK(opened(from, 4, V_SECOND.k_r2i, 0, fl, out) == 5 && out[4] == 'x' && fl[0] == (DEVUI_F_E2E | DEVUI_F_REPLY));
+    feed_bytes(4, V_SECOND.k_i2r, 1, DEVUI_F_REQUEST, DEVUI_F_REQUEST, 0, SET, sizeof SET);
+    CHECK(count_type(from, DEVUI_T_ERROR, 4) == 1 && thing.used == 0);
+    from = f.n_sent;
+    CHECK(devui_conn_thing_emit(&thing, CASA_PORTAO_ABRIR, &nine));
+    CHECK(opened(from, 1, V_OK.k_r2i, 0, fl, out) == 8 && out[0] == 0xE3 && out[6] == 9);
+    CHECK(opened(from, 4, V_SECOND.k_r2i, 0, fl, out) == 8 && out[0] == 0xE3);
+    CHECK(count_type(0, DEVUI_T_CONTRACT, 0) == 0 && count_type(0, DEVUI_T_PUBLISH, 0) == 0 && count_type(0, DEVUI_T_DATA, 0) == 0);
+
+    /* a new handshake, or the reset of the vault, ends the session: what waited of it is not done */
+    feed_bytes(1, V_OK.k_i2r, 2, DEVUI_F_REQUEST, DEVUI_F_REQUEST, 0, ABRIR, sizeof ABRIR);
+    CHECK(thing.used == 28);
+    handshake(1, &V_OK, 0);
+    CHECK(thing.used == 0);
+    feed_bytes(1, V_OK.k_i2r, 0, DEVUI_F_REQUEST, DEVUI_F_REQUEST, 0, ABRIR, sizeof ABRIR);
+    CHECK(thing.used == 28 && devui_conn_vault_reset(&C, false) == DEVUI_OK && thing.used == 0);
+    for (i = 0; i < 5; i++) {
+        f.now += 400;
+        (void)devui_conn_thing_loop(&thing);
+        devui_conn_tick(&C);
+    }
+    devui_conn_deinit(&C);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -877,5 +1020,6 @@ int main(int argc, char **argv)
     test_load_error_keeps_keys();
     test_reset_partial_entropy();
     test_wipe();
+    test_schema();
     return TEST_RESULT();
 }

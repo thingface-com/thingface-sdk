@@ -15,6 +15,9 @@ devui_err_t devui_publish(const devui_contract_t *contract, const void *state)
     if (contract == NULL || state == NULL || !contract_ready()) {
         return DEVUI_E_INVALID_ARG;
     }
+    if (contract_used() != NULL && contract_used() != &s_k) {
+        return DEVUI_E_INVALID_ARG; /* a schema of format 2 publishes by itself (thing.c) */
+    }
     contract_lock(NULL); /* the first publish(), of two threads at once */
     made = s_made;
     if (!made) {

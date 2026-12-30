@@ -46,6 +46,8 @@ add_library(devui_core
     core/src/devui_vault.c
     core/src/devui_contract.c
     core/src/devui_conn_contract.c
+    core/src/devui_schema.c
+    core/src/devui_conn_thing.c
     # the firmware update (P87): only the component devui_ota builds them into a firmware
     core/src/devui_fw.c
     core/src/devui_ota_engine.c
@@ -105,7 +107,7 @@ if(DEVUI_BUILD_PC)
         include(third_party/rtc.cmake)
     endif()
     function(devui_pc_library name kind)
-        add_library(${name} ${kind} ${devui_core_files} ports/pc/src/devui.c ports/pc/src/contract.c ports/pc/src/wire.c ports/pc/src/crypto.c
+        add_library(${name} ${kind} ${devui_core_files} ports/pc/src/devui.c ports/pc/src/contract.c ports/pc/src/thing.c ports/pc/src/wire.c ports/pc/src/crypto.c
                     ports/pc/src/page.c ports/pc/src/store.c ports/pc/src/file/file_shim.c
                     ports/esp-idf/devui_file/devui_file.c ports/esp-idf/devui_file/devui_file_parse.c
                     $<IF:$<BOOL:${WIN32}>,ports/pc/src/os_win.c,ports/pc/src/os_posix.c>)

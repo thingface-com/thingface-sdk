@@ -1,64 +1,239 @@
 # API de dispositivos: acionar uma placa por HTTP
 
-Desde 26/10/2026, um servidor, um script ou outra placa manda uma mensagem a um dispositivo pela nuvem, com uma chave
-de acesso daquele dispositivo, e recebe a resposta do firmware dele. É o mesmo canal da página: a nuvem não interpreta
-nada, entrega à placa os bytes que o chamador mandou e devolve os bytes que a placa respondeu, com os mesmos limites,
-papéis e entrega no máximo uma vez.
+Um servidor, um script ou outro sistema chama um dispositivo pela nuvem, por HTTP, com uma chave de acesso daquele dispositivo, e recebe a
+resposta da placa. Você fala JSON.
 
-Uma placa também chama outra pela própria conexão, sem chave nem segunda conexão TLS
-([Ligar um dispositivo a outro](#ligar-um-dispositivo-a-outro)).
+| Você quer | Rota | Escopo da chave |
+|---|---|---|
+| mandar a placa fazer algo | [`POST /v1/devices/{id}/actions/{nome}`](#chamar-uma-action) | `send` |
+| mudar um valor da placa | [`PATCH /v1/devices/{id}/state`](#mudar-o-estado) | `send`; com `state` também, a resposta traz o estado novo |
+| saber o que a placa aceita | [`GET /v1/devices/{id}/actions`](#descobrir-o-que-a-placa-aceita) e [`GET /v1/devices/{id}/schema`](#o-esquema-inteiro) | qualquer um |
+| ler o último estado, também com a placa desligada | [`GET /v1/devices/{id}/state`](#o-último-estado) | `state` |
+| ouvir o que acontece, ao vivo | [`GET /v1/devices/{id}/events`](#os-eventos-ao-vivo-sse) | `events` |
+| ser chamado quando algo acontece | [webhook](#webhooks-a-nuvem-chama-o-seu-servidor) | não usa chave |
+| saber se a placa está online | [`GET /v1/devices/{id}`](#a-presença) | qualquer um |
+| mandar uma mensagem a uma placa sem esquema | [`POST /v1/devices/{id}/messages`](#mandar-uma-mensagem) | `send` |
 
-A mesma chave também lê o **último estado** que a nuvem guardou do dispositivo e **ouve os eventos**
-dele ao vivo (o que a placa publica e quando ela cai), se o dono der a ela esses escopos; e o dono pode prender a chave
-a **faixas de IP**. A nuvem também **chama o seu servidor** a cada estado e mudança de presença
-([webhooks](#webhooks-a-nuvem-chama-o-seu-servidor)), sem conexão aberta.
+**A placa tem um [esquema](esquema.md)?** Então a nuvem conhece os nomes e os tipos dela, e as quatro primeiras linhas são o seu caminho. **É uma placa
+que fala JSON,** de antes do esquema? Use o `/messages` ou as [ações com nome](#ações-com-nome). Os dois tipos convivem no mesmo produto, e a escolha é
+placa por placa. **É uma placa com o contrato antigo** (`"format": 1`)? O estado dela se lê e se ouve como o de uma com esquema, e se comanda como a que
+fala JSON.
 
-O fabricante também declara **ações com nome** no manifesto do bundle que publica com `devui publish`, e quem
-chama pede `acionar` sem conhecer o JSON da placa ([Ações com nome](#ações-com-nome)).
+Uma placa também chama outra pela própria conexão, sem chave nem segunda conexão TLS ([Ligar um dispositivo a outro](#ligar-um-dispositivo-a-outro)).
+
+**Já usa esta API?** Os nomes passaram a ser em inglês. Veja [o que muda para você](#o-que-muda-para-quem-já-usa).
 
 ## A chave de acesso
 
-- Quem cria é o **dono** do dispositivo, na página dele no portal, em "Acesso por API", com um nome ("portão da
-  garagem"), um papel (dono, operador ou leitor, nunca acima do de quem cria), o que ela pode fazer (os escopos), se
-  quiser faixas de IP e, se quiser, um prazo. O texto `bwd_<id>_<segredo>` aparece **uma vez só**; a nuvem guarda só
-  o SHA-256 do segredo.
-- A chave vale para **um** dispositivo, e só para o que os escopos dela deixam, mais a presença. Não convida, não
-  renomeia, não desvincula.
-- Ela morre quando o dono a revoga, quando vence o prazo, quando o dispositivo é desvinculado, transferido ou ganha
-  época nova, e quando quem a criou perde o acesso ao dispositivo. A página mostra o último uso (data e IP).
+- Quem cria é o **dono** do dispositivo, na página dele no portal, em "Acesso por API", com um nome ("portão da garagem"), um papel (dono,
+  operador ou leitor, nunca acima do de quem cria), o que ela pode fazer (os escopos), se quiser faixas de IP e, se quiser, um prazo. O texto
+  `bwd_<id>_<segredo>` aparece **uma vez só**; a nuvem guarda só o SHA-256 do segredo.
+- A chave vale para **um** dispositivo, e só para o que os escopos dela deixam. Não convida, não renomeia, não desvincula.
+- Ela morre quando o dono a revoga, quando vence o prazo, quando o dispositivo é desvinculado, transferido ou ganha época nova, e quando quem a
+  criou perde o acesso ao dispositivo. A página mostra o último uso (data e IP).
 - É um segredo: nunca no código nem no git. Na placa, ela fica na flash; revogue-a quando a placa sair das suas mãos.
 - Sem CORS: a chave não é para página web, onde vazaria no primeiro acesso.
+- Cada chave faz até **60 chamadas por minuto**.
 
-Nos exemplos abaixo, a chave está na variável de ambiente `TF_CHAVE` (`export TF_CHAVE=bwd_...` no terminal, ou o
-cofre de segredos do seu servidor), nunca escrita no comando.
+Nos exemplos abaixo, a chave está na variável de ambiente `TF_CHAVE` (`export TF_CHAVE=bwd_...` no terminal, ou o cofre de segredos do seu
+servidor), nunca escrita no comando.
 
 ### O que a chave pode fazer: os escopos
 
 | Escopo | No portal | Abre |
 |---|---|---|
-| `send` | Enviar comandos | `POST /v1/devices/{id}/messages` |
-| `state` | Ler o último estado | `GET /v1/devices/{id}/state` |
-| `events` | Receber eventos ao vivo | `GET /v1/devices/{id}/events` |
+| `send` | Enviar comandos | `POST …/actions/{nome}`, `PATCH …/state` e `POST …/messages` |
+| `state` | Ler o último estado | `GET …/state`, e o `state` na resposta do `PATCH` |
+| `events` | Receber eventos ao vivo | `GET …/events` |
 
-- A presença, `GET /v1/devices/{id}`, vale com qualquer escopo.
+- A presença, a lista das actions e o esquema valem com qualquer escopo.
 - Na criação, o padrão é só `send`; o dono marca os outros. Uma chave tem pelo menos um escopo.
-- As chaves criadas antes dos escopos `state` e `events` ficaram com `["send"]`: continuam fazendo o que faziam, e nada mais.
-- A rota de um escopo que a chave não tem responde `403` com `{"erro":"escopo"}`, sem chegar à placa.
+- A rota de um escopo que a chave não tem responde `403` `scope`, sem chegar à placa.
 
 ### Faixas de IP
 
-- Opcionais: até **10** faixas por chave, em CIDR, IPv4 ou IPv6 (`203.0.113.0/24`, `2001:db8::/32`), ou um endereço só
-  (vale como `/32` ou `/128`). Sem faixa nenhuma, a chave vale de qualquer IP.
-- A nuvem guarda cada faixa na forma canônica: os bits de host vão a zero (`203.0.113.7/24` vira `203.0.113.0/24`), um
-  IPv4 escrito como IPv6 (`::ffff:203.0.113.7`) vira o IPv4, e as repetidas saem.
-- A faixa é conferida logo depois da chave, antes de tudo o mais: fora dela, a resposta é `403` com `{"erro":"ip"}`, e
-  a chamada não chega à placa nem gasta o limite de 60 por minuto. O IP é o do cliente como a nuvem o vê de fora (atrás
-  de um NAT, o IP público da sua rede).
-- O dono edita os escopos e as faixas de uma chave depois da criação ("Editar", na página do dispositivo), sem trocar o
-  segredo: quem usa a chave continua com o mesmo texto. Uma mudança que tira alguma coisa (um escopo, ou um IP que a
-  faixa deixava) fecha o que a chave tem aberto, inclusive o fluxo de eventos, que reabre já com as regras novas.
+- Opcionais: até **10** faixas por chave, em CIDR, IPv4 ou IPv6 (`203.0.113.0/24`, `2001:db8::/32`), ou um endereço só (vale como `/32` ou
+  `/128`). Sem faixa nenhuma, a chave vale de qualquer IP.
+- A nuvem guarda cada faixa na forma canônica: os bits de host vão a zero (`203.0.113.7/24` vira `203.0.113.0/24`), um IPv4 escrito como IPv6
+  (`::ffff:203.0.113.7`) vira o IPv4, e as repetidas saem.
+- A faixa é conferida logo depois da chave, antes de tudo o mais: fora dela, a resposta é `403` `ip`, e a chamada não chega à placa nem gasta o
+  limite de 60 por minuto. O IP é o do cliente como a nuvem o vê de fora (atrás de um NAT, o IP público da sua rede).
+- O dono edita os escopos e as faixas de uma chave depois da criação ("Editar", na página do dispositivo), sem trocar o segredo: quem usa a chave
+  continua com o mesmo texto. Uma mudança que tira alguma coisa (um escopo, ou um IP que a faixa deixava) fecha o que a chave tem aberto,
+  inclusive o fluxo de eventos, que reabre já com as regras novas.
+
+## A placa com esquema
+
+Os exemplos usam a casa do [guia do esquema](esquema.md#a-casa-inteira): a `temperatura`, a `lampada.intensidade`, que se pode mudar, e a action
+`portao.abrir`, aqui com `"label": "Abrir o portão"` e `"once": true`.
+
+**O que é preciso:** a versão do esquema que está na placa [registrada no produto](esquema.md#as-versões). Sem o registro, a nuvem não sabe ler nem montar as
+mensagens, e responde `422` `unknown_schema`.
+
+A placa confere tudo de novo: a faixa, o papel da chave e o `"from"`. No modo cofre não há API.
+
+### Chamar uma action
+
+```bash
+curl -sS -X POST "https://api.thingface.com/v1/devices/<id>/actions/portao.abrir" \
+     -H "Authorization: Bearer $TF_CHAVE" -H "Content-Type: application/json" \
+     -d '{"params":{"tempo":5},"nonce":"9f2c4be07a1d3355"}'
+```
+
+```json
+{"ok":true,"boot":2874113056,"nonce":"9f2c4be07a1d3355"}
+```
+
+O corpo é opcional, e só aceita estas chaves:
+
+| Chave | O que é |
+|---|---|
+| `params` | os parâmetros da action, com os nomes do esquema. O que é `optional` pode faltar ou vir `null` |
+| `nonce` | 16 dígitos hexadecimais que identificam esta ordem. Só na action com `once`; sem ele, a nuvem sorteia um |
+| `boot` | o número que veio na resposta anterior, para [repetir sem fazer duas vezes](#repetir-sem-fazer-duas-vezes). Só na action com `once` |
+
+Numa action sem `once`, mandar `nonce` ou `boot` é recusado com `400` `invalid_param`: a placa não reconheceria a repetição.
+
+O que volta no `200`:
+
+| Chave | Quando vem |
+|---|---|
+| `ok` | sempre |
+| `returns` | a action devolve valores: `{"ok":true,"returns":{"livre":1200}}` |
+| `repeated` | `true`: esta ordem já tinha sido executada, e a placa não a repetiu. Vem sem os `returns` |
+| `nonce`, `boot` | só na action com `once`. Guarde os dois para o caso de repetir. O `boot` pode faltar, se a nuvem não o conhece |
+
+### Mudar o estado
+
+```bash
+curl -sS -X PATCH "https://api.thingface.com/v1/devices/<id>/state" \
+     -H "Authorization: Bearer $TF_CHAVE" -H "Content-Type: application/json" \
+     -d '{"lampada":{"intensidade":125}}'
+```
+
+```json
+{"ok":true,"state":{"temperatura":21.5,"lampada":{"intensidade":125},"portao":{"aberto":false}},
+ "state_at":"2026-12-29T14:02:11.512Z"}
+```
+
+O `state` é o estado inteiro da placa **depois** da mudança, como no [`GET /state`](#o-último-estado), e `state_at` é quando ele chegou. Ele vem mesmo que o
+produto não guarde o último estado.
+
+**Veio só `{"ok":true}`?** A mudança foi aceita do mesmo jeito: não repita por isso. O `state` falta quando:
+
+- a chave não tem o escopo `state`;
+- o estado novo não chegou em 2 s, por exemplo porque a placa caiu logo depois de aceitar.
+
+Com `?wait=delivered` ou `accepted`, a resposta é o `202` de sempre, sem `state`.
+
+- **Mande só o que muda,** e só campos com `"set"` no esquema.
+- **Vale inteiro ou não vale.** Um campo recusado recusa o pedido todo.
+- **Um grupo é um objeto,** como na leitura: `{"lampada":{"intensidade":125}}`, e não `{"lampada.intensidade":125}`.
+- **Uma lista se muda pela posição do item,** a partir do 0: `{"lampadas":{"56":{"intensidade":125}}}`. Na leitura, ela é um array. Isto vale
+  para a lista de [quantidade fixa](esquema.md#as-listas); a que varia só muda por actions.
+- **Pode repetir à vontade:** a mesma mudança dá no mesmo. Por isso aqui não há `nonce` nem `boot`.
+
+### Como cada tipo vai no JSON
+
+| No esquema | No JSON |
+|---|---|
+| os inteiros | número sem casas |
+| `decimal`, `decimal32`, `float` | número. O decimal com casas a mais é arredondado |
+| `bool` | `true` ou `false` |
+| `enum` | o nome da opção, em texto |
+| `text` | texto. O que passa do máximo é recusado, e não cortado |
+| `bytes` | texto em base64 |
+| `ipv4` | `"192.168.0.10"` |
+| `list`, num parâmetro ou retorno | array de objetos |
+
+`null` só vale no campo com `"null": true` e no parâmetro `optional`.
+
+### Descobrir o que a placa aceita
+
+```bash
+curl -sS "https://api.thingface.com/v1/devices/<id>/actions" -H "Authorization: Bearer $TF_CHAVE"
+```
+
+```json
+[{"name":"portao.abrir","label":"Abrir o portão","role":"operator","once":true,"reads":false,
+  "timeout_ms":10000,"refuse":["sem_energia"],
+  "params":{"tempo":{"type":"integer","min":1,"max":120,"unit":"s"}}}]
+```
+
+| Chave | O que é |
+|---|---|
+| `name` | o nome que vai na rota |
+| `label` | o nome para uma pessoa ler, ou vazio |
+| `role` | o menor papel de chave que a chama: `owner`, `operator` ou `reader` |
+| `params` | os parâmetros |
+| `once` | `true`: repetir a mesma ordem não faz de novo |
+| `reads` | `true`: só consulta. Chamá-la não entra nos eventos do dispositivo |
+| `timeout_ms` | quanto a placa tem para atender |
+| `returns`, `refuse` | o que ela devolve, e os motivos de recusa. Só aparecem quando há |
+| `from` | `["people"]`: só uma pessoa a chama, e a API não consegue. Só aparece nesse caso |
+
+Cada parâmetro e cada retorno traz `type` (`integer`, `decimal`, `float`, `bool`, `text`, `enum`, `bytes`, `ipv4` ou `list`) e o que valer para ele:
+`min`, `max`, `decimals`, `values`, `max_bytes`, `size`, `fields`, `optional`, `null`, `unit` e `label`. O `max_bytes` conta bytes: `é` vale 2.
+
+A lista traz todas as actions que a placa recebe, qualquer que seja o papel da chave. A que só vai da placa às telas não está nela. Uma placa sem esquema
+responde com as [ações do `acoes.json`](#ações-com-nome).
+
+#### O esquema inteiro
+
+A lista não diz quais campos se podem mudar nem o que a placa avisa às telas. O arquivo do esquema diz tudo:
+
+```bash
+curl -sS "https://api.thingface.com/v1/devices/<id>/schema" -H "Authorization: Bearer $TF_CHAVE"
+```
+
+Volta o arquivo como foi registrado. Os campos com `"set"` são os que o `PATCH` muda. O nome, a versão e o hash vêm nos cabeçalhos `Bw-Contract-Name`,
+`Bw-Contract-Version` e `Bw-Contract-Hash` ("contract" é o nome antigo do esquema).
+
+### Quanto a API espera
+
+| Caso | O que acontece |
+|---|---|
+| action com `timeout` de até 10 s (o padrão é 10 s) | espera a resposta da placa: o `timeout` e mais 1 s |
+| mudança de estado | espera a resposta, até 11 s, e depois o estado novo, até 2 s |
+| action com `timeout` maior que 10 s | responde `202` `{"delivered":true}` quando a placa recebe, com o `nonce` e o `boot` se ela tem `once`. O resultado se acompanha pelo estado, que [pode estar velho](#depois-de-uma-action) se não há página aberta |
+
+- **`?wait=`** muda o que se espera: `reply`, a resposta; `delivered`, a placa receber; `accepted`, a nuvem aceitar (`202` `{"accepted":true}`). Com
+  `reply` numa action de `timeout` maior que 10 s, a resposta é `400` `invalid_request`.
+- **`?timeout_ms=`**, de 1 a 10000, diz quanto a **nuvem** espera. A placa não fica sabendo: depois de um `424` `no_reply`, ela ainda pode executar. Quem
+  descarta um pedido vencido é ela, pelo `timeout` do esquema. Na mudança de estado, ele vale para a resposta inteira, com a espera do `state`.
+- Se a resposta da placa chega antes da confirmação da entrega, ela vale no lugar do `202`.
+
+### Repetir sem fazer duas vezes
+
+Se a rede cai no meio, você não sabe se o portão abriu. Numa action com `once`, repita sem risco:
+
+1. Sorteie um `nonce` para cada ordem nova e mande-o já na primeira chamada.
+2. Se veio `424` `no_reply`, repita com o **mesmo** `nonce` e com o `boot` que veio nessa resposta.
+
+```json
+{"error":"no_reply","message":"the reply of the board did not arrive: repeat with the same nonce and the same boot, and it does not run twice",
+ "boot":2874113056,"nonce":"9f2c4be07a1d3355","erro":"sem_resposta"}
+```
+
+| A repetição recebe | O que quer dizer |
+|---|---|
+| `200` com `"repeated":true` | a primeira tinha sido executada |
+| `200` sem `repeated` | a primeira não tinha sido executada, e esta foi |
+| `409` `pending` | a primeira ainda não terminou |
+| `409` `restarted` | a placa reiniciou depois da primeira, que pode ter sido executada. Agora nada foi feito. Veja o estado antes de chamar de novo, com o `boot` que veio nesta resposta |
+| a mesma recusa de antes | o programa da placa já tinha recusado |
+
+- **Mande sempre o `boot` ao repetir.** Sem ele, a repetição só é protegida enquanto a placa não reinicia.
+- **O `boot` só se devolve, nunca se compara.** A mesma partida da placa pode aparecer com dois números.
+- **Nem a resposta de erro chegou?** Então você não tem o `boot`: veja o estado antes de repetir.
+- A placa lembra as 16 últimas chamadas com `once`. Depois disso, a repetição executa de novo.
+- **Sem `once`,** depois de um `no_reply` só o estado diz o que aconteceu.
+- **Ao ver o estado,** confira o `Bw-State-At`: ele tem de ser de depois da chamada. Depois de um `no_reply`, a nuvem pede o estado à placa
+  1 s mais tarde, mas ele [pode não vir, ou ainda ser o de antes](#depois-de-uma-action). Na dúvida, abra o [fluxo de eventos](#os-eventos-ao-vivo-sse).
 
 ## Mandar uma mensagem
+
+Para a placa que não tem esquema. A nuvem não interpreta nada: entrega à placa os bytes que você mandou e devolve os que ela respondeu.
 
 ```
 POST https://api.thingface.com/v1/devices/{device_id}/messages?wait=reply&timeout_ms=10000
@@ -78,119 +253,158 @@ Content-Type: application/json
 
 Com `curl`:
 
-```
+```bash
 curl -sS -X POST "https://api.thingface.com/v1/devices/<id>/messages" \
      -H "Authorization: Bearer $TF_CHAVE" -H "Content-Type: application/json" \
      -d '{"acao":"pulso","nonce":"9f2c4be07a1d3355"}'
 ```
 
-Precisa do escopo `send`.
+O `200` traz o corpo que a placa respondeu. O `202`, de `delivered` e `accepted`, vem sem corpo.
 
 ## A presença
 
-`GET /v1/devices/{device_id}`, com a mesma chave e qualquer escopo, diz o nome, se a placa está online (e desde
-quando) e a versão do firmware, sem abrir sessão na placa:
+`GET /v1/devices/{device_id}` diz o nome, se a placa está online (e desde quando) e a versão do firmware, sem abrir sessão na placa:
 
-```
+```bash
 curl -sS "https://api.thingface.com/v1/devices/<id>" -H "Authorization: Bearer $TF_CHAVE"
 ```
 
-```
+```json
 {"id":"<id>","name":"Portão","online":true,"since":"2026-10-26T09:12:03Z","fw_version":"1.4.0"}
 ```
 
 ## O último estado
 
-`GET /v1/devices/{device_id}/state` (escopo `state`) devolve o último estado que a nuvem guardou do dispositivo, sem
-falar com ele: nenhuma sessão abre na placa, e a resposta vem mesmo com ela desligada.
+`GET /v1/devices/{device_id}/state` devolve o último estado que a nuvem guardou, sem falar com a placa: a resposta vem mesmo com ela desligada.
 
-```
+```bash
 curl -sS -i "https://api.thingface.com/v1/devices/<id>/state" -H "Authorization: Bearer $TF_CHAVE"
 ```
 
 ```
 HTTP/1.1 200 OK
 Content-Type: text/plain; charset=utf-8
-Last-Modified: Mon, 26 Oct 2026 09:14:27 GMT
-Bw-State-At: 2026-10-26T09:14:27.512Z
+Last-Modified: Tue, 29 Dec 2026 14:02:11 GMT
+Bw-State-At: 2026-12-29T14:02:11.512Z
+Bw-Contract-Version: 1
+Bw-Contract-Name: casa
+Bw-Contract-Hash: <64 dígitos hexadecimais>
 Cache-Control: no-store
 
-{"luz":true,"temp":24.5}
+{"temperatura":21.5,"lampada":{"intensidade":125},"portao":{"aberto":false}}
 ```
 
-- O corpo é o payload como a placa o mandou, sem a nuvem ler: `text/plain; charset=utf-8` se a mensagem veio com
-  `DEVUI_TEXT`, senão `application/octet-stream`.
-- `Bw-State-At` é quando o estado chegou à nuvem (ISO 8601, UTC, pelo relógio da nuvem, com a fração de segundo
-  quando há); `Last-Modified`, o mesmo instante como data HTTP, sem a fração.
-- O estado só existe se o **produto** tem ligada a opção "Guardar o último estado dos dispositivos" (o opt-in do
-  desenvolvedor, no portal do desenvolvedor) e se a placa já mandou um estado depois disso. É o mesmo estado que a
-  página mostra ao abrir (`lastKnown`): a última mensagem de **broadcast** com `DEVUI_STATE`, de até 4 KB, da época
-  atual do dispositivo (um desvínculo ou uma troca de dono o apaga).
-- Sem o opt-in, ou sem estado guardado: `404` com `{"erro":"sem_estado"}`.
-- Cada leitura conta no limite de 60 chamadas por minuto da chave. Ela não entra nos eventos do dispositivo, que
-  guardam os comandos ([A resposta que é só leitura](#a-resposta-que-é-só-leitura)).
+- **Com esquema,** o corpo é JSON com os nomes do esquema, e os cabeçalhos `Bw-Contract-*` dizem qual é ele. O `Content-Type` é `text/plain`, como sempre
+  foi nesta rota: leia o corpo como JSON assim mesmo. Com `?format=binary`, vêm os bytes da placa.
+- **Sem esquema,** o corpo é o que a placa mandou, sem a nuvem ler: `text/plain; charset=utf-8` se a mensagem veio com `DEVUI_TEXT`, senão
+  `application/octet-stream`. Não há `Bw-Contract-*`.
+- `Bw-State-At` é quando o estado chegou à nuvem (ISO 8601, UTC, com a fração de segundo quando há); `Last-Modified`, o mesmo instante como data
+  HTTP.
+- **Com uma página aberta, o estado guardado pode atrasar até um minuto:** a placa manda às telas só o que mudou, e a nuvem guarda o estado inteiro, que vem a cada 60 s
+  ou no tempo de `screen.whole` do esquema. Depois de um `PATCH` ou de uma action, ele vem logo. Para acompanhar ao vivo, use o fluxo de eventos.
+- **O produto precisa guardar o estado.** É a opção "Guardar o último estado dos dispositivos", no portal do desenvolvedor. Sem ela, ou se a placa ainda
+  não mandou nenhum estado depois disso, a resposta é `404` `no_state`. Um desvínculo ou uma troca de dono apaga o estado guardado.
+- Sem o esquema registrado: `422` `unknown_schema`, com o esquema da placa nos cabeçalhos `Bw-Contract-*`.
+- Numa placa sem esquema, é estado a mensagem de **broadcast** com `DEVUI_STATE`, de até 4 KB: a mesma que a página recebe ao abrir (`lastKnown`).
+
+### Estado novo sem página aberta
+
+Sem ninguém com a página aberta, a placa com esquema não manda o estado por conta própria, para economizar dados. O `/state`, o fluxo de eventos e os
+webhooks não contam como alguém olhando.
+
+| O que mudou o estado, sem página aberta | Chega ao `/state`, ao fluxo e aos webhooks? |
+|---|---|
+| um `PATCH` aceito | sim: a nuvem pede o estado à placa |
+| uma action chamada pela API, ou um pedido cuja resposta não chegou | sim, [com um limite](#depois-de-uma-action) |
+| **o próprio programa da placa:** um sensor, um botão, um temporizador | **não**, até a placa mandar o estado por outro motivo |
+
+A nuvem pede no máximo um estado por segundo a cada placa. Várias mudanças seguidas podem chegar juntas, num estado só. E um `GET /state` feito logo depois do
+`PATCH` pode, por um instante, ainda mostrar o valor anterior: use o `state` da resposta.
+
+**Para o que o programa da placa muda sozinho:**
+
+- **O seu sistema depende desse estado?** Ponha `"screen": {"idle": "5min"}` no esquema: a placa passa a mandar o estado inteiro a cada 5 minutos, mesmo sem
+  página aberta. Vai de `10s` a `24h`.
+- **Precisa dele agora?** Abra o [fluxo de eventos](#os-eventos-ao-vivo-sse): ao abrir, ele pede o estado inteiro à placa, uma vez a cada 30 s no máximo. Se
+  outro fluxo pediu há menos tempo que isso, vem o último que a placa mandou.
+- **Um acontecimento que não pode esperar** é uma [action nas telas](esquema.md#da-placa-para-a-página): a placa a manda na hora ao fluxo e ao webhook que as
+  pediram, também sem página aberta.
+
+#### Depois de uma action
+
+A resposta da action não traz o estado nem espera por ele. A nuvem o pede em seguida:
+
+- **A placa respondeu:** o estado pedido já traz o que a action mudou até a resposta.
+- **Só a entrega foi confirmada** (`202`): a nuvem pede o estado 1 s depois. O que o programa mudar mais tarde não chega sozinho. Numa action demorada, use o
+  `"screen": {"idle": ...}` ou abra o fluxo de eventos quando ela já deve ter terminado.
+- **A resposta não chegou** (`424` `no_reply`), numa action ou num `PATCH`: a nuvem também pede o estado 1 s depois, porque a placa pode ter executado. Há
+  dois limites: se a placa caiu depois de receber o pedido, o estado novo pode não vir sozinho; e, se o programa dela ainda está ocupado, o que vem pode ser o
+  de antes.
+- **A action só consulta** (`"reads": true`): a nuvem não pede nada.
 
 ## Os eventos ao vivo (SSE)
 
-`GET /v1/devices/{device_id}/events` (escopo `events`) abre um fluxo de
-[Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html): a conexão HTTP fica aberta, e a
-nuvem escreve nela cada evento do dispositivo assim que ele acontece. Com `curl`, use `-N` para ver cada evento na
-hora, sem o buffer:
+`GET /v1/devices/{device_id}/events` abre um fluxo de [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html): a conexão HTTP
+fica aberta, e a nuvem escreve nela cada evento do dispositivo assim que ele acontece. Com `curl`, use `-N` para ver cada evento na hora:
 
-```
-curl -sS -N "https://api.thingface.com/v1/devices/<id>/events" \
+```bash
+curl -sS -N "https://api.thingface.com/v1/devices/<id>/events?actions=true" \
      -H "Authorization: Bearer $TF_CHAVE" -H "Accept: text/event-stream"
 ```
 
 ```
 event: presence
-data: {"online":true,"since":"2026-10-26T09:12:03Z"}
+data: {"online":true,"since":"2026-12-29T14:00:03Z"}
 
 event: message
-data: {"text":"{\"luz\":true,\"temp\":24.5}"}
+data: {"contract":{"hash":"…","name":"casa","version":1},"text":"{\"temperatura\":21.5,\"lampada\":{\"intensidade\":125},\"portao\":{\"aberto\":false}}"}
+
+event: action
+data: {"action":"portao.abrir","contract":{"hash":"…","name":"casa","version":1},"params":{"tempo":5}}
 
 : keepalive
 
-event: message
-data: {"base64":"AQID"}
-
 event: presence
-data: {"online":false,"since":"2026-10-26T10:02:41Z"}
+data: {"online":false,"since":"2026-12-29T14:52:41Z"}
 ```
 
 | Evento | `data` | Quando |
 |---|---|---|
 | `presence` | `{"online":bool,"since":"<ISO 8601>"}` | o primeiro, logo na abertura (`online: true`); e o último, quando a placa cai (`online: false`), e o fluxo termina |
-| `message` | `{"text":"..."}` ou `{"base64":"..."}` | cada mensagem que a placa manda a quem está aberto: os broadcasts (`DEVUI_ALL`) e uma mensagem à própria sessão do fluxo. `text` quando ela veio com `DEVUI_TEXT` e é UTF-8 válido; senão, os bytes em `base64` |
+| `message`, com esquema | `{"text":"<o estado, em JSON>","contract":{…}}` | o estado inteiro: um logo depois de abrir, e outro a cada vez que a placa o manda ([quando ela manda sem página aberta](#estado-novo-sem-página-aberta)). Com `?format=binary`, `{"base64":"…","contract":{…}}`, com os bytes |
+| `message`, sem esquema | `{"text":"..."}` ou `{"base64":"..."}` | cada mensagem que a placa manda a quem está aberto. `text` quando ela veio com `DEVUI_TEXT` e é UTF-8 válido; senão, os bytes em `base64` |
+| `action` | `{"action":"<nome>","params":{…},"contract":{…}}` | a placa chamou uma [action nas telas](esquema.md#da-placa-para-a-página). Só com `?actions=true` |
+| `contract` | `{"error":"unknown_schema","message":"…","contract":{…}}` | o produto não tem o esquema da placa: os estados e as actions não chegam até ele ser registrado. Aqui o `contract` traz só a `version`. Não vem com `?format=binary`, que segue recebendo os estados |
 | `reconnect` | `{"retry_after_ms":1000}` | o fluxo chegou ao tempo máximo (1 h) ou o servidor vai reiniciar: ele fecha logo depois, e o cliente abre outro depois da espera |
-| `closed` | `{"erro":"proibido"}` | a placa recusou o fluxo (o firmware fechou a sessão com 4405, [abaixo](#o-que-o-firmware-faz-pelo-fluxo)): ele fecha logo depois, e reabrir não adianta enquanto o firmware recusar |
+| `closed` | `{"error":"forbidden","message":"…"}` | a placa recusou o fluxo ([abaixo](#o-que-o-firmware-faz-pelo-fluxo)): ele fecha logo depois, e reabrir não adianta enquanto o firmware recusar |
 | `: keepalive` | (um comentário, sem evento) | a cada 25 s, para nenhum proxy fechar a conexão parada; quem lê com uma biblioteca de SSE nem o vê |
+
+**As actions da placa:**
+
+- O padrão é `?actions=false`: quem não pede não as recebe.
+- Vêm sempre em JSON, também com `?format=binary`. O parâmetro `optional` que não veio aparece como `null`.
+- **Uma action se perde se ninguém está ouvindo.** O que não pode se perder deve ser um campo do estado.
 
 As regras do fluxo:
 
-- **Um por chave.** Com um fluxo da chave aberto, o segundo recebe `409` com `{"erro":"ja_aberto"}`. Quem precisa de
-  dois leitores cria duas chaves.
-- **Até 1 h.** Depois, o evento `reconnect` e o fim; o cliente reconecta (a abertura conta 1 no limite de 60 por
-  minuto; o fluxo aberto, não). As bibliotecas de SSE reconectam sozinhas quando a conexão fecha; o `retry_after_ms`
-  diz quanto esperar.
-- **Ocupa uma sessão da placa** enquanto está aberto, como uma aba (4 no ESP8266 e nas placas sem PSRAM). Com todas
-  em uso, a resposta é `503` com `{"erro":"ocupado"}` e `Retry-After`: o fluxo **nunca derruba a aba de uma pessoa**.
-  Placa desconectada na abertura: `503 offline`; SDK anterior a 26/10/2026: `422 firmware_sem_api`.
-- **Quem lê devagar perde mensagens.** A nuvem não segura a placa por causa de um cliente lento: o que não cabe no
-  buffer do fluxo é descartado (entrega no máximo uma vez), e o fim (o `reconnect`, a queda da placa) chega do
-  mesmo jeito. O fluxo não repete o que se perdeu nem o que aconteceu enquanto ele estava fechado: para o estado
-  atual, leia o `/state` ao reconectar.
-- **A placa caiu:** o evento `presence` com `online: false`, e o fluxo termina. Na volta dela, ele não reabre sozinho:
-  o cliente abre outro (até lá, recebe `503 offline`; a presença diz quando ela voltou).
-- **Fechado sem evento:** a revogação da chave, uma edição que tira o escopo `events` ou o IP do cliente, o prazo da
-  chave que venceu, o desvínculo, a troca de dono e o bloqueio fecham o fluxo sem aviso (a chave é conferida de novo a
-  cada keepalive, então em até 25 s). A reconexão recebe o motivo: `401 nao_autenticado`, `403 escopo`, `403 ip` ou
-  `403 proibido`.
-- **A placa recusou:** o evento `closed` com `{"erro":"proibido"}`, e o fluxo termina. A reconexão abre de novo (a nuvem
-  não sabe se o firmware mudou de ideia) e, com o mesmo firmware, recebe outro `closed`: ao ver esse evento, não reabra
-  sozinho.
-- Nada do que a placa manda é gravado na nuvem nem em log: os eventos do dispositivo registram só a abertura e o fim
-  do fluxo (a chave, quanto durou e o motivo do fim).
+- **Um por chave.** Com um fluxo da chave aberto, o segundo recebe `409` `already_open`. Quem precisa de dois leitores cria duas chaves.
+- **Até 1 h.** Depois, o evento `reconnect` e o fim; o cliente reconecta (a abertura conta 1 no limite de 60 por minuto; o fluxo aberto, não). As
+  bibliotecas de SSE reconectam sozinhas quando a conexão fecha; o `retry_after_ms` diz quanto esperar.
+- **Ocupa uma sessão da placa** enquanto está aberto, como uma aba (4 no ESP8266 e nas placas sem PSRAM). Com todas em uso, a resposta é `503` `busy` e
+  `Retry-After`: o fluxo **nunca derruba a aba de uma pessoa**. Placa desconectada na abertura: `503` `offline`; SDK anterior a 26/10/2026: `422`
+  `no_api`.
+- **Quem lê devagar perde mensagens.** A nuvem não segura a placa por causa de um cliente lento: o que não cabe no buffer do fluxo é descartado
+  (entrega no máximo uma vez), e o fim (o `reconnect`, a queda da placa) chega do mesmo jeito. O fluxo não repete o que se perdeu nem o que
+  aconteceu enquanto ele estava fechado: para o estado atual, leia o `/state` ao reconectar.
+- **A placa caiu:** o evento `presence` com `online: false`, e o fluxo termina. Na volta dela, ele não reabre sozinho: o cliente abre outro (até lá,
+  recebe `503` `offline`; a presença diz quando ela voltou).
+- **Fechado sem evento:** a revogação da chave, uma edição que tira o escopo `events` ou o IP do cliente, o prazo da chave que venceu, o
+  desvínculo, a troca de dono e o bloqueio fecham o fluxo sem aviso (a chave é conferida de novo a cada keepalive, então em até 25 s). A
+  reconexão recebe o motivo: `401` `unauthenticated`, `403` `scope`, `403` `ip` ou `403` `forbidden`.
+- **A placa recusou:** o evento `closed`, e o fluxo termina. A reconexão abre de novo (a nuvem não sabe se o firmware mudou de ideia) e, com o mesmo
+  firmware, recebe outro `closed`: ao ver esse evento, não reabra sozinho.
+- Nada do que a placa manda ao fluxo é gravado por ele nem vai a log: os eventos do dispositivo registram só a abertura e o fim (a chave, quanto durou e
+  o motivo do fim).
 
 ### O que o firmware faz pelo fluxo
 
@@ -202,6 +416,8 @@ não precisa de nada novo: o que ele já manda às abas por broadcast (`devui_se
 `DEVUI_STATE` quando a mensagem é o estado inteiro (só essa a nuvem guarda como o último estado); o que o firmware
 mandar a uma sessão só (`devui_send(session, ...)` com a sessão de uma aba) não vai ao fluxo.
 
+Uma placa com [esquema](esquema.md) não precisa de nada disso: o SDK manda o estado e as actions ao fluxo sozinho.
+
 O broadcast vai a todas as sessões abertas, a do fluxo inclusive, como vai à aba de um leitor. Quem decide primeiro se
 uma máquina ouve a placa é o dono, ao dar ou não o escopo `events` à chave; o firmware vê quem está ouvindo pelos
 eventos da sessão, se quiser contar.
@@ -209,8 +425,8 @@ eventos da sessão, se quiser contar.
 **Recusar o fluxo.** O fluxo não manda nada à placa, então não há pedido a responder com erro
 ([abaixo](#o-firmware-que-não-quer-chamadas-de-máquina)): o firmware que não quer máquina nenhuma ouvindo **fecha a
 sessão** com `devui_session_close(sessao, 4405)` (desde 27/10; o 4405 é o código da recusa do firmware). Quem lê o fluxo
-recebe o evento `closed` com `{"erro":"proibido"}`, e o fluxo termina; uma chamada fechada assim recebe `403` com
-`{"erro":"proibido"}`. A placa esquece a sessão na hora: `devui_session_info` passa a responder `ESP_ERR_NOT_FOUND`, o
+recebe o evento `closed` com o código `forbidden`, e o fluxo termina; uma chamada fechada assim recebe `403`
+`forbidden`. A placa esquece a sessão na hora: `devui_session_info` passa a responder `ESP_ERR_NOT_FOUND`, o
 que ainda estava na fila do SDK para ela é descartado, e o `DEVUI_EV_SESSION_CLOSE` não vem para ela (quem fechou foi o
 app); uma mensagem da nuvem para ela que ainda estava a caminho é descartada, e uma `devui_send` para ela depois disso
 é aceita e descartada, como para qualquer sessão fechada. Pode ser chamada de dentro do callback de eventos, como
@@ -221,7 +437,7 @@ static void on_event(const devui_event_t *ev, void *ctx)
 {
     (void)ctx;
     if (ev->type == DEVUI_EV_SESSION_OPEN && ev->session_kind == DEVUI_SESSION_API) {
-        /* nenhuma máquina ouve esta placa: o fluxo termina com o evento closed, e uma chamada recebe 403 proibido */
+        /* nenhuma máquina ouve esta placa: o fluxo termina com o evento closed, e uma chamada recebe 403 forbidden */
         (void)devui_session_close(ev->session, 4405);
     }
 }
@@ -257,16 +473,20 @@ devui::on_event(Some(Box::new(|ev: &devui::Event<'_>| {
 Fechar na abertura recusa **toda** sessão de API, as chamadas inclusive: a placa não distingue o fluxo da chamada pela
 abertura, só pelo que recebe (a chamada traz o pedido logo em seguida; o fluxo, nada). Para aceitar chamadas e recusar
 só o fluxo, feche a sessão de API que ficar aberta sem mensagem nenhuma. Com o motivo 0, a sessão fecha sem motivo (a
-nuvem lê 1000): o fluxo termina sem evento, como num fechamento da nuvem, e a chamada recebe `503 offline`.
+nuvem lê 1000): o fluxo termina sem evento, como num fechamento da nuvem, e a chamada recebe `503` `offline`.
 
 ## Ações com nome
 
-Desde 27/10, o desenvolvedor do firmware declara as **ações** que a placa entende (nome, descrição, papel
+Para a placa que fala JSON, sem esquema. Projeto novo usa as [actions do esquema](#chamar-uma-action), e não precisa de nada desta seção.
+
+O desenvolvedor do firmware declara as **ações** que a placa entende (nome, descrição, papel
 mínimo e o payload modelo), e quem chama pela API pede a ação pelo nome, sem conhecer o JSON do firmware:
 `POST /v1/devices/{id}/actions/acionar` em vez de montar `{"acao":"pulso","nonce":"..."}`. A nuvem continua sem
 interpretar a resposta: ela só monta o payload a partir do modelo e o entrega como uma mensagem.
 
 ### Declarar: o `acoes.json`
+
+Este arquivo continua com os nomes em português. Só a resposta da API mudou para inglês.
 
 As ações moram no **manifesto do bundle**, no campo `acoes`, e o desenvolvedor as escreve num arquivo `acoes.json`
 **ao lado** da pasta `web/` (nunca dentro dela: o que está em `web/` vai para o navegador):
@@ -301,7 +521,7 @@ O portão, com a ação `acionar` e uma de exemplo com parâmetro:
 |---|---|
 | `nome` | `[a-z0-9-]`, de 1 a 32 caracteres, único no arquivo; vai na URL |
 | `descricao` | de 1 a 120 caracteres, sem caractere de controle (nem quebra de linha) |
-| `papel_minimo` | `dono`, `operador` ou `leitor`: a chave precisa ter papel igual ou acima (a de leitor só chega à placa se o firmware aceitar dados de leitor, `DEVUI_OPT_READER_DATA`; senão, `403 proibido`) |
+| `papel_minimo` | `dono`, `operador` ou `leitor`: a chave precisa ter papel igual ou acima (a de leitor só chega à placa se o firmware aceitar dados de leitor, `DEVUI_OPT_READER_DATA`; senão, `403` `forbidden`) |
 | `payload` | o JSON que a placa recebe, com os marcadores abaixo |
 | `params` | opcional: `{"<nome>": {"tipo": ...}}`, nome em `[a-z0-9_-]` de 1 a 32 caracteres |
 
@@ -366,13 +586,19 @@ curl -sS "https://api.thingface.com/v1/devices/<id>/actions" -H "Authorization: 
 ```
 
 ```json
-[{"nome":"acionar","descricao":"Aciona o portão","papel_minimo":"dono","params":{}},
- {"nome":"abrir-por","descricao":"Abre e fecha sozinho depois de um tempo","papel_minimo":"dono",
-  "params":{"segundos":{"tipo":"inteiro","min":5,"max":120}}}]
+[{"name":"acionar","label":"Aciona o portão","role":"owner","params":{}},
+ {"name":"abrir-por","label":"Abre e fecha sozinho depois de um tempo","role":"owner",
+  "params":{"segundos":{"type":"integer","min":5,"max":120}}}]
 ```
 
-`params` vem `{}` numa ação sem parâmetros, e `min`, `max` e `max_len` só aparecem quando declarados. Sem ações, a
-lista é `[]`.
+| No `acoes.json` | Na resposta |
+|---|---|
+| `nome`, `descricao`, `papel_minimo` | `name`, `label`, `role` |
+| `dono`, `operador`, `leitor` | `owner`, `operator`, `reader` |
+| `tipo`: `texto`, `inteiro`, `booleano` | `type`: `text`, `integer`, `bool` |
+
+`params` vem `{}` numa ação sem parâmetros, e `min`, `max` e `max_len` só aparecem quando declarados. O `max_len` conta caracteres. Sem
+ações, a lista é `[]`.
 
 `POST /v1/devices/{device_id}/actions/{nome}`, com o escopo `send`, chama uma; o corpo é opcional e leva os
 parâmetros e, se quiser, o `nonce` (16 dígitos hexadecimais) que entra no lugar do `{{nonce}}`:
@@ -392,11 +618,11 @@ chave, e a resposta dela é o corpo do `200`. Além dos códigos de lá:
 
 | Resposta | Quando |
 |---|---|
-| `404` `acao_inexistente` | a publicação do bundle que a nuvem serve ao dispositivo não tem essa ação (ou não tem ações, ou o bundle não foi publicado pela CLI) |
-| `403` `papel` | o papel da chave está abaixo do `papel_minimo` da ação |
-| `400` `parametro` | um parâmetro falta (todos são obrigatórios), sobra, tem o tipo errado (`"30"` não é inteiro) ou sai da faixa; o corpo diz qual: `{"erro":"parametro","campo":"segundos"}`; `"campo":"nonce"` para um `nonce` que não é 16 dígitos hexadecimais |
-| `400` `invalido` | o corpo não é vazio nem um objeto só com `params` (objeto) e `nonce` |
-| `413` `grande_demais` | o payload montado passou de 4 KB |
+| `404` `unknown_action` | a publicação do bundle que a nuvem serve ao dispositivo não tem essa ação (ou não tem ações, ou o bundle não foi publicado pela CLI) |
+| `403` `role` | o papel da chave está abaixo do `papel_minimo` da ação |
+| `400` `invalid_param` | um parâmetro falta (todos são obrigatórios), sobra, tem o tipo errado (`"30"` não é inteiro) ou sai da faixa; o `field` do corpo diz qual: `"field":"segundos"`, ou `"field":"nonce"` para um `nonce` que não é 16 dígitos hexadecimais |
+| `400` `invalid_request` | o corpo não é vazio nem um objeto só com `params` (objeto) e `nonce` |
+| `413` `too_large` | o payload montado passou de 4 KB |
 
 Sem `nonce` no corpo, a nuvem sorteia um novo a cada chamada, e uma repetição depois de um `424` (ou de um `504` da
 borda) chega à placa como uma ordem nova. Para o firmware reconhecer a repetição, sorteie você o `nonce` (16 dígitos
@@ -416,21 +642,26 @@ publica e a cada mudança de **presença**. Não precisa de chave de acesso.
   criação da chave de acesso (a página pede a confirmação quando falta); remover não pede, como revogar uma chave. Os donos recebem um e-mail a cada webhook
   criado. O webhook morre com o desvínculo, a transferência ou a época nova do dispositivo.
 - **O que dispara:**
-  - o estado: cada mensagem que a placa manda **por broadcast com `DEVUI_STATE`** (`devui_send(DEVUI_ALL,
+  - o estado: numa placa com esquema, cada estado inteiro que ela manda. Sem página aberta, ele vem depois de um `PATCH` ou de uma action da API, mas
+    [não quando o próprio programa muda um valor](#estado-novo-sem-página-aberta), a não ser com `"screen": {"idle": ...}` no esquema. Numa sem esquema, cada mensagem
+    **por broadcast com `DEVUI_STATE`** (`devui_send(DEVUI_ALL,
     DEVUI_TEXT | DEVUI_STATE, ...)`, a mesma que vira o último estado). Broadcast sem `DEVUI_STATE` não vai ao
     webhook;
   - a presença: a placa entrou ou caiu;
+  - as actions que a placa chama nas telas, só se você marcar "Mandar também as ações da placa" ao criar. A opção aparece quando o
+    [esquema](esquema.md) registrado tem alguma action para as telas;
   - o histórico, só se você marcar "Mandar também as medições do histórico" ao criar: as medições que a nuvem acabou de guardar, numa
-    placa cujo [contrato](contrato.md) tem histórico.
+    placa cujo [esquema](esquema.md#o-histórico) tem histórico.
+- **Para mudar o que um webhook recebe,** apague-o e crie outro: as opções só se escolhem na criação, e o segredo novo é outro.
 - **A sessão na placa:** como a placa só manda o estado a quem está aberto, enquanto houver webhook e a placa estiver
   online a nuvem mantém **uma sessão de API** aberta nela (`ev->session_kind == DEVUI_SESSION_API`, papel de leitor),
   igual à do fluxo de eventos: ela ocupa uma vaga, **nunca derruba a aba de uma pessoa** (com as vagas cheias, a nuvem
   tenta de novo alguns segundos depois) e é reaberta quando a placa volta. Uma sessão por dispositivo, qualquer que
   seja o número de webhooks. O firmware que a recusar (`devui_session_close`) fica sem o estado nos webhooks; a
   presença continua.
-- **Teste:** o botão "Testar" da página manda um evento `teste` na hora e mostra o resultado.
-- **As últimas entregas:** a página mostra as 20 últimas de cada webhook: hora, tipo, código HTTP (ou o erro: `dns`,
-  `conexao`, `tls`, `prazo`, `nao_publico`, `resposta`) e quanto demorou. O corpo não é guardado.
+- **Teste:** o botão "Testar" da página manda um evento `test` na hora e mostra o resultado.
+- **As últimas entregas:** a página mostra as 20 últimas de cada webhook: hora, tipo, código HTTP (ou o que falhou: o nome não foi encontrado, a
+  conexão, o TLS, o prazo, um endereço que não é público ou uma resposta inválida) e quanto demorou. O corpo não é guardado.
 
 ### O que chega
 
@@ -440,23 +671,34 @@ Content-Type: application/json
 User-Agent: ThingFace-Webhook/1
 ThingFace-Signature: t=1793440323,v1=5b0c...e1
 
-{"tipo":"estado","device_id":"<id>","em":"2026-10-27T09:12:03Z","text":"{\"luz\":true,\"temp\":24.5}"}
+{"type":"state","device_id":"<id>","at":"2026-12-29T14:02:11.512Z","contract":{"hash":"…","name":"casa","version":1},
+ "text":"{\"temperatura\":21.5,\"lampada\":{\"intensidade\":125},\"portao\":{\"aberto\":false}}"}
 ```
 
-| `tipo` | Campos | Quando |
+| `type` | Campos | Quando |
 |---|---|---|
-| `estado` | `text` (o estado com `DEVUI_TEXT`, em UTF-8 válido) ou `base64` (os bytes) | cada broadcast com `DEVUI_STATE` |
-| `presenca` | `online` (`true`/`false`) | a placa entrou ou caiu; `em` é quando |
-| `historico` | `series` e `contract` | a nuvem guardou medições novas; só no webhook que as pediu |
-| `teste` | (nenhum) | o botão "Testar" da página |
+| `state`, com esquema | `text` (o estado, em JSON com os nomes do esquema) e `contract`. No webhook em binário, `base64` no lugar do `text` | cada estado que a placa manda |
+| `state`, sem esquema | `text` (o estado com `DEVUI_TEXT`, em UTF-8 válido) ou `base64` (os bytes) | cada broadcast com `DEVUI_STATE` |
+| `presence` | `online` (`true`/`false`) | a placa entrou ou caiu; `at` é quando |
+| `action` | `action` (o nome), `params` e `contract` | a placa chamou uma action nas telas; só no webhook que as pediu |
+| `history` | `series` e `contract` | a nuvem guardou medições novas; só no webhook que as pediu |
+| `contract` | `error` (`unknown_schema`) e `contract` | o produto não tem o esquema da placa: os estados em JSON e as actions não chegam até ele ser registrado. Aqui o `contract` traz só a `version` |
+| `test` | (nenhum) | o botão "Testar" da página |
 
-Todos levam `device_id` e `em` (ISO 8601, UTC). Responda com qualquer `2xx` logo (em menos de 5 s) e processe depois.
+Todos levam `type`, `device_id` e `at` (ISO 8601, UTC). O `contract` diz qual é o esquema: a versão, o nome e o hash. Uma action chega assim:
+
+```json
+{"type":"action","device_id":"<id>","at":"2026-12-29T14:02:11.512Z","action":"portao.abrir","params":{"tempo":5},
+ "contract":{"hash":"…","name":"casa","version":1}}
+```
+
+Responda com qualquer `2xx` logo (em menos de 5 s) e processe depois.
 
 ### As medições do histórico
 
 ```json
-{"tipo":"historico","device_id":"<id>","em":"2026-12-28T20:12:24Z",
- "contract":{"version":2,"name":"heatlatch","hash":"…"},
+{"type":"history","device_id":"<id>","at":"2026-12-28T20:12:24Z",
+ "contract":{"version":2,"name":"thermostat","hash":"…"},
  "series":[{"series":1683126819,"first":7,"version":2,
             "t":[1798488623324,1798488683324],"n":[7,8],
             "v":{"temperature":[27.5,27.75],"cool.relay":[false,false]}}]}
@@ -466,7 +708,7 @@ A lista `series` tem a mesma forma da consulta do histórico, para o seu program
 está a mesma medição. `t` é a hora em milissegundos UTC, ou `null` se a placa ainda não sabia a hora. Vai sempre em JSON, também no webhook em
 binário.
 
-- **Chegam em pacotes**, quando a placa os manda: a cada `send` do contrato, e de uma vez depois de um tempo sem rede.
+- **Chegam em pacotes**, quando a placa os manda: a cada `send` do esquema, e de uma vez depois de um tempo sem rede.
 - **Uma medição pode vir de novo.** Ignore a que tiver a mesma `series` e o mesmo `n`.
 - **Um salto em `n` é uma medição que o seu servidor não recebeu**, ou que a placa perdeu. Para buscar as que faltam, faça a consulta `history` do
   banco de dados com uma chave que tenha `db:read`. A `series` muda a cada partida da placa, e o `n` recomeça do 1.
@@ -480,8 +722,9 @@ binário.
 - **Redirecionamento não é seguido:** um `301`/`302` fica registrado como a resposta, e nada mais é chamado.
 - **60 entregas por minuto por dispositivo**, somados os webhooks dele: acima disso, a entrega é descartada (e contada
   pela nuvem). Um firmware que publica o estado várias vezes por segundo perde estados no webhook; publique o estado
-  quando ele mudar.
-- **A ordem não é garantida** entre webhooks; dentro de um webhook, as entregas saem uma de cada vez. Use o `em`.
+  quando ele mudar. Se algum webhook pediu as actions, os estados deixam 10 dessas 60 para elas.
+- **Uma action que não foi entregue se perde.** O que não pode se perder deve ser um campo do estado.
+- **A ordem não é garantida** entre webhooks; dentro de um webhook, as entregas saem uma de cada vez. Use o `at`.
 
 ### Conferir a assinatura
 
@@ -543,7 +786,7 @@ app.post("/thingface", express.raw({ type: "application/json" }), (req, res) => 
   if (!assinaturaValida(req.get("ThingFace-Signature"), req.body)) return res.sendStatus(401);
   res.sendStatus(204); // responda logo; processe depois
   const evento = JSON.parse(req.body);
-  console.log(evento.tipo, evento.device_id, evento.text ?? evento.online);
+  console.log(evento.type, evento.device_id, evento.text ?? evento.action ?? evento.online);
 });
 app.listen(8080);
 ```
@@ -553,36 +796,110 @@ o HMAC sobre o objeto reserializado não confere.
 
 ## Os códigos
 
+```json
+{"error":"refused","message":"the program of the board refused the request","refuse":"sem_energia","boot":2874113056,"nonce":"9f2c4be07a1d3355"}
+```
+
+Toda recusa com corpo tem `error` e `message`:
+
+| Chave | O que é |
+|---|---|
+| `error` | o código. É por ele que o seu programa decide |
+| `message` | a explicação, em inglês, para quem lê o log. O texto pode mudar: não decida por ele |
+| `field` | o que foi recusado: o parâmetro, o campo (`lampadas[56].intensidade` num item de lista), o `nonce` ou o `boot` |
+| `reason` | por que a **nuvem** recusou o `field` ([abaixo](#por-que-um-valor-foi-recusado)) |
+| `refuse` | por que o **programa da placa** recusou: uma das palavras do `"refuse"` do esquema |
+| `contract` | o esquema da placa: `{"hash":"…","name":"casa","version":1}`, ou só a `version` quando a nuvem não sabe o resto |
+| `retry_after_ms` | quanto esperar antes de chamar de novo. Vai também no cabeçalho `Retry-After` |
+| `boot`, `nonce` | só na action com `once` ([Repetir sem fazer duas vezes](#repetir-sem-fazer-duas-vezes)) |
+| `erro`, `campo` | os nomes antigos, que ainda saem em algumas recusas ([o que muda](#o-que-muda-para-quem-já-usa)) |
+
+Vêm sem corpo só o `405`, de um método que a rota não tem, e o `404` de um endereço que não se lê.
+
+**Os de toda chamada:**
+
 | Resposta | Quando |
 |---|---|
-| `200` + o corpo da resposta | a placa respondeu (`devui_reply`); o `Content-Type` segue a flag de texto da resposta |
-| `202` | `wait=delivered` ou `accepted` cumprido |
-| `400` `invalido` | corpo vazio, `wait` ou `timeout_ms` fora da faixa |
-| `400` `parametro` | ações: um parâmetro inválido, com `"campo":"<nome>"` no corpo |
-| `401` `nao_autenticado` | chave ausente, malformada, vencida ou revogada |
+| `400` `invalid_request` | o corpo não é o esperado, ou `wait` ou `timeout_ms` está errado. Numa placa com esquema, também o `format` e o `actions`, que nas outras são ignorados |
+| `401` `unauthenticated` | chave ausente, malformada, vencida ou revogada |
 | `403` `ip` | o IP do cliente está fora das faixas da chave |
-| `403` `escopo` | a chave não tem o escopo da rota (`send`, `state` ou `events`) |
-| `403` `papel` | ações: o papel da chave está abaixo do `papel_minimo` da ação |
-| `403` `proibido` | a chave tem papel de leitor (ao mandar mensagem ou chamar ação, num firmware sem `DEVUI_OPT_READER_DATA`), o dispositivo ou a conta estão bloqueados, ou o firmware fechou a sessão da chamada com 4405 (`devui_session_close`) |
-| `404` `nao_encontrado` | o dispositivo não existe **ou** a chave não é dele (a mesma resposta, para não revelar ids) |
-| `404` `acao_inexistente` | ações: o dispositivo não tem essa ação |
-| `404` `sem_estado` | `/state`: o produto não guarda o último estado, ou ainda não há estado guardado |
-| `409` `ja_aberto` | `/events`: a chave já tem um fluxo aberto |
-| `413` `grande_demais` | payload acima de 4 KB |
-| `422` `firmware_sem_api` | a placa roda um SDK anterior a 26/10/2026, que não atende a API; a nuvem nem tenta |
-| `429` `limite` | 60 chamadas por minuto por chave, ou a cota do dispositivo; com `Retry-After` |
-| `503` `offline` | a placa está desconectada |
-| `503` `ocupado` | a placa está com todas as sessões em uso; com `Retry-After`. A chamada nunca derruba a aba de uma pessoa |
-| `424` `sem_resposta` | o prazo passou sem resposta da placa: o pedido **pode ter sido executado** |
+| `403` `scope` | a chave não tem o escopo da rota |
+| `403` `forbidden` | o dispositivo ou a conta estão bloqueados, a chave é de leitor num firmware que não aceita dados de leitor (`DEVUI_OPT_READER_DATA`), ou o firmware fechou a sessão da chamada com 4405 |
+| `404` `not_found` | o dispositivo não existe **ou** a chave não é dele (a mesma resposta, para não revelar ids) |
+| `413` `too_large` | o corpo é grande demais: 64 KB numa rota do esquema, 4 KB nas outras. Ou o pedido já montado passa do que a placa aceita: 4 KB, ou 1 KB no ESP8266 |
+| `422` `no_api` | o produto está no modo cofre, ou a placa roda um SDK anterior a 26/10/2026, que não atende a API |
+| `424` `no_reply` | a resposta da placa não chegou a tempo: o pedido **pode ter sido executado** |
+| `429` `limit` | 60 chamadas por minuto por chave, ou a cota do dispositivo; com `Retry-After` |
+| `503` `offline` | a placa está sem conexão |
+| `503` `busy` | a placa está com todas as sessões em uso, ainda atende outro pedido ou ficou sem memória para este; com `Retry-After`. Nada foi executado: pode repetir. A chamada nunca derruba a aba de uma pessoa |
+| `503` `unavailable` | a nuvem não conseguiu atender agora |
 
-O corpo de um erro é `{"erro":"<codigo>","retry_after_ms":N}` (o `retry_after_ms` quando há). A nuvem confere nesta
-ordem e para na primeira recusa: a chave (`401`, `404`, e `403 proibido` com o dispositivo bloqueado), as faixas de
-IP (`403 ip`), o escopo (`403 escopo`), o limite de 60 por minuto (`429`) e só então o dispositivo.
+**Os das actions e da mudança de estado.** Nestas, nada foi executado, menos onde a tabela diz:
 
-A api nunca responde `504`. Um `504` que ainda chegue vem da borda (o proxy entre você e a nuvem desistiu de esperar),
-não da api, e o corpo dele não é o JSON acima: trate-o igual ao `424`, porque o pedido **pode ter sido executado**.
+| Resposta | Quando |
+|---|---|
+| `400` `invalid_param` | um parâmetro, o `nonce` ou o `boot`; `field` diz qual |
+| `400` `invalid_field` | um campo da mudança; `field` diz qual |
+| `403` `role` | o papel da chave é menor que o pedido; na mudança, `field` diz onde |
+| `403` `people_only` | o esquema só aceita pessoas (`"from": ["people"]`); na mudança, `field` diz onde |
+| `404` `unknown_action` | não existe a action, ou ela só vai da placa às telas |
+| `409` `refused` | o programa da placa recusou; `refuse` diz o motivo, se ele deu um. Se a action responde depois (`p.later`), só o programa sabe se fez uma parte |
+| `409` `schema_mismatch` | a placa acabou de ser gravada com outro esquema, que `contract` diz qual é. A `message` diz se basta chamar de novo |
+| `409` `pending`, `restarted` | só com `once`: a primeira chamada **pode ter sido executada** ([Repetir sem fazer duas vezes](#repetir-sem-fazer-duas-vezes)) |
+| `422` `no_schema` | `PATCH` ou `/schema` numa placa sem esquema |
+| `422` `no_handler` | falta a função desta action no programa da placa |
+| `424` `expired` | o programa da placa ficou parado além do prazo, e ela descartou o pedido |
+
+**Os de quem lê e ouve:**
+
+| Resposta | Quando |
+|---|---|
+| `404` `no_state` | `/state`: o produto não guarda o último estado, ou ainda não há um guardado |
+| `409` `already_open` | `/events`: a chave já tem um fluxo aberto |
+
+**Os do esquema,** em qualquer rota que precise dele:
+
+| Resposta | Quando |
+|---|---|
+| `422` `unknown_schema` | o produto não tem registrado o esquema que está na placa, ou o dispositivo está sem produto. `contract` diz qual é o esquema; no `/state`, quem diz são os cabeçalhos `Bw-Contract-*` |
+| `503` `schemas_off` | o uso de esquemas está desligado na nuvem agora. Não há nada a corrigir na placa nem no produto |
+
+### Por que um valor foi recusado
+
+O `reason` vem no `invalid_param` e no `invalid_field`, quando quem recusa é a nuvem, numa placa com esquema:
+
+| `reason` | O que quer dizer |
+|---|---|
+| `unknown` | não existe no esquema |
+| `read_only` | o campo não tem `"set"` |
+| `missing` | falta o valor, ou veio `null` onde não pode |
+| `bad_type` | não é do tipo |
+| `out_of_range` | fora da faixa, do tamanho ou da lista de opções |
+| `empty` | nada foi pedido |
+| `repeated` | a mesma chave veio duas vezes |
+
+### Posso repetir?
+
+| Veio | Repetir sozinho |
+|---|---|
+| `503`, `429` | sim, depois do `Retry-After`, se ele veio: nada foi executado. **A exceção são o `/messages` e as ações do `acoes.json`:** um `offline` deles pode vir depois da entrega, e a `message` avisa |
+| `424` `no_reply` | só na action com `once`, com o mesmo `nonce` e o `boot`; numa mudança de estado, também, porque ela dá no mesmo |
+| `424` `expired` | sim, mas o programa da placa está travando: veja o `loop` dele |
+| `409` `pending` | sim, daqui a pouco, com o mesmo `nonce` e o `boot` |
+| `409` `restarted` | não: veja o estado antes |
+| `409` `schema_mismatch` | só se a `message` manda chamar de novo |
+| os outros `4xx` | não: corrija o pedido antes |
+
+A nuvem confere nesta ordem e para na primeira recusa: a chave (`401`, `404`, e `403` `forbidden` com o dispositivo bloqueado), as faixas de IP, o escopo,
+o limite de 60 por minuto e só então o dispositivo.
+
+A API nunca responde `504`. Um `504` que ainda chegue vem da borda (o proxy entre você e a nuvem desistiu de esperar), e o corpo dele não é o JSON
+acima: trate-o como o `424` `no_reply`, porque o pedido **pode ter sido executado**.
 
 ## O `nonce` contra a repetição
+
+Isto vale para o `/messages` e as ações do `acoes.json`. Numa placa com esquema, o `once` da action faz esse trabalho por você
+([Repetir sem fazer duas vezes](#repetir-sem-fazer-duas-vezes)).
 
 A nuvem **não deduplica** (entrega no máximo uma vez): repetir é decisão de quem chama. E um `424` (ou
 um `504` da borda) não diz que nada aconteceu: a placa pode ter executado e a resposta não ter chegado a tempo. Por
@@ -597,6 +914,9 @@ O exemplo [`examples/api-chamada`](../examples/api-chamada/README.md) faz exatam
 `esp_http_client` e o bundle de certificados do IDF, a chave vinda do `menuconfig`.
 
 ## O que a placa chamada vê
+
+Esta seção e as duas seguintes são para quem escreve o firmware com `devui_on_message`. Com o esquema, o SDK cuida disto: quem pediu está em
+`p.role` e `p.from`, a action que só consulta leva `"reads": true`, e a que não aceita sistemas, `"from": ["people"]`.
 
 Cada chamada abre na placa uma **sessão de tipo API**, que dura um pedido:
 
@@ -696,7 +1016,7 @@ API fecha logo depois da entrega com `wait=delivered` ou `accepted`, e no fim do
 mensagem numa fila e só pergunta o tipo depois recebe `ESP_ERR_NOT_FOUND`, e não pode tratar isso como a aba de uma
 pessoa. Quem processa fora do callback guarda o `info.kind` junto com a mensagem.
 
-Responda sempre ao pedido recusado: sem resposta, quem chama recebe `424 sem_resposta`, que quer dizer "pode ter sido executado".
+Responda sempre ao pedido recusado: sem resposta, quem chama recebe `424` `no_reply`, que quer dizer "pode ter sido executado".
 Para aceitar a API só de algumas chaves, confira também o papel (`info.role`, 1 dono, 2 operador, 3 leitor): o portão
 aceita a chamada só com papel de dono, como na página.
 
@@ -707,6 +1027,8 @@ de acesso no firmware. É o caminho do ESP8266, que não aguenta duas conexões 
 que já fala com a nuvem: uma placa aperta o portão de outra com uma linha.
 
 ### A ligação
+
+Por aqui ainda não se chama uma [action do esquema](#chamar-uma-action) da outra placa: o que você manda chega ao `devui_on_message` dela, como antes.
 
 O dono liga as duas placas no portal, na página da placa **que chama**, em "Ligar a outro dispositivo": escolhe o
 dispositivo chamado, um **apelido** (`portao`; de 1 a 32 caracteres, só `a`–`z`, `0`–`9` e `-`, único naquela placa)
@@ -754,19 +1076,18 @@ atendem as chamadas das outras placas.
 | `status` | Quer dizer | O que fazer |
 |---|---|---|
 | `DEVUI_CALL_OK` | a outra placa respondeu: `data`, `len`, `text` | — |
-| `DEVUI_CALL_NO_REPLY` | `sem_resposta`: o prazo passou sem resposta (ou a conexão caiu depois de a chamada sair); a outra placa **pode ter feito** | repetir, se for o caso, com **o mesmo** `nonce` |
+| `DEVUI_CALL_NO_REPLY` | o prazo passou sem resposta (ou a conexão caiu depois de a chamada sair); a outra placa **pode ter feito** | repetir, se for o caso, com **o mesmo** `nonce` |
 | `DEVUI_CALL_NOT_SENT` | a conexão desta placa caiu (ou o SDK parou) antes de a chamada sair: nada foi feito | pode repetir |
-| `DEVUI_CALL_OFFLINE` | `offline`: a outra placa não está conectada, ou caiu durante a chamada; se caiu depois de a chamada chegar a ela, **pode ter feito** (como o 503 da API) | repetir, se for o caso, com **o mesmo** `nonce` |
-| `DEVUI_CALL_NOT_LINKED` | `nao_ligado`: não há ligação com esse apelido nesta placa (ou ela está no limbo) | o dono liga no portal |
-| `DEVUI_CALL_FORBIDDEN` | `proibido`: bloqueio, papel de leitor num dispositivo que não aceita, ou o firmware de lá fechou a sessão com 4405 | — |
-| `DEVUI_CALL_LIMIT` | `limite`: 2 chamadas por segundo e 60 por minuto por ligação, 4 de uma vez, ou a cota de uma das placas; `retry_after_ms` diz a espera | esperar |
-| `DEVUI_CALL_UNSUPPORTED` | `firmware_sem_suporte`: a outra placa roda um SDK anterior a 27/10/2026 | gravar nela um SDK novo |
-| `DEVUI_CALL_BUSY` | `ocupado`: as sessões da outra placa estão cheias | — |
-| `DEVUI_CALL_TOO_LARGE` | `grande_demais`: a chamada passou do que a outra placa recebe, ou a resposta do que esta recebe | — |
+| `DEVUI_CALL_OFFLINE` | a outra placa não está conectada, ou caiu durante a chamada; se caiu depois de a chamada chegar a ela, **pode ter feito** | repetir, se for o caso, com **o mesmo** `nonce` |
+| `DEVUI_CALL_NOT_LINKED` | não há ligação com esse apelido nesta placa (ou ela está no limbo) | o dono liga no portal |
+| `DEVUI_CALL_FORBIDDEN` | bloqueio, papel de leitor num dispositivo que não aceita, ou o firmware de lá fechou a sessão com 4405 | — |
+| `DEVUI_CALL_LIMIT` | 2 chamadas por segundo e 60 por minuto por ligação, 4 de uma vez, ou a cota de uma das placas; `retry_after_ms` diz a espera | esperar |
+| `DEVUI_CALL_UNSUPPORTED` | a outra placa roda um SDK anterior a 27/10/2026 | gravar nela um SDK novo |
+| `DEVUI_CALL_BUSY` | as sessões da outra placa estão cheias | — |
+| `DEVUI_CALL_TOO_LARGE` | a chamada passou do que a outra placa recebe, ou a resposta do que esta recebe | — |
 | `DEVUI_CALL_ERROR` | um resultado que esta versão não conhece (`result`) ou a nuvem recusou o quadro (`error_code`) | registrar |
 
-Os nomes são os mesmos da API por HTTP ([Os códigos](#os-códigos)): `sem_resposta` é o `424`, `nao_ligado` o `404`, e
-assim por diante. A nuvem **não repete** chamada nenhuma: o `nonce` no payload é a defesa, como na API
+A nuvem **não repete** chamada nenhuma: o `nonce` no payload é a defesa, como na API
 ([O `nonce` contra a repetição](#o-nonce-contra-a-repetição)).
 
 O que `devui_call` recusa na hora, sem chamar o callback: `ESP_ERR_INVALID_ARG` (apelido fora da regra),
@@ -785,17 +1106,82 @@ Como na API, cada chamada abre na placa chamada uma sessão que dura um pedido, 
 4. a sessão fecha. O que a placa chamada mandar por broadcast enquanto ela estiver aberta vai às abas, não à chamada.
 
 O SDK novo atende a sessão de outro dispositivo **sempre** (bit 3 de `OPTIONS` no `HELLO`, como a API). O firmware que
-só obedece a pessoas recusa pelo tipo, como na seção "O firmware que não quer chamadas de máquina", abaixo: o exemplo
+só obedece a pessoas recusa pelo tipo, como em
+[O firmware que não quer chamadas de máquina](#o-firmware-que-não-quer-chamadas-de-máquina): o exemplo
 de lá, que só deixa passar `DEVUI_SESSION_BROWSER`, já recusa também o tipo 3. Para aceitar a outra placa e
 recusar a API, troque a condição por `info.kind != DEVUI_SESSION_BROWSER && info.kind != DEVUI_SESSION_DEVICE`. Para
 recusar sem responder, feche a sessão com 4405 (`devui_session_close`): quem chamou recebe `DEVUI_CALL_FORBIDDEN`.
 
 No Arduino, os mesmos campos; em Rust, `SessionKind::Device`.
 
+## O que muda para quem já usa
+
+**As rotas, os cabeçalhos e a chave de acesso não mudam.** Mudam os nomes dentro do JSON que a nuvem responde.
+
+### Os erros: saem os dois nomes, por enquanto
+
+As recusas que já existiam trazem o nome novo e o antigo, lado a lado, e o valor antigo é o de sempre. Nada para de funcionar no dia da troca:
+
+```json
+{"error":"invalid_param","message":"…","field":"segundos","erro":"parametro","campo":"segundos"}
+```
+
+**Passe a ler `error` e `field`.** Os nomes antigos vão sair no futuro. Um código que nasceu com o esquema já vem só com o
+nome novo.
+
+| Antes | Agora |
+|---|---|
+| a chave `erro` | `error` |
+| a chave `campo` | `field` |
+| `invalido` | `invalid_request` |
+| `parametro` | `invalid_param` |
+| `nao_autenticado` | `unauthenticated` |
+| `proibido` | `forbidden` |
+| `escopo` | `scope` |
+| `ip` | `ip` |
+| `papel` | `role` |
+| `nao_encontrado` | `not_found` |
+| `sem_estado` | `no_state` |
+| `acao_inexistente` | `unknown_action` |
+| `ja_aberto` | `already_open` |
+| `grande_demais` | `too_large` |
+| `firmware_sem_api` | `no_api` |
+| `contrato_desconhecido` | `unknown_schema` |
+| `sem_resposta` | `no_reply` |
+| `limite` | `limit` |
+| `offline` | `offline` |
+| `ocupado` | `busy` |
+| `indisponivel` | `unavailable` |
+
+### A lista de ações e os webhooks: trocam de uma vez
+
+Aqui o nome antigo não sai mais. Se o seu programa lê um destes, ajuste-o:
+
+| Onde | Antes | Agora |
+|---|---|---|
+| `GET …/actions` | `nome`, `descricao`, `papel_minimo` | `name`, `label`, `role` |
+| | `dono`, `operador`, `leitor` | `owner`, `operator`, `reader` |
+| | `tipo`: `texto`, `inteiro`, `booleano` | `type`: `text`, `integer`, `bool` |
+| corpo do webhook | `tipo`, `em`, `erro` | `type`, `at`, `error` |
+| | `estado`, `presenca`, `historico`, `contrato`, `teste` | `state`, `presence`, `history`, `contract`, `test` |
+
+O `acoes.json` que você escreve ao lado da página não muda: continua em português. A assinatura dos webhooks também não muda.
+
+### Quando a sua placa passa ao esquema
+
+Atualizar a nuvem não muda nada nas placas em uso. A troca é de cada placa, no dia em que ela ganha o firmware com o esquema:
+
+| | Com JSON | Com o esquema |
+|---|---|---|
+| Comandar | `POST …/messages`, ou as ações do `acoes.json` | `POST …/actions/portao.abrir` e `PATCH …/state` |
+| A resposta de uma ação | o corpo que o firmware mandou | `{"ok":true}`, com os `returns` |
+| Uma recusa do programa | um `200` com o erro que o firmware escreveu | `409` `refused`, com o motivo em `refuse` |
+| Ler e ouvir o estado | o JSON que a placa manda | o JSON com os nomes do esquema, mais o `contract` nos eventos e nos webhooks |
+
 ## Compatibilidade
 
 - Placa com o SDK anterior a 26/10/2026: recusa a sessão de tipo API (`SESSION_CLOSE` 4400), e por isso a nuvem nem a abre;
-  quem chama recebe `422 firmware_sem_api`. Basta gravar o SDK novo.
+  quem chama recebe `422` `no_api`. Basta gravar o SDK novo.
 - O tipo 1 de sessão (o túnel, reservado) e qualquer tipo desconhecido continuam recusados com 4400.
 - Placa chamada com o SDK anterior a 27/10/2026: não anuncia o bit 3 de `OPTIONS`, a nuvem não abre nela a sessão de
   tipo dispositivo, e quem chama recebe `DEVUI_CALL_UNSUPPORTED`. Placa que chama com o SDK novo e nuvem anterior a

@@ -162,17 +162,33 @@ class Conexao:
         p = tlv(0x50, bytes([1 if n.dono else 0]))
         p += tlv(0x51, struct.pack("<H", n.ping)) + tlv(0x52, struct.pack("<H", n.pong)) + tlv(0x54, struct.pack("<I", 5000))
         p += tlv(0x55, struct.pack("<I", n.janela)) + tlv(0x56, struct.pack("<H", 8192))
+        if n.msgs:
+            p += tlv(0x57, struct.pack("<H", n.msgs))
         p += tlv(0x5B, b"https://exemplo.teste/p")
         if n.dono:
             p += tlv(0x59, bytes([8])) + tlv(0x5D, struct.pack("<I", n.geracao)) + tlv(0x82, struct.pack("<HH", 10, 360))
             p += tlv(0xB0, struct.pack("<HH", 5, 10))
             if 0x30 in self.hello:
                 p += tlv(0x34, bytes([n.bundle])) + (tlv(0x35, struct.pack("<I", 0)) if n.bundle == 2 else b"")
+        if n.posse is not None:
+            p += self._assina(0x5F, b"devui.1/owner\0") if n.dono else self._assina(0x66, b"devui.1/unown\0")
         if n.cota and struct.unpack("<H", self.hello.get(0x25, b"\0\0")[:2])[0] & 0x400:
             p += tlv(0x84, struct.pack("<HH", *n.cota))
         self.manda(3, p)
 
+    def _assina(self, tipo, dominio):
+        """OWNER_SIG, or UNOWN_SIG, which begins with the generation that ends (spec §13c.7 and §13c.8)."""
+        ger = struct.pack("<I", self.nuvem.geracao)
+        did = hashlib.sha256(self.hello[4]).digest()[:16]
+        k = self.nuvem.posse
+        ponto = k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        r, s = utils.decode_dss_signature(k.sign(dominio + did + ger, ec.ECDSA(hashes.SHA256())))
+        return tlv(tipo, (ger if tipo == 0x66 else b"") + hashlib.sha256(ponto).digest()[:8] +
+                   r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+
     def _ws(self):
+        """The next whole message: a client may send one in pieces (the ESP32's does, of 1024 B), with a ping between them."""
+        partes = None
         while True:
             b0, b1 = self._exact(2)
             n = b1 & 127
@@ -189,8 +205,11 @@ class Conexao:
             elif op == 8:
                 self.fechou = struct.unpack(">H", p[:2])[0] if len(p) >= 2 else 1005
                 raise ConnectionError
-            elif op == 2:
-                return p
+            else:
+                assert op == (2 if partes is None else 0), f"quadro WebSocket {op} fora de ordem"
+                partes = (partes or b"") + p
+                if b0 & 128:
+                    return partes
 
     def _quadro(self):
         p = self._ws()
@@ -355,7 +374,9 @@ class Nuvem:
         self.dono, self.geracao = dono, 7
         self.ping, self.pong, self.janela, self.bundle = 30, 75, 65535, 0
         self.credito, self.recusa, self.aceite_errado, self.trava_no_ack = True, False, False, False
+        self.posse = None  # the private key of a cloud that signs who owns the device, and that nobody does any more
         self.cota = None  # (messages a second, the largest payload): this cloud takes the binary contract (P95)
+        self.msgs = 0  # QUOTA_MSGS_PER_S, of the DATA and the answers; 0: none, as the cloud's own standard
         self.separado = False  # the CHALLENGE in a record of its own, after the 101
         self.antes = b""  # frames in the record of the 101, before the CHALLENGE
         self.trava = trava  # "tcp": accepts and says nothing

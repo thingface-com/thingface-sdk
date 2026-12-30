@@ -450,6 +450,7 @@ static void test_route(void)
     CHECK(route("GET", "/_devui/env", "192.168.0.7", NULL, NULL, NULL, false, false) == DEVUI_LOCAL_R_401);
     CHECK(route("GET", "/_devui/v1.js", "192.168.0.7", NULL, NULL, NULL, false, false) == DEVUI_LOCAL_R_401);
     CHECK(route("GET", "/_devui/contract.js", "192.168.0.7", NULL, NULL, NULL, false, false) == DEVUI_LOCAL_R_401);
+    CHECK(route("GET", "/_devui/thing.js", "192.168.0.7", NULL, NULL, NULL, false, false) == DEVUI_LOCAL_R_401);
     CHECK(route("GET", "/_devui/ws", "192.168.0.7", "http://192.168.0.7", NULL, "devui-web.1", true, false) ==
           DEVUI_LOCAL_R_401);
     CHECK(route("GET", "/_devui/ws", "192.168.0.7", "http://192.168.0.7", "devui_l=00112233445566778899aabbccddeeff",
@@ -488,6 +489,9 @@ static void test_route(void)
     CHECK(route("GET", "/_devui/v1.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_LIB);
     CHECK(route("GET", "/_devui/contract.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_LIB_CONTRACT);
     CHECK(route("POST", "/_devui/contract.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_405);
+    CHECK(route("GET", "/_devui/thing.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_LIB_THING);
+    CHECK(route("GET", "/_devui/bind.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_LIB_BIND);
+    CHECK(route("GET", "/_devui/schema.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_404);
     CHECK(route("GET", "/_devui/direct.js", "192.168.0.7", NULL, ck, NULL, false, false) == DEVUI_LOCAL_R_404);
     CHECK(route("GET", "/_devui/ws", "192.168.0.7", "http://192.168.0.7", ck, "devui-web.1", true, false) ==
           DEVUI_LOCAL_R_WS);

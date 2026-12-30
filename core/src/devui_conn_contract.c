@@ -6,7 +6,7 @@
  * the core that names the engine (devui_contract.c). */
 
 #define CLOUD DEVUI_CONTRACT_CLOUD
-#define LOCAL DEVUI_CONTRACT_LOCAL
+#define BOARD DEVUI_CONTRACT_LOCAL /* not "LOCAL", which the ESP8266's c_types.h has */
 #define TURN_MESSAGES 8u          /* at most, in one turn: the rest at the next one */
 #define RETRY_MAX_MS 86400000u    /* a hostile RETRY_AFTER_MS never holds the samples longer than a day */
 #define BLOCK_MOST (DEVUI_CONN_TXQ / 2u - DEVUI_CONN_TXQ_HDR) /* half the queue (§7), the item's header in it */
@@ -54,13 +54,13 @@ int devui_conn_contract_publish(devui_conn_contract_t *k, const devui_contract_t
 
 /* ---- the connection's events ------------------------------------------------------------------------------------------ */
 
-static void attached(devui_conn_contract_t *k, devui_conn_t *c, uint32_t series)
+void devui_conn_contract_attached(devui_conn_contract_t *k, devui_conn_t *c, uint32_t series)
 {
     bool nobodys = false;
     (void)take(k);
     devui_contract_offline(&k->e);
     while (k->e.pages[1] != 0) {
-        devui_contract_page(&k->e, LOCAL, false);
+        devui_contract_page(&k->e, BOARD, false);
     }
     memset(k->pages, 0, sizeof k->pages);
     if (c->cfg.vault) {
@@ -82,7 +82,7 @@ static void attached(devui_conn_contract_t *k, devui_conn_t *c, uint32_t series)
     }
 }
 
-static void online(devui_conn_contract_t *k, devui_conn_t *c, const uint8_t *quota)
+void devui_conn_contract_online(devui_conn_contract_t *k, devui_conn_t *c, const uint8_t *quota)
 {
     uint64_t now = take(k);
     devui_contract_online(&k->e, quota != NULL, devui_conn_time_ms(c), now);
@@ -95,7 +95,7 @@ static void online(devui_conn_contract_t *k, devui_conn_t *c, const uint8_t *quo
     k->result = 0;
 }
 
-static void offline(devui_conn_contract_t *k)
+void devui_conn_contract_offline(devui_conn_contract_t *k)
 {
     (void)take(k);
     devui_contract_offline(&k->e);
@@ -104,7 +104,7 @@ static void offline(devui_conn_contract_t *k)
     k->sent_id = 0;
 }
 
-static void owner(devui_conn_contract_t *k, uint32_t generation, uint32_t series)
+void devui_conn_contract_owner(devui_conn_contract_t *k, uint32_t generation, uint32_t series)
 {
     (void)take(k);
     devui_contract_owner(&k->e, generation, series);
@@ -112,8 +112,13 @@ static void owner(devui_conn_contract_t *k, uint32_t generation, uint32_t series
 }
 
 /* session 0: a page of the board itself */
-static void page(devui_conn_contract_t *k, uint16_t session, bool opened)
+void devui_conn_contract_page(devui_conn_contract_t *k, uint16_t session, bool opened, uint8_t role, uint8_t kind,
+                              const uint8_t *user)
 {
+    (void)role, (void)user;
+    if (kind != DEVUI_SESSION_KIND_BROWSER) {
+        return; /* of the API, of a webhook or of another device; or the board's own, which session 0 told of */
+    }
     if (session != DEVUI_SESSION_CONN) {
         const uint16_t find = opened ? 0u : session;
         size_t i, at = DEVUI_RX_MAX_SESSIONS;
@@ -126,16 +131,16 @@ static void page(devui_conn_contract_t *k, uint16_t session, bool opened)
             }
         }
         if (at == DEVUI_RX_MAX_SESSIONS) {
-            return; /* never a page: of the API, of a webhook or of another device */
+            return; /* the close of one that was never a page */
         }
         k->pages[at] = opened ? session : 0u;
     }
     (void)take(k);
-    devui_contract_page(&k->e, session != DEVUI_SESSION_CONN ? CLOUD : LOCAL, opened);
+    devui_contract_page(&k->e, session != DEVUI_SESSION_CONN ? CLOUD : BOARD, opened);
     release(k);
 }
 
-static void want(devui_conn_contract_t *k, uint8_t who)
+void devui_conn_contract_want(devui_conn_contract_t *k, uint8_t who)
 {
     (void)take(k);
     devui_contract_want(&k->e, who);
@@ -143,7 +148,7 @@ static void want(devui_conn_contract_t *k, uint8_t who)
 }
 
 /* An ERROR 4429 of one of the last messages: the samples as a `retry` (§7), and the pages one behind. */
-static void refused(devui_conn_contract_t *k, uint32_t retry_after_ms)
+void devui_conn_contract_refused(devui_conn_contract_t *k, uint32_t retry_after_ms)
 {
     const uint64_t now = take(k);
     (void)devui_contract_ack(&k->e, DEVUI_HISTORY_RETRY, 0, 0, 0, retry_after_ms, now);
@@ -188,6 +193,12 @@ static void contract_down(devui_conn_contract_t *k, devui_conn_t *c, const uint8
         }
     }
     now = take(k);
+    if (d.has_rates && k->e.screen_fields == 0 && k->e.schema) { /* no field there: the cloud has no rate of the screen to say */
+        d.rates.screen_every = k->e.rates.screen_every;
+        d.rates.screen_alive = k->e.rates.screen_alive;
+        d.rates.screen_whole = k->e.rates.screen_whole;
+        d.rates.screen_idle = k->e.rates.screen_idle;
+    }
     ok = devui_contract_received(&k->e, &d, now);
     release(k);
     if (!ok) {
@@ -195,6 +206,9 @@ static void contract_down(devui_conn_contract_t *k, devui_conn_t *c, const uint8
     }
     if (d.has_result && k->result != (uint8_t)(d.result + 1u)) {
         k->result = (uint8_t)(d.result + 1u);
+        if (k->e.schema) {
+            return; /* devui_conn_thing.c says it, with the commands of a schema */
+        }
         if (d.result == DEVUI_CONTRACT_UNKNOWN) {
             log_info(c, DEVUI_LOG_WARN,
                      DEVUI_STR("contract: the product does not have this version (devui contract push): the screen goes, the "
@@ -238,7 +252,7 @@ static void publish_ack(devui_conn_contract_t *k, const uint8_t *payload, size_t
     }
 }
 
-static void frame(devui_conn_contract_t *k, devui_conn_t *c, uint8_t type, const uint8_t *payload, size_t len)
+void devui_conn_contract_frame(devui_conn_contract_t *k, devui_conn_t *c, uint8_t type, const uint8_t *payload, size_t len)
 {
     if (type == DEVUI_T_CONTRACT) {
         contract_down(k, c, payload, len);
@@ -313,7 +327,7 @@ static uint8_t to_local(devui_conn_contract_t *k, devui_conn_t *c, uint8_t *buf,
 {
     uint32_t len = m->len;
     if (k->port->local == NULL) {
-        return LOCAL; /* the port told of pages it cannot send to: nobody to wait for */
+        return BOARD; /* the port told of pages it cannot send to: nobody to wait for */
     }
     if (queued && k->e.c->history_only && (buf[0] & DEVUI_CONTRACT_M_SAMPLE) != 0) { /* the sample goes out of a copy */
         const uint32_t gone = 10u + devui_get_u16(buf + 9);
@@ -327,7 +341,7 @@ static uint8_t to_local(devui_conn_contract_t *k, devui_conn_t *c, uint8_t *buf,
     } else {
         len = devui_contract_for_screens(k->e.c, buf, len);
     }
-    return k->port->local(k->port->ctx, buf, len, m->state) ? LOCAL : 0u;
+    return k->port->local(k->port->ctx, buf, len, m->state) ? BOARD : 0u;
 }
 
 static size_t pending(const devui_conn_contract_t *k)
@@ -335,7 +349,7 @@ static size_t pending(const devui_conn_contract_t *k)
     return k->port->tx_pending != NULL ? k->port->tx_pending(k->port->ctx) : 0u;
 }
 
-static void turn(devui_conn_contract_t *k, devui_conn_t *c)
+void devui_conn_contract_turn(devui_conn_contract_t *k, devui_conn_t *c)
 {
     devui_contract_ask_t ask;
     devui_contract_msg_t m;
@@ -365,7 +379,7 @@ static void turn(devui_conn_contract_t *k, devui_conn_t *c)
         if ((m.to & CLOUD) != 0) {
             went = to_cloud(k, c, s.buf, &m, &again);
         }
-        if ((m.to & LOCAL) != 0) {
+        if ((m.to & BOARD) != 0) {
             went |= to_local(k, c, s.buf, &m, s.buf != c->txbuf && c->txq_len != queue);
         }
         block_went = block_went || m.block;
@@ -391,8 +405,8 @@ static void turn(devui_conn_contract_t *k, devui_conn_t *c)
     }
 }
 
-static devui_contract_give_t give(devui_conn_contract_t *k, devui_conn_t *c, uint32_t id, const uint8_t *records,
-                                  uint32_t len, uint32_t *used)
+devui_contract_give_t devui_conn_contract_given(devui_conn_contract_t *k, devui_conn_t *c, uint32_t id, const uint8_t *records,
+                                                uint32_t len, uint32_t *used)
 {
     const size_t p = pending(k);
     devui_contract_give_t r;
@@ -421,14 +435,14 @@ static devui_contract_give_t give(devui_conn_contract_t *k, devui_conn_t *c, uin
     return r;
 }
 
-static void status(devui_conn_contract_t *k, devui_contract_status_t *out)
+void devui_conn_contract_numbers(devui_conn_contract_t *k, devui_contract_status_t *out)
 {
     (void)take(k);
     devui_contract_status(&k->e, out);
     release(k);
 }
 
-static bool flush(devui_conn_contract_t *k, bool ask)
+bool devui_conn_contract_flushing(devui_conn_contract_t *k, bool ask)
 {
     devui_contract_status_t st;
     (void)take(k);
@@ -440,8 +454,11 @@ static bool flush(devui_conn_contract_t *k, bool ask)
     return st.pending && st.mode == DEVUI_CONTRACT_MODE_ALL;
 }
 
-static const devui_conn_contract_ops_t OPS DEVUI_RODATA = {attached, online, offline, owner, page, want,
-                                              frame, refused, turn, flush, status, give};
+static const devui_conn_contract_ops_t OPS DEVUI_RODATA = {
+    devui_conn_contract_attached, devui_conn_contract_online,  devui_conn_contract_offline,  devui_conn_contract_owner,
+    devui_conn_contract_page,     devui_conn_contract_want,    devui_conn_contract_frame,    devui_conn_contract_refused,
+    devui_conn_contract_turn,     devui_conn_contract_flushing, devui_conn_contract_numbers, devui_conn_contract_given,
+    NULL};
 
 int devui_conn_contract_init(devui_conn_contract_t *k, const devui_contract_t *contract,
                              const devui_conn_contract_port_t *port, uint32_t series, uint16_t number, uint32_t generation)

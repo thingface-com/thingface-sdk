@@ -368,6 +368,13 @@ extern "C" void devui_arduino_info_line(const char *line)
     DEVUI_PRINTF(DEVUI_FMT("devui: %s\n"), line);
 }
 
+/* thing.begin: devui_thing_begin of the ports, which has the schema's engine in place first. */
+extern "C" devui_err_t devui_arduino_start(const devui_config_t *cfg);
+extern "C" devui_err_t devui_arduino_start(const devui_config_t *cfg)
+{
+    return DevUI.begin(*cfg);
+}
+
 devui_err_t DevUIClass::begin(const DevUIBundle &ui)
 {
     return begin(ui, nullptr);

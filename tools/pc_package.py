@@ -6,7 +6,7 @@
     python tools/pc_package.py windows <out folder> --dll <build folder with devui.dll and devui.lib> --openssl-license <file>
     python tools/pc_package.py sums <out folder>
 
-In each: include/ (devui.h, devui_file.h, and in devui/ the two that a generated contract includes), lib/ (and bin/ on Windows), the licences and LEIA.md. The order of the files, their
+In each: include/ (devui.h, devui_file.h, and in devui/ the ones that a generated contract or schema includes), lib/ (and bin/ on Windows), the licences and LEIA.md. The order of the files, their
 dates and their owners are fixed, so the same build gives the same bytes."""
 
 import argparse
@@ -42,8 +42,9 @@ def common(system, openssl_license):
     leia = read("ports", "pc", "package", "LEIA.md").decode().replace("@VERSAO@", v).replace("@SISTEMA@", system)
     return {
         "include/devui.h": read("ports", "pc", "include", "devui.h"),
-        # what the header `devui contract gen` writes includes, for devui_publish
-        **{f"include/devui/{n}": read("core", "include", "devui", n) for n in ("devui_config.h", "devui_contract.h")},
+        # what the header `devui contract gen` writes includes, for devui_publish, and the one of a schema
+        **{f"include/devui/{n}": read("core", "include", "devui", n)
+           for n in ("devui_config.h", "devui_contract.h", "devui_schema.h", "devui_thing.h", "devui_thing.hpp")},
         "include/devui_file.h": read("ports", "esp-idf", "devui_file", "include", "devui_file.h"),
         "LICENSE": read("LICENSE"),
         "NOTICE": read("NOTICE") + b"\nThe library in this package includes OpenSSL " + OPENSSL[0].encode() +

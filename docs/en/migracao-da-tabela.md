@@ -1,4 +1,4 @@
-<!-- pt-BR: 76950ffb335f0e79 -->
+<!-- pt-BR: 1f100e6462f1248b -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Migrating the partition table (from before 15/10/2026)
 
@@ -48,7 +48,7 @@ Flashed over USB with the new table, the board gets a new identity, because the 
   [`examples/rust/README.md`](../examples/rust/README.md);
 - Arduino: "Erase All Flash Before Sketch Upload" once.
 
-Then give the Wi-Fi and pair again (step 6 of the [quickstart](quickstart.md) shows how), and unlink the old device in
+Then give the Wi-Fi and pair again (step 6 of the [LED example](exemplo-led.md) shows how), and unlink the old device in
 the portal (**Dispositivos**): its `device_id` does not connect again. Without erasing, the new `devui` and `nvs` would
 start over what the old table left in their place (the end of the old `ota_1`, the old `nvs` cut to 20 KB).
 

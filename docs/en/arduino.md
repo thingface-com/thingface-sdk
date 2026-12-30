@@ -1,4 +1,4 @@
-<!-- pt-BR: 21001f8b9f9a0a07 -->
+<!-- pt-BR: ec40280d6c315e16 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The Arduino library
 
@@ -18,7 +18,7 @@ board = esp32dev
 framework = arduino
 board_build.partitions = .pio/libdeps/esp32dev/ThingFace/extras/partitions.csv
 monitor_speed = 115200
-lib_deps = thingface-com/ThingFace@^1.32.2
+lib_deps = thingface-com/ThingFace
 ```
 
 - `esp32dev`, in the path of the table, is the name of the environment (what is between brackets, after `env:`): change it in both places.
@@ -34,7 +34,11 @@ from the [library's repository](https://github.com/thingface-com/thingface-ardui
 .ZIP Library**. The examples show up in **File > Examples > ThingFace**.
 
 In both, there is a library with a similar name, `ThingfaceClient`, which is not ours. ThingFace's already points to the production cloud. The
-SDK's repository is needed only to pack your own page ([`devui pack`](cli.md#devui-pack)) or to point to another cloud.
+SDK's repository is needed only to point to another cloud: the [CLI](cli.md), which packs the page and generates the schema's code, comes in the
+library, in `extras/devui/devui.py`.
+
+**New project?** Start with the [LED guide](quickstart.md) and the [schema](esquema.md), where the board changes variables and the SDK takes care of
+the messages. This page is the reference of the `DevUI` class, for whoever sends and receives their own messages.
 
 ## The naming rule
 
@@ -132,7 +136,7 @@ void loop() {}
 The sketch's `web/` folder becomes `devui_bundle.h` with `devui pack web/` ([CLI reference](cli.md#devui-pack)). A
 firmware with no interface (in a product with its interface in the cloud) passes an empty `DevUIBundle`,
 `{nullptr, 0, nullptr, 0, nullptr}`, and does not include `devui_bundle.h`
-([Firmware without an interface](quickstart.md#firmware-without-an-interface)).
+([Firmware without an interface](exemplo-led.md#firmware-without-an-interface)).
 
 ## The serial
 

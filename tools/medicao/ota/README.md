@@ -179,4 +179,5 @@ Antes da primeira prova, guarde a imagem que a placa tinha (`read_flash 0x0 0x10
 `Updater` mais 4 KB durante o download. Se o maior bloco cair abaixo do que um registro TLS de 4 KB pede, o TLS do SDK
 cai no meio: é o que a B9 mede antes de levar o OTA ao portão. As duas tabelas que o core põe na DRAM (as constantes do
 Monocypher, 1.828 B, e a lista de pontos de ordem pequena do `devui_fw.c`, 224 B) podem ir para a flash (`PROGMEM`) se
-a medida pedir.
+a medida pedir. Desde 30/12/2026, 1.600 B das primeiras estão na flash (`tools/pack_arduino.py`, `MONOCYPHER_FLASH`); a
+lista continua na RAM, porque é lida byte a byte.

@@ -262,6 +262,8 @@ def program(src):
 
 @unittest.skipUnless(CC, "no GCC nor Clang")
 class Drop(unittest.TestCase):
+    program = staticmethod(lambda src: program(src))
+
     @classmethod
     def setUpClass(cls):
         with open(PORT, encoding="utf-8") as f:
@@ -272,7 +274,7 @@ class Drop(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             c, exe = os.path.join(d, "drop.c"), os.path.join(d, "drop.exe")
             with open(c, "w", encoding="utf-8", newline="\n") as f:
-                f.write(program(src))
+                f.write(self.program(src))
             r = subprocess.run([CC, "-std=gnu11", "-Wall", "-Wextra", "-g", "-I", os.path.dirname(PORT), c, "-o", exe],
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -293,6 +295,87 @@ class Drop(unittest.TestCase):
             with self.subTest(new):
                 self.assertEqual(self.src.count(old), 1, old)
                 self.assertIn(where, self.said(self.src.replace(old, new)))
+
+ASK = r"""
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "linha %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+enum { ESP_OK, DEVUI_ERR_HAS_OWNER, ESP_ERR_INVALID_STATE, DEVUI_OK = 0, DEVUI_ERR_OWNED = -1 };
+enum { EV_PAIR_ASK = 1 };
+typedef struct { int kind; } ev_t;
+static struct { bool pair_active, owned; int codes; } conn;
+static struct { bool running, product_reset; __typeof__(conn) *conn; } s = {.running = true, .conn = &conn};
+static void (*s_wipe)(void);
+static bool s_pair_asked;
+static int posted;
+static void post(const ev_t *e) { posted += e->kind == EV_PAIR_ASK; }
+static void schema(void) {}
+static int devui_conn_pair_begin(__typeof__(conn) *c)
+{
+    if (c->owned) {
+        return DEVUI_ERR_OWNED;
+    }
+    c->pair_active = true;
+    c->codes++; /* a new one each time: the cloud takes one a minute */
+    return DEVUI_OK;
+}
+static void online(void) { ONLINE }
+static void asked(void) { ASKED }
+static int begin(void) { int rc; BEGIN }
+int main(void)
+{
+    online();
+    CHECK(posted == 0); /* no schema: the program asks, as always */
+    s_wipe = schema;
+    s.product_reset = true;
+    online();
+    CHECK(posted == 0); /* this connection is about to end */
+    s.product_reset = false;
+    online();
+    CHECK(posted == 1);
+    asked();
+    CHECK(conn.codes == 1);
+    CHECK(begin() == ESP_OK && conn.codes == 1); /* the program's own call, late: it has the code already */
+    CHECK(begin() == ESP_OK && conn.codes == 2);
+    asked(); /* a reconnection: the core sends the same one */
+    CHECK(conn.codes == 2);
+    conn.pair_active = false, conn.owned = true;
+    asked();
+    CHECK(begin() == DEVUI_ERR_HAS_OWNER && conn.codes == 2);
+    conn.owned = false; /* unlinked in the portal */
+    asked();
+    CHECK(conn.codes == 3);
+    return 0;
+}
+"""
+
+
+@unittest.skipUnless(CC, "no GCC nor Clang")
+class PairingCode(unittest.TestCase):
+    """With a schema the board shows its pairing code with no line of the program for it, as on the Arduino."""
+
+    said = Drop.said
+    program = staticmethod(lambda src: ask_program(src))
+
+    def test_the_port_and_controls(self):
+        with open(PORT, encoding="utf-8") as f:
+            src = f.read()
+        self.assertEqual(self.said(src), "")
+        for old, new, where in (("if (s_wipe != NULL && !s.product_reset) {", "if (!s.product_reset) {", "posted == 0"),
+                                ("            s_pair_asked = devui_conn_pair_begin(s.conn) == DEVUI_OK;",
+                                 "            (void)devui_conn_pair_begin(s.conn);", "conn.codes == 1"),
+                                ("if (s.running && !s.conn->pair_active) {", "if (s.running) {", "conn.codes == 2")):
+            with self.subTest(new):
+                self.assertEqual(src.count(old), 1, old)
+                self.assertIn(where, self.said(src.replace(old, new)))
+
+
+def ask_program(src):
+    online = re.search(r"#ifndef DEVUI_THING_START[^\n]*\n(        if \(.*?)#endif", src, re.S)[1]
+    asked = re.search(r"case EV_PAIR_ASK:[^\n]*\n(.*?)        break;", src, re.S)[1]
+    begin = re.search(r"\n(    if \(s_pair_asked\) \{.*?)\n\}\n", src, re.S)[1]
+    return ASK.replace("ONLINE }", online + "}").replace("ASKED }", asked + "}").replace("BEGIN }", begin + "}")
 
 
 if __name__ == "__main__":

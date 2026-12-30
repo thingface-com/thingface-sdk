@@ -1,7 +1,7 @@
 # Um dispositivo com contrato, na linha de comando
 
-`contract_sim` é um programa do [SDK do computador](../../docs/sdk-de-computador.md) que se comporta como uma placa com o
-[contrato da tela e do histórico](../../docs/contrato.md): simula um termostato e publica o estado dele por `devui_publish`. Serve para
+`contract_sim` é um programa do [SDK do computador](../../docs/sdk-de-computador.md) que se comporta como uma placa com um
+[contrato](../../docs/formato-1.md), o formato anterior do [esquema](../../docs/esquema.md): simula um termostato e publica o estado dele por `devui_publish`. Serve para
 testar a página e a nuvem sem placa, como segundo dispositivo e para carga.
 
 ```sh

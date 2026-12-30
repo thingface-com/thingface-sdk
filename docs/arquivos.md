@@ -197,7 +197,7 @@ abrir em outra aba com `window.open`, que passa pela confirmação do portal.
 ## O que a nuvem não faz
 
 - **Não cifra de ponta a ponta.** O arquivo fica guardado como a placa o enviou, mesmo em produto no
-  [modo cofre](quickstart.md). Quem precisa de sigilo cifra o arquivo no próprio app antes de enviar.
+  modo cofre. Quem precisa de sigilo cifra o arquivo no próprio app antes de enviar.
 - **Não confere o conteúdo.** A nuvem não lê os bytes. O SHA-256 que o SDK calcula e declara no fim fica guardado com
   o arquivo, para quem baixa conferir; se o arquivo mudou na placa entre duas metades de um envio retomado, é esse
   hash que mostra.

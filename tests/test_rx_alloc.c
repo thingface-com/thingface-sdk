@@ -12,6 +12,7 @@
 #define LIVE_MAX 64
 static void *live[LIVE_MAX];
 static int n_realloc, n_free, foreign_free;
+static int left; /* buffers given back that still began as a request of a schema */
 
 static int live_find(const void *p)
 {
@@ -41,6 +42,7 @@ void *devui_port_realloc(void *p, size_t n)
     if (p != NULL && i < 0) {
         foreign_free++; /* a buffer of someone else's handed to the port */
     }
+    left += p != NULL && (*(uint8_t *)p & 0xFEu) == 0xE0u; /* it may move, and leave the old one as it was */
     q = realloc(p, n);
     if (q == NULL) {
         return NULL;
@@ -63,6 +65,7 @@ void devui_port_free(void *p)
         return;
     }
     n_free++;
+    left += (*(uint8_t *)p & 0xFEu) == 0xE0u;
     i = live_find(p);
     if (i < 0) {
         foreign_free++;
@@ -152,9 +155,59 @@ static void partials_go_back(void)
     CHECK(foreign_free == 0 && live_count() == 0);
 }
 
+/* As devui_conn_thing.c's, whose own is in test_conn_thing.c and test_pc_sdk.py. */
+static bool request(uint8_t flags, const uint8_t *m, size_t len, const uint8_t *p, size_t n)
+{
+    if (len == 0 || (m[0] & 0xFEu) != 0xE0u || (flags & DEVUI_F_TEXT) != 0) {
+        return false;
+    }
+    while (n > 0) {
+        ((uint8_t *)(uintptr_t)p)[--n] = 0;
+    }
+    return true;
+}
+
+/* A message that begins as a request of a schema (contrato-2.md, §4) may carry a password: with a schema in use, no buffer goes
+ * back with it, as it grows, abandoned or whole, nor stays where a piece came. The controls: with TEXT it is no request, and with
+ * no schema nothing of an application's message is touched, whatever it begins with. */
+static void requests_leave_nothing(void)
+{
+    static uint8_t msg[900], in[DEVUI_HDR_SIZE + 300];
+    const uint8_t more = (uint8_t)(DEVUI_F_REQUEST | DEVUI_F_MORE);
+    devui_rx_t rx;
+    devui_rx_out_t o;
+    int round, k;
+    memset(msg, 's', sizeof msg);
+    msg[0] = 0xE1;
+    for (round = 0; round < 3; round++) { /* a request, a text, and no schema */
+        const uint8_t t = round == 1 ? DEVUI_F_TEXT : 0u;
+        const bool wipes = round == 0;
+        devui_rx_secret = round < 2 ? request : NULL;
+        left = 0;
+        device_rx(&rx);
+        for (k = 0; k < 3; k++) {
+            devui_rx_feed(&rx, in, frame(in, (uint8_t)((k < 2 ? more : DEVUI_F_REQUEST) | t), 1, 1, msg + 300 * k, 300), &o);
+            CHECK(o.kind == (k < 2 ? DEVUI_RX_PENDING : DEVUI_RX_DELIVER));
+            CHECK((in[DEVUI_HDR_SIZE] == 0 && in[sizeof in - 1] == 0) == wipes);
+            CHECK(wipes || memcmp(in + DEVUI_HDR_SIZE, msg + 300 * k, 300) == 0);
+        }
+        CHECK(o.len == sizeof msg && memcmp(o.data, msg, sizeof msg) == 0);
+        if (wipes) { /* as who took it does */
+            memset((uint8_t *)(uintptr_t)o.data, 0, o.len);
+        }
+        (void)feed(&rx, (uint8_t)(more | t), 2, msg, 300);
+        (void)feed(&rx, (uint8_t)(more | t), 3, msg, 300); /* the one before is abandoned */
+        devui_rx_close_session(&rx, 1);
+        devui_rx_deinit(&rx);
+        CHECK(wipes ? left == 0 : left > 0);
+        CHECK(foreign_free == 0 && live_count() == 0);
+    }
+}
+
 int main(void)
 {
     message_in_three_frames();
     partials_go_back();
+    requests_leave_nothing();
     return TEST_RESULT();
 }

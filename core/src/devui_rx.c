@@ -42,9 +42,41 @@ void devui_rx_init(devui_rx_t *rx, const devui_rx_config_t *cfg)
     rx->phase = DEVUI_PHASE_READY;
 }
 
+#if DEVUI_RX_SECRETS
+bool (*devui_rx_secret)(uint8_t flags, const uint8_t *msg, size_t len, const uint8_t *p, size_t n);
+
+bool devui_rx_took(uint8_t flags, const uint8_t *msg, size_t len, const uint8_t *p, size_t n)
+{
+    return devui_rx_secret != NULL && len != 0 && devui_rx_secret(flags, msg, len, p, n);
+}
+
+void devui_rx_free(uint8_t flags, uint8_t *msg, size_t len)
+{
+    (void)devui_rx_took(flags, msg, len, msg, len);
+    DEVUI_FREE(msg);
+}
+
+uint8_t *devui_rx_grow(uint8_t flags, uint8_t *msg, size_t len, size_t n)
+{
+    if (devui_rx_took(flags, msg, len, NULL, 0)) { /* a realloc may leave the old one behind, as it was */
+        uint8_t *more = (uint8_t *)DEVUI_REALLOC(NULL, len + n);
+        if (more != NULL) {
+            memcpy(more, msg, len);
+            devui_rx_free(flags, msg, len);
+        }
+        return more;
+    }
+    return (uint8_t *)DEVUI_REALLOC(msg, len + n);
+}
+#else
+#define devui_rx_free(flags, msg, len) DEVUI_FREE(msg)
+#define devui_rx_grow(flags, msg, len, n) (uint8_t *)DEVUI_REALLOC(msg, (len) + (n))
+#define devui_rx_took(flags, msg, len, p, n) ((void)0)
+#endif
+
 static void slot_clear(devui_rx_slot_t *s)
 {
-    DEVUI_FREE(s->buf);
+    devui_rx_free(s->flags, s->buf, s->len);
     memset(s, 0, sizeof *s);
 }
 
@@ -460,13 +492,14 @@ static bool slot_append(devui_rx_slot_t *s, const uint8_t *p, size_t n)
     if (n == 0) {
         return true;
     }
-    nb = (uint8_t *)DEVUI_REALLOC(s->buf, s->len + n);
+    nb = devui_rx_grow(s->flags, s->buf, s->len, n);
     if (nb == NULL) {
         return false;
     }
     memcpy(nb + s->len, p, n);
     s->buf = nb;
     s->len += n;
+    (void)devui_rx_took(s->flags, nb, s->len, p, n);
     return true;
 }
 
@@ -538,7 +571,12 @@ static void handle_data(devui_rx_t *rx, const devui_hdr_t *h, const uint8_t *pay
         s->id = h->id;
     }
     if (!slot_append(s, payload, plen)) {
-        refuse(rx, s, h, reply, flags, out, DEVUI_CODE_TOO_LARGE); /* no memory for it: refused as one too large */
+        /* No memory for it: refused as one too large (4413). A request of a schema that comes whole is answered `busy`
+         * in the same lack (devui_conn_thing.c), and this one is not: the kind of the message is only in the first piece,
+         * which may be the very one that did not fit, the pieces still to come go on being refused with 4400, and the
+         * test for it would be in the firmware of who has no schema. For who asks, the two say the same: it did not
+         * run, and to ask again is good. A board only gets there with the message cut by who sends it. */
+        refuse(rx, s, h, reply, flags, out, DEVUI_CODE_TOO_LARGE);
         return;
     }
     if (more) {

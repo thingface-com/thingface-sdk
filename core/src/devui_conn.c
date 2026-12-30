@@ -1,5 +1,6 @@
 #include "devui/devui_conn.h"
 #include "devui/devui_conn_contract.h"
+#include "devui/devui_local.h" /* DEVUI_LOCAL_ROLE */
 #include "devui/devui_owner.h"
 
 #include <stdlib.h>
@@ -923,11 +924,17 @@ static bool contract_is_id(const devui_conn_t *c, uint32_t id)
     return one == id;
 }
 
-static void contract_page(devui_conn_t *c, uint16_t session, bool opened)
+/* Any session of the cloud or of the board's own pages (devui_conn_contract_ops_t.page). */
+static void contract_session(devui_conn_t *c, uint16_t session, bool opened, uint8_t role, uint8_t kind, const uint8_t *user)
 {
     if (c->contract != NULL) {
-        c->contract->ops->page(c->contract, session, opened);
+        c->contract->ops->page(c->contract, session, opened, role, kind, user);
     }
+}
+
+static void contract_closed(devui_conn_t *c, uint16_t session)
+{
+    contract_session(c, session, false, 0, DEVUI_SESSION_KIND_BROWSER, NULL);
 }
 
 /* The request for the whole state (0xDF, §3): the SDK's, only with a contract in use. */
@@ -939,6 +946,19 @@ static bool contract_wants(devui_conn_t *c, uint8_t who, uint8_t flags, const ui
     }
     c->contract->ops->want(c->contract, who);
     return true;
+}
+
+/* A DATA of a session of the cloud: true when the contract took it, and the app never sees it. A schema of format 2 has
+ * requests of its own (contrato-2.md, §4), and refuses what a reader sends when it was the schema that let readers send. */
+static bool contract_takes(devui_conn_t *c, uint16_t session, uint32_t id, uint8_t flags, const uint8_t *data, size_t len)
+{
+    return devui_conn_contract_local_request(c, session, id, flags, c->conn_seq, data, len) ||
+           contract_wants(c, DEVUI_CONTRACT_CLOUD, flags, data, len);
+}
+
+void devui_conn_contract_forbid(devui_conn_t *c, uint16_t session, uint32_t id)
+{
+    (void)send_error(c, DEVUI_CODE_FORBIDDEN, session, id);
 }
 
 /* After the HELLO_ACK with an owner: how this cloud takes the contract. */
@@ -1010,19 +1030,32 @@ void devui_conn_contract_attach(devui_conn_t *c, devui_conn_contract_t *k)
                 continue;
             }
 #endif
-            contract_page(c, c->rx.sessions[i], true);
+            /* no role nor user: only a schema of format 2 wants them, and it is attached before the HELLO */
+            contract_session(c, c->rx.sessions[i], true, 0, DEVUI_SESSION_KIND_BROWSER, NULL);
         }
     }
 }
 
 void devui_conn_contract_local(devui_conn_t *c, bool opened)
 {
-    contract_page(c, DEVUI_SESSION_CONN, opened);
+    contract_session(c, DEVUI_SESSION_CONN, opened, DEVUI_LOCAL_ROLE, DEVUI_SESSION_KIND_BROWSER, NULL);
 }
 
 bool devui_conn_contract_local_data(devui_conn_t *c, uint8_t flags, const uint8_t *data, size_t len)
 {
     return contract_wants(c, DEVUI_CONTRACT_LOCAL, flags, data, len);
+}
+
+void devui_conn_contract_local_session(devui_conn_t *c, uint16_t session, bool opened, const uint8_t *user)
+{
+    contract_session(c, session, opened, DEVUI_LOCAL_ROLE, DEVUI_SESSION_KIND_LOCAL, user);
+}
+
+bool devui_conn_contract_local_request(devui_conn_t *c, uint16_t session, uint32_t id, uint8_t flags, uint32_t conn,
+                                       const uint8_t *data, size_t len)
+{
+    return c->contract != NULL && c->contract->ops->data != NULL &&
+           c->contract->ops->data(c->contract, c, session, id, flags, conn, data, len);
 }
 
 bool devui_conn_contract_flush(devui_conn_t *c)
@@ -1446,7 +1479,7 @@ int devui_conn_session_close(devui_conn_t *c, uint16_t session, uint16_t reason)
         return DEVUI_ERR_QUEUE_FULL; /* as devui_conn_audit: a control frame that does not fit ends the connection */
     }
     rc = send_ctl(c, DEVUI_T_SESSION_CLOSE, 0, session, ++c->tx_id, used);
-    contract_page(c, session, false);
+    contract_closed(c, session);
     /* closed here whatever the transport said: a failed transport ends the connection, and every session with it */
     devui_rx_close_session(&c->rx, session);
 #if DEVUI_VAULT
@@ -4278,9 +4311,7 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
             return;
         }
 #endif
-        if (kind == DEVUI_SESSION_KIND_BROWSER) {
-            contract_page(c, h->session, true); /* never the API's, a webhook's or another device's */
-        }
+        contract_session(c, h->session, true, role, kind, user);
         if (c->ev.session != NULL) {
             c->ev.session(c->ev.ctx, h->session, true, role, reopened, user, kind);
         }
@@ -4292,7 +4323,7 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
             s->session = 0;
             s->pending = 0;
         }
-        contract_page(c, h->session, false);
+        contract_closed(c, h->session);
 #if DEVUI_VAULT
         if (c->vault.on && !devui_vault_session_close(&c->vault, h->session)) {
             return; /* never told open: never told closed */
@@ -4569,7 +4600,7 @@ static void vault_deliver(devui_conn_t *c, const devui_rx_out_t *o)
         log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("vault: send queue full: handshake answer dropped"));
     }
     if (r.closed) {
-        contract_page(c, session, false);
+        contract_closed(c, session);
     }
     if (r.closed && c->ev.session != NULL) {
         c->ev.session(c->ev.ctx, session, false, 0, false, NULL, DEVUI_SESSION_KIND_BROWSER);
@@ -4591,15 +4622,15 @@ static void vault_deliver(devui_conn_t *c, const devui_rx_out_t *o)
         log_msg(c, DEVUI_LOG_WARN, m);
     }
     if (r.opened && s != NULL) {
-        contract_page(c, session, true);
+        contract_session(c, session, true, s->role, DEVUI_SESSION_KIND_BROWSER, s->has_user ? s->user : NULL);
     }
     if (r.opened && s != NULL && c->ev.session != NULL) {
         c->ev.session(c->ev.ctx, session, true, s->role, s->reopened, s->has_user ? s->user : NULL,
                       DEVUI_SESSION_KIND_BROWSER);
     }
-    if (r.deliver && c->ev.data != NULL) {
+    if (r.deliver) {
         uint8_t f = (uint8_t)((o->hdr.flags & (DEVUI_F_ACK_REQ | DEVUI_F_REQUEST)) | (r.iflags & DEVUI_F_TEXT));
-        if (!contract_wants(c, DEVUI_CONTRACT_CLOUD, f, plain + 1, r.len)) {
+        if (!contract_takes(c, session, o->hdr.id, f, plain + 1, r.len) && c->ev.data != NULL) {
             c->ev.data(c->ev.ctx, session, o->hdr.id, f, plain + 1, r.len);
         }
     }
@@ -4642,6 +4673,8 @@ int devui_conn_vault_reset(devui_conn_t *c, bool new_psk)
             uint8_t role = s->cloud_role, user[8];
             bool reopened = s->reopened, has_user = s->has_user;
             memcpy(user, s->user, 8);
+            /* not a page that closed: its keys ended, and it stays counted (the kind, any but a page's) */
+            contract_session(c, session, false, 0, DEVUI_SESSION_KIND_DEVICE, NULL);
             if (devui_vault_session_close(&c->vault, session) && c->ev.session != NULL) {
                 c->ev.session(c->ev.ctx, session, false, 0, false, NULL, DEVUI_SESSION_KIND_BROWSER);
             }
@@ -4754,7 +4787,7 @@ void devui_conn_on_message(devui_conn_t *c, const uint8_t *buf, size_t len)
             return;
         }
 #endif
-        if (!contract_wants(c, DEVUI_CONTRACT_CLOUD, o.hdr.flags, o.data, o.len) && c->ev.data != NULL) {
+        if (!contract_takes(c, o.hdr.session, o.hdr.id, o.hdr.flags, o.data, o.len) && c->ev.data != NULL) {
             c->ev.data(c->ev.ctx, o.hdr.session, o.hdr.id, o.hdr.flags, o.data, o.len);
         }
         /* not after a SESSION_CLOSE the app sent from the callback (devui_conn_session_close, B18) */

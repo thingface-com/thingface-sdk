@@ -66,6 +66,8 @@ PLACES = [
     # the crate of the SDK on a computer (1.29.0): its own manifest, lock and generated sys.rs
     ("bindings/rust/devui-pc/Cargo.toml", r'^\[package\]\nname = "devui-pc"\nversion = "([^"\n]*)"$', None),
     ("bindings/rust/devui-pc/Cargo.lock", r'^name = "devui-pc"\nversion = "([^"\n]*)"$', None),
+    # the schema's house in Rust, a program that takes that crate by its path
+    ("bindings/rust/casa/Cargo.lock", r'^name = "devui-pc"\nversion = "([^"\n]*)"$', None),
     ("bindings/rust/devui-pc/src/sys.rs", r"^// devui-binding-mark: sdk=(\S+) headers=[0-9a-f]{64}$", None),
     ("bindings/rust/devui-pc/src/sys.rs", r'^pub const DEVUI_BINDING_SDK_VERSION: &str = "([^"\n]*)";$', None),
     ("bindings/rust/devui-pc/src/sys.rs", r"^pub const DEVUI_VERSION_MAJOR: u32 = (\d+);$", 0),

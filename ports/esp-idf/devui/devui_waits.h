@@ -76,6 +76,14 @@ static inline bool devui_esp_stop_due(uint32_t closers, uint32_t since_stop_ms)
 /* devui_factory_reset waits for the UNPAIR's send, the close, and the erase (devui.h, 11). */
 #define DEVUI_ESP_RESET_WAIT_MS (DEVUI_ESP_SEND_MAX_MS + DEVUI_ESP_CLOSE_WAIT_MS + DEVUI_ESP_CALL_SLACK_MS)
 
+/* The ticks of a wait of the program's: at least one, for a wait of 0 ticks would be a loop that never yields, with the idle task
+ * and its watchdog starved (1 ms at 100 Hz). In 64 bits: the product goes past 32 at 71 minutes with 1000 Hz. */
+static inline uint32_t devui_esp_wait_ticks(uint32_t ms, uint32_t hz)
+{
+    const uint64_t ticks = (uint64_t)ms * hz / 1000u;
+    return ms != 0u && ticks == 0u ? 1u : ticks < 0xFFFFFFFFu ? (uint32_t)ticks : 0xFFFFFFFFu;
+}
+
 /* How long the app's call waits for the SDK's task (call_task). */
 static inline uint32_t devui_esp_call_wait_ms(bool reset)
 {

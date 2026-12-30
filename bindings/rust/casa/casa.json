@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "name": "casa",
+  "version": 1,
+  "fields": [
+    {"name": "temperatura", "type": "decimal", "decimals": 1, "unit": "°C", "history": true},
+    {"name": "lampada.intensidade", "type": "uint8", "set": "operator"},
+    {"name": "portao.aberto", "type": "bool"}
+  ],
+  "actions": [
+    {"name": "portao.abrir", "to": ["board", "front"], "role": "operator",
+     "params": [{"name": "tempo", "type": "uint16", "min": 1, "max": 120, "unit": "s"}],
+     "refuse": ["sem_energia"]}
+  ]
+}

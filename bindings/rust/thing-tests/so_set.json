@@ -1,0 +1,1 @@
+{"format": 2, "name": "so_set", "version": 1, "fields": [{"name": "a", "type": "uint8", "set": "operator"}]}

@@ -18,7 +18,7 @@ The reference keeps the comments' English (the API reference is in English, D2, 
 
 Written by hand: docs/quickstart.md, docs/confirmacao.md, docs/ui-na-csp.md, docs/aparencia.md, docs/rota.md, docs/compatibilidade.md, docs/limites.md,
 docs/changelog.md, docs/migracao-da-tabela.md, docs/banco-de-dados.md, docs/preferencias.md, docs/modo-local.md,
-docs/arduino.md, docs/cli.md, docs/sdk-de-computador.md, docs/contrato.md, docs/esp8266.md, docs/api-de-dispositivos.md, docs/ota.md and the examples'
+docs/arduino.md, docs/cli.md, docs/sdk-de-computador.md, docs/esquema.md, docs/exemplo-led.md, docs/formato-1.md, docs/esp8266.md, docs/api-de-dispositivos.md, docs/ota.md and the examples'
 README.md; the guides of EN_TITLES have their English version in docs/en/ (below), whose links are written from docs/, as the site renders them. The site puts them all
 under DIR/pt-BR/<major>.<minor>/ (one tree per version of the SDK, the language in the path: DP6, docs.thingface.com),
 each example with its README and its source, and DIR/index.html points to the current tree. A link to a file of the
@@ -579,7 +579,7 @@ def examples_md(root):
     out = [GENERATED.format(src="`examples/*/README.md` e `arduino/examples/`"), "", "# Exemplos", "",
            "Cada exemplo compila no ESP-IDF 5.5.5 (`idf.py`, a partir da pasta dele) ou no Arduino (a biblioteca "
            "`ThingFace`, core 3.3); o do computador, no Linux e no Windows; o das rotas é só a página, e roda no simulador. O que cada um faz, como compilar e o que olhar na placa estão no `README.md` "
-           "dele. Os exemplos da F2 (Olá, Formulário e Painel ao vivo) existem nos dois, com a mesma página e as "
+           "dele. O exemplo do [esquema](esquema.md) é a Casa. Os exemplos da F2 (Olá, Formulário e Painel ao vivo) existem nos dois, com a mesma página e as "
            "mesmas mensagens.", "", "| Exemplo | ESP-IDF | Arduino | O que mostra |", "|---|---|---|---|"]
     for _n, title, summary, idf, ard in examples(root):
         idf_cell = f"[`{idf}`](../{idf}/README.md)" if idf else "—"
@@ -799,7 +799,9 @@ def pages(root):
     def md(path):
         return gen[path] if path in gen else read(os.path.join(root, path))
 
-    out = [("docs/quickstart.md", "quickstart.html", "Do zero ao LED na página"),
+    out = [("docs/quickstart.md", "quickstart.html", "Do zero ao LED no celular"),
+           ("docs/esquema.md", "esquema.html", "O esquema: o que a sua placa tem e o que ela faz"),
+           ("docs/exemplo-led.md", "exemplo-led.html", "O exemplo do LED no ESP-IDF, passo a passo"),
            ("docs/confirmacao.md", "confirmacao.html", "Os níveis de confirmação"),
            ("docs/ui-na-csp.md", "ui-na-csp.html", "A interface dentro da CSP"),
            ("docs/aparencia.md", "aparencia.html", "Aparência: as cores do ThingFace na sua interface"),
@@ -821,8 +823,7 @@ def pages(root):
            ("docs/modo-local.md", "modo-local.html", "Modo local: a interface na rede local"),
            ("docs/wifi-pelo-celular.md", "wifi-pelo-celular.html", "Wi-Fi pelo celular"),
            ("docs/requisicoes-pela-nuvem.md", "requisicoes-pela-nuvem.html", "Requisições pela nuvem"),
-           ("docs/contrato.md", "contrato.html", "O contrato da tela e do histórico"),
-           ("docs/migrar-do-json.md", "migrar-do-json.html", "Passar do JSON para o contrato"),
+           ("docs/formato-1.md", "formato-1.html", "O formato 1 e o devui_publish: referência"),
            ("docs/sdk-de-computador.md", "sdk-de-computador.html", "O SDK no computador (Linux e Windows)"),
            ("docs/arduino.md", "arduino.html", "A biblioteca Arduino"),
            ("docs/cli.md", "cli.html", "Referência da CLI")]
@@ -832,6 +833,11 @@ def pages(root):
         body = md(src) if os.path.isfile(os.path.join(root, src)) else f"# {title}\n"
         out.append((src, f"exemplos/{n}.html", title, body + example_sources(root, idf, ard)))
     return out
+
+
+# What else is the example's own, besides its main.c and its web/index.html
+EXTRA_SOURCES = {"examples/casa": ("examples/casa/main/casa.json", "examples/casa/main/web/index.html",
+                                   "examples/casa/main/web/front.js")}
 
 
 def example_sources(root, idf, ard):
@@ -845,12 +851,11 @@ def example_sources(root, idf, ard):
     if idf:
         main = os.path.join(root, idf, "main")
         files += [f"{idf}/main/{f}" for f in sorted(os.listdir(main)) if f == "main.c"] if os.path.isdir(main) else []
-        if os.path.isfile(os.path.join(root, idf, "web", "index.html")):
-            files.append(f"{idf}/web/index.html")
+        files += [f for f in (f"{idf}/web/index.html", *EXTRA_SOURCES.get(idf, ())) if os.path.isfile(os.path.join(root, f))]
     if ard:
         files.append(f"{ard}/{os.path.basename(ard)}.ino")
     for f in files:
-        lang = {"c": "c", "ino": "cpp", "html": "html"}.get(f.rsplit(".", 1)[-1], "")
+        lang = {"c": "c", "ino": "cpp", "html": "html", "js": "js", "json": "json"}.get(f.rsplit(".", 1)[-1], "")
         code = read(os.path.join(root, f)).rstrip("\n")
         parts += [f"### `{f}`", "", f"```{lang}", code, "```", ""]
     return "\n".join(parts)
@@ -914,7 +919,10 @@ def link_problems(root, the_pages, en=()):
 # English one does not, the English page carries the mark that it is behind (the pt-BR is the source): the check only
 # says so, it does not fail.
 EN = "en"
-EN_TITLES = {"docs/quickstart.md": "From zero to the LED on the page",
+EN_TITLES = {"docs/quickstart.md": "From zero to the LED on your phone",
+             "docs/esquema.md": "The schema: what your board has and what it does",
+             "docs/exemplo-led.md": "The LED example on ESP-IDF, step by step",
+             "docs/api-de-dispositivos.md": "Device API: driving a board over HTTP",
              "docs/confirmacao.md": "The confirmation levels",
              "docs/ui-na-csp.md": "The interface inside the CSP",
              "docs/aparencia.md": "Appearance: ThingFace's colors in your interface",
@@ -931,8 +939,7 @@ EN_TITLES = {"docs/quickstart.md": "From zero to the LED on the page",
              "docs/modo-local.md": "Local mode: the interface on the local network",
              "docs/wifi-pelo-celular.md": "Wi-Fi from the phone",
              "docs/requisicoes-pela-nuvem.md": "Requests through the cloud",
-             "docs/contrato.md": "The contract of the screen and the history",
-             "docs/migrar-do-json.md": "From JSON to the contract",
+             "docs/formato-1.md": "Format 1 and devui_publish: reference",
              "docs/sdk-de-computador.md": "The SDK on a computer (Linux and Windows)",
              "docs/arduino.md": "The Arduino library",
              "docs/cli.md": "CLI reference"}
@@ -1092,7 +1099,9 @@ def index_md(ver):
     lines = [f"# ThingFace SDK {ver}", "",
              "A documentação do SDK de dispositivo: o firmware traz a própria interface web e abre uma conexão WSS "
              "de saída; a nuvem serve essa interface atrás de um login e repassa as mensagens.", "",
-             "- [Do zero ao LED na página](quickstart.md): o quickstart, com o exemplo do LED.",
+             "- [Do zero ao LED no celular](quickstart.md): o primeiro projeto, no Arduino IDE, no PlatformIO ou no ESP-IDF.",
+             "- [O esquema](esquema.md): o que a sua placa tem e o que ela faz, com o código dos dois lados gerado.",
+             "- [O exemplo do LED no ESP-IDF](exemplo-led.md): o Wi-Fi pela USB, a interface assinada e a publicação pelo CI.",
              "- [Os níveis de confirmação](confirmacao.md): o que a página sabe em cada forma de mandar.",
              "- [A interface dentro da CSP](ui-na-csp.md): o que a página pode e não pode na origem isolada.",
              "- [Aparência](aparencia.md): as cores do ThingFace, nos temas claro e escuro, para usar na interface.",

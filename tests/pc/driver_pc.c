@@ -18,6 +18,7 @@
 #include <unistd.h>
 #define pausa(ms) nanosleep(&(struct timespec){(ms) / 1000, (long)((ms) % 1000) * 1000000L}, NULL)
 #endif
+#include "casa_thing.h"
 #include "devui.h"
 #include "devui_file.h"
 #include "thermostat_contract.h"
@@ -247,7 +248,7 @@ static uint8_t *whole(const char *path, size_t *n)
     return b;
 }
 
-static devui_err_t start(void)
+static devui_err_t start_by(devui_err_t (*how)(const devui_config_t *c))
 {
     devui_config_t c = DEVUI_CONFIG_DEFAULT();
     c.data_dir = g_dir;
@@ -278,7 +279,11 @@ static devui_err_t start(void)
         c.manifest = (const uint8_t *)g_manifest;
         c.manifest_size = strlen(g_manifest);
     }
-    return devui_start(&c);
+    return how(&c);
+}
+static devui_err_t start(void)
+{
+    return start_by(devui_start);
 }
 
 /* Another thread of the program that starts the SDK: at once, or when UNPAIRED came. */
@@ -355,6 +360,120 @@ static void *publicador_main(void *a)
 static fio_t fio_publicador(void) { pthread_t f; (void)pthread_create(&f, NULL, publicador_main, NULL); return f; }
 #endif
 
+/* A program with a schema of format 2 (tests/contract/casa_thing.h), its loop in a thread of its own. What the commands ask of it
+ * is done there, one at a time. */
+#if defined(__GNUC__)
+static int g_casa_ordem, g_casa_fim;
+#define LE(x) __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
+#define POE(x, v) __atomic_store_n(&(x), (v), __ATOMIC_SEQ_CST)
+#else /* there a volatile is enough */
+static volatile int g_casa_ordem, g_casa_fim;
+#define LE(x) (x)
+#define POE(x, v) ((x) = (v))
+#endif
+
+static uint16_t casa_abrir(const CasaPortaoAbrirParams *p, const devui_thing_who_t *who)
+{
+    out("casa abrir %u de=%u papel=%u quem=%s", (unsigned)p->tempo, (unsigned)who->from, (unsigned)who->role, who->who);
+    return p->tempo == 13 ? CASA_PORTAO_ABRIR_TRAVADO : 0;
+}
+static uint16_t casa_formatar(CasaCartaoFormatarReturns *r, const devui_thing_who_t *who)
+{
+    (void)r, (void)who;
+    out("casa formatar");
+    return DEVUI_THING_LATER;
+}
+static uint16_t casa_ler(CasaLerReturns *r, const devui_thing_who_t *who)
+{
+    out("casa ler papel=%u", (unsigned)who->role);
+    memset(r->nota, 'n', 600);
+    return 0;
+}
+static void casa_mudou(const CasaState *s)
+{
+    out("casa mudou %u %s", (unsigned)s->lampada.intensidade, s->nome);
+}
+
+static devui_err_t casa_comeca(const devui_config_t *c)
+{
+    const struct devui_thing_options o = {.key = "pk_casa", .fw_version = "nunca: a do config vale", .config = c};
+    return (devui_err_t)casa_begin_with(&casa, &o);
+}
+
+/* 10 and more: the loop of who never sleeps, as a first sketch is. 1: an action to the front at each turn, 2: a state that is
+ * never the same, 4: at each 300 ms another action, of the ones that matter. 10 ends it, and tells how many went. */
+static void casa_laco(void)
+{
+    int sem_parar = 0, uma = 0, outra = 0, outra_tentou = 0;
+    long long proxima = 0;
+    unsigned voltas = 0;
+    while (!LE(g_casa_fim)) {
+        const int ordem = LE(g_casa_ordem);
+        bool foi = false;
+        if (ordem >= 10) {
+            sem_parar = ordem - 10;
+            foi = true;
+            if (sem_parar == 0) {
+                out("foram %d %d de %d em %u voltas", uma, outra, outra_tentou, voltas);
+            }
+            uma = outra = outra_tentou = 0;
+            voltas = 0;
+        }
+        if ((sem_parar & 1) != 0) {
+            const CasaPortaoAbrirParams p = {7};
+            uma += casa_ui_portao_abrir(&casa, &p);
+        }
+        if ((sem_parar & 2) != 0) {
+            casa.state.temperatura = (float)(voltas % 1000u) / 10.0f;
+        }
+        if ((sem_parar & 4) != 0 && agora_ms() >= proxima) {
+            const CasaAvisarParams p = {"fogo"};
+            proxima = agora_ms() + 300;
+            outra_tentou++;
+            outra += casa_ui_avisar(&casa, &p);
+        }
+        voltas++;
+        if (ordem == 1) {
+            const CasaPortaoAbrirParams p = {7};
+            foi = casa_ui_portao_abrir(&casa, &p);
+        } else if (ordem == 2) {
+            const CasaCartaoFormatarReturns r = {1200};
+            foi = casa_done_cartao_formatar(&casa, 0, &r);
+        } else if (ordem == 3) {
+            casa.state.temperatura = 30.5f;
+            foi = true;
+        } else if (ordem == 4) {
+            pausa(900); /* a loop that takes its time: what comes meanwhile waits */
+            foi = true;
+        }
+        if (ordem != 0) {
+            POE(g_casa_ordem, 0);
+            out("ordem %d %d", ordem, (int)foi);
+        }
+        casa_loop(&casa, sem_parar != 0 ? 0 : 200);
+    }
+}
+#ifdef _WIN32
+static DWORD WINAPI casa_main(LPVOID a)
+{
+    (void)a;
+    casa_laco();
+    return 0;
+}
+static fio_t fio_casa(void) { return CreateThread(NULL, 0, casa_main, NULL, 0, NULL); }
+#else
+static void *casa_main(void *a)
+{
+    (void)a;
+    casa_laco();
+    return NULL;
+}
+static fio_t fio_casa(void) { pthread_t f; (void)pthread_create(&f, NULL, casa_main, NULL); return f; }
+#endif
+
+/* a second schema (tests/contract/more_things.c) */
+extern const devui_thing_contract_t botao_contract;
+
 /* n rounds of a devui_stop against a devui_start on its way in another thread: whoever is first, both return, and nothing
  * is left running. */
 static devui_err_t race_stop(int n)
@@ -399,6 +518,7 @@ static devui_err_t race_reset(int n)
 int main(void)
 {
     static char line[70000];
+    fio_t casa_fio = 0;
 #ifdef _WIN32
     (void)_setmode(_fileno(stdout), _O_BINARY);
 #endif
@@ -666,6 +786,26 @@ int main(void)
             rc = devui_history_flush((uint32_t)atoi(a));
         } else if (strcmp(line, "dar") == 0) {
             rc = devui_history_give(1, a, strlen(a), NULL);
+        } else if (strcmp(line, "casa") == 0) {
+            if (casa_fio == 0) { /* before its loop: from there on they are its own */
+                casa.state.temperatura = 23.5f;
+                casa.on.portao_abrir = casa_abrir;
+                casa.on.cartao_formatar = casa_formatar;
+                casa.on.ler = casa_ler;
+                casa.on.changed = casa_mudou;
+            }
+            rc = start_by(casa_comeca);
+            if (rc == DEVUI_OK && casa_fio == 0) {
+                casa_fio = fio_casa();
+            }
+        } else if (strcmp(line, "casa-outra") == 0) { /* a second schema, and a devui_publish beside the first */
+            const struct devui_thing_options o = {.abi = DEVUI_THING_ABI, .key = "x", .fw_version = "1"};
+            rc = (devui_err_t)devui_thing_begin(&botao_contract, &o);
+        } else if (strcmp(line, "casa-abi") == 0) { /* a program compiled for another version of the SDK */
+            const struct devui_thing_options o = {.abi = DEVUI_THING_ABI + 1u, .key = "x", .fw_version = "1"};
+            rc = (devui_err_t)devui_thing_begin(&casa_contract, &o);
+        } else if (strcmp(line, "casa-ordem") == 0) {
+            POE(g_casa_ordem, atoi(a));
         } else if (strcmp(line, "hora") == 0) {
             out("hora %lld", (long long)devui_time_ms());
         } else if (strcmp(line, "id") == 0) {
@@ -678,6 +818,10 @@ int main(void)
             rc = -99;
         }
         out("rc %s %x", line, (unsigned)rc);
+    }
+    if (casa_fio != 0) {
+        POE(g_casa_fim, 1);
+        junta(casa_fio);
     }
     free(g_pem);
     return 0;

@@ -19,6 +19,19 @@ fn main() {
     }
     let generated = std::fs::read_to_string(&sys).unwrap_or_else(|e| panic!("{}: {e}", sys.display()));
     let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
+    // the module `thing`, with headers and a mark of its own
+    let thing = manifest.join("src/thing/sys.rs");
+    for p in THING_MARK_HEADERS.map(|h| root.join(h)).iter().chain([&thing]) {
+        println!("cargo:rerun-if-changed={}", p.display());
+    }
+    let text = std::fs::read_to_string(&thing).unwrap_or_else(|e| panic!("{}: {e}", thing.display()));
+    if let Err(e) = check_thing_mark(&text, &read) {
+        eprintln!(
+            "devui: {} is stale: {e}.\nRegenerate it: cargo run --manifest-path bindings/rust/gen/Cargo.toml",
+            thing.display()
+        );
+        std::process::exit(1);
+    }
     match check_mark(&generated, &read) {
         Ok((version, fingerprint)) => {
             println!("cargo:sdk_root={}", canonical(&root).display());

@@ -1,10 +1,13 @@
-<!-- pt-BR: 65cfb8297a09fc69 -->
+<!-- pt-BR: 9b4d51185aa50a48 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
-# The contract of the screen and the history
+# Format 1 and `devui_publish`: reference
 
-A contract says, in a JSON file, which values the board publishes, the type of each one and how often they go to the
+**Starting a project?** Use the [schema](esquema.md), which does everything here and also takes requests from the page. This page is the reference for
+whoever already has a `"format": 1` file, the **contract**, and `devui_publish` in the firmware: your board keeps working as it is.
+
+The contract says, in a JSON file, which values the board publishes, the type of each one and how often they go to the
 **screen** and to the **history**. With it the board sends only the values, in binary, without the names of the fields,
-and the page builds the object again. Whoever uses no contract changes nothing: the messages stay as they are.
+and the page builds the object again.
 
 The SDK's CLI checks the file and generates, from it, the code of both sides:
 
@@ -320,8 +323,9 @@ Above that none of the pages gets the screen until one of them closes, and the b
 
 ## Compatibility
 
-**In a new project, use the contract.** JSON will be discontinued, and only after every board that uses it is updated: until then, they keep
-working. Updating the SDK changes nothing: the contract only starts when the firmware calls `devui_publish`. Boards in JSON and boards with a contract live side by side in one product.
+Updating the SDK changes nothing: the contract only starts when the firmware calls `devui_publish`. Boards in JSON, with a contract and with a
+schema live side by side in one product. JSON will be discontinued, and only after every board
+that uses it is updated: until then, they keep working.
 
 | Board | Cloud | What happens |
 |---|---|---|
@@ -333,13 +337,8 @@ working. Updating the SDK changes nothing: the contract only starts when the fir
 this product's devices". It reaches the product's boards within a minute, with no new firmware. Turning it off deletes nothing already kept. Vault mode
 keeps no history.
 
-Before migrating a product:
-
-1. **Publish the page first**, one that understands JSON and the contract (`dev.on('message')` and `dev.contract`), and only then the firmware. A page
-   of JSON alone does not read the contract.
-2. **Register the version** with `contract push` before the firmware reaches the boards.
-3. **Do you use the [API](api-de-dispositivos.md), webhooks or the stream of events?** The cloud converts to JSON, but with the page closed the board does not send the screen.
-   See [From JSON to the contract](migrar-do-json.md), step by step.
+**With the page closed, the board does not send the screen,** and a webhook or a stream of events of the [API](api-de-dispositivos.md) does not count as
+somebody watching. If your system needs the state all the time, turn on `idle` in `screen`, for example `"idle": "5min"`.
 
 ## Testing with no board
 

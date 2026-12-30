@@ -163,6 +163,21 @@ static void a_stuck_closer_never_holds_stopped(const char *root, const char *dev
     CHECK(esp != NULL && strstr(esp, "s.stop_at = esp_timer_get_time();") != NULL);
 }
 
+/* The program's wait for a request (devui_thing_wait): never a loop that does not yield, and never cut short by an overflow. */
+static void a_short_wait_still_yields(const char *root)
+{
+    const char *esp = read_in(root, "ports/esp-idf/devui/devui_esp.c");
+    CHECK(esp != NULL && strstr(esp, "ticks = devui_esp_wait_ticks(wait_ms, configTICK_RATE_HZ);") != NULL);
+    /* the time counts from after the first loop, and the first sleep is the whole wait: a slow loop leaves none of it */
+    CHECK(esp != NULL && strstr(esp, "start, left = ticks;\n    if (c == NULL || c != thing.c) {\n"
+                                     "        vTaskDelay(ticks);\n        return;\n    }\n    if (devui_conn_thing_loop(&thing.t)) {\n        return;\n    }\n"
+                                     "    start = xTaskGetTickCount();") != NULL);
+    CHECK(devui_esp_wait_ticks(0, 100) == 0 && devui_esp_wait_ticks(1, 100) == 1 && devui_esp_wait_ticks(9, 100) == 1);
+    CHECK(devui_esp_wait_ticks(10, 100) == 1 && devui_esp_wait_ticks(25, 100) == 2 && devui_esp_wait_ticks(50, 1000) == 50);
+    CHECK(devui_esp_wait_ticks(86400000u, 1000) == 86400000u && devui_esp_wait_ticks(86400000u, 100) == 8640000u);
+    CHECK(devui_esp_wait_ticks(UINT32_MAX, 1000) == UINT32_MAX && devui_esp_wait_ticks(UINT32_MAX, 10000) == UINT32_MAX);
+}
+
 int main(int argc, char **argv)
 {
     deadlines_cover_the_worst_case();
@@ -170,6 +185,7 @@ int main(int argc, char **argv)
     if (argc == 3) {
         devui_h_tells_them(argv[1]);
         the_opening_gives_up_before_the_gateway(argv[2]);
+        a_short_wait_still_yields(argv[2]);
         the_keep_alive_beats_the_nat(argv[2]);
         a_stuck_closer_never_holds_stopped(argv[2], read_in(argv[2], "ports/esp-idf/devui/include/devui.h"));
     }

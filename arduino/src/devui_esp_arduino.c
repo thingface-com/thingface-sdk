@@ -21,6 +21,11 @@ void devui_arduino_pair_line(const char *line);
 /* and the INFO lines of the build's trust (the order keys, the TRUST_ORDER handler on: F3 T0.4), the same way */
 void devui_arduino_info_line(const char *line);
 #define DEVUI_INFO_LINE_HOOK devui_arduino_info_line
+/* and the begin of a schema's program (thing.begin, devui_thing_begin): DevUI.begin's own, which starts the serial, tells the
+ * pairing code there and says what it has to say of the partition table */
+#include "devui/devui.h"
+devui_err_t devui_arduino_start(const devui_config_t *cfg);
+#define DEVUI_THING_START devui_arduino_start
 #include "devui/devui_esp.c.inc"
 #else
 typedef int devui_esp_arduino_not_here; /* a translation unit may not be empty (C99) */

@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "name": "lampadas",
+  "version": 1,
+  "fields": [
+    {"name": "lampadas", "type": "list", "size": 64, "set": "operator", "fields": [{"name": "intensidade", "type": "uint8", "max": 200}, {"name": "cor", "type": "bytes", "max": 3}]},
+    {"name": "alarmes", "type": "list", "max": 4, "fields": [{"name": "id", "type": "uint16"}, {"name": "nome", "type": "text", "max": 10}, {"name": "volume", "type": "uint8", "optional": true}]},
+    {"name": "alvo", "type": "float", "min": -10, "max": 50.5, "set": "owner", "from": ["people"]},
+    {"name": "limite", "type": "decimal", "decimals": 1, "null": true, "set": "operator"}
+  ],
+  "actions": [
+    {"name": "ordenar", "params": [{"name": "ids", "type": "list", "max": 8, "fields": [{"name": "id", "type": "uint16", "min": 1}]}]},
+    {"name": "ler", "reads": true, "role": "reader", "returns": [{"name": "nota", "type": "text", "max": 600}]},
+    {"name": "avisar", "to": ["front"], "params": [{"name": "texto", "type": "text", "max": 300}, {"name": "som", "type": "bool", "optional": true}]}
+  ]
+}

@@ -55,19 +55,20 @@ static struct {
     char lib_etag[67];
 } k;
 
-/* devui_esp_local_contract_lib: len last, so the server's task sees the three or none */
+/* devui_esp_local_lib: len last, so the server's task sees the three or none */
 static struct {
     const uint8_t *gz;
     const char *sha256;
     volatile size_t len;
-} contract_lib;
+} libs[3]; /* contract.js, thing.js, bind.js: the routes' order */
 
-void devui_esp_local_contract_lib(const uint8_t *gz, size_t len, const char *sha256)
+void devui_esp_local_lib(int which, const uint8_t *gz, size_t len, const char *sha256)
 {
-    contract_lib.gz = gz;
-    contract_lib.sha256 = sha256;
+    const int i = which - (int)DEVUI_LOCAL_R_LIB_CONTRACT;
+    libs[i].gz = gz;
+    libs[i].sha256 = sha256;
     __atomic_thread_fence(__ATOMIC_RELEASE);
-    contract_lib.len = len;
+    libs[i].len = len;
 }
 
 static void lock(void)
@@ -374,14 +375,17 @@ static esp_err_t answer(httpd_req_t *r, devui_local_route_t rt, const devui_loca
     }
     case DEVUI_LOCAL_R_LIB:
         return gz(r, "text/javascript; charset=utf-8", k.lib_etag, devui_local_lib_gz, devui_local_lib_gz_len);
-    case DEVUI_LOCAL_R_LIB_CONTRACT: {
+    case DEVUI_LOCAL_R_LIB_CONTRACT:
+    case DEVUI_LOCAL_R_LIB_THING:
+    case DEVUI_LOCAL_R_LIB_BIND: {
         char etag[67];
-        size_t len = contract_lib.len;
+        const int i = (int)rt - (int)DEVUI_LOCAL_R_LIB_CONTRACT;
+        size_t len = libs[i].len;
         if (len == 0) {
-            return plain(r, 404); /* a firmware with no contract */
+            return plain(r, 404); /* a firmware with no contract, or with no schema of format 2 */
         }
-        hex_etag(etag, contract_lib.sha256);
-        return gz(r, "text/javascript; charset=utf-8", etag, contract_lib.gz, len);
+        hex_etag(etag, libs[i].sha256);
+        return gz(r, "text/javascript; charset=utf-8", etag, libs[i].gz, len);
     }
     case DEVUI_LOCAL_R_FILE:
         return gz(r, f->type, k.etag, k.l.cfg.bundle + f->offset, f->len);

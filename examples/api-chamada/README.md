@@ -32,10 +32,10 @@ dispositivos (B18); a rota, os códigos e o lado do firmware chamado estão em
 | `403` | a chave tem papel de leitor, que não manda mensagem |
 | `404` | o dispositivo não existe, ou a chave não é dele (a mesma resposta, de propósito) |
 | `413` | payload acima de 4 KB |
-| `422` | `firmware_sem_api`: a placa roda um SDK anterior ao B18; grave nela um SDK novo |
+| `422` | `no_api`: a placa roda um SDK anterior ao B18; grave nela um SDK novo |
 | `429` | limite da chave (60 por minuto) ou cota do dispositivo; imprime o `Retry-After` e **não repete** |
-| `503` | `offline` ou `ocupado` (o corpo diz qual); imprime o `Retry-After` e **não repete** |
-| `424` | `sem_resposta`: o prazo passou sem resposta da placa, e o pedido **pode ter sido executado** |
+| `503` | `offline` ou `busy` (o corpo diz qual); imprime o `Retry-After` e **não repete** |
+| `424` | `no_reply`: o prazo passou sem resposta da placa, e o pedido **pode ter sido executado** |
 | `504` | não vem da api, e sim da borda (um proxy no caminho desistiu de esperar); tratado igual ao `424`: o pedido **pode ter sido executado** |
 
 Depois de um `424` ou de um `504`, ou da rede cair com o pedido já enviado, o próximo aperto manda **o mesmo `nonce`**: a placa

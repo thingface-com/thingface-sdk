@@ -31,7 +31,7 @@ O mesmo exemplo no Arduino (ESP32 e ESP8266): `arduino/examples/ChamarOutro`.
 | Resultado | O que o exemplo imprime e faz |
 |---|---|
 | `DEVUI_CALL_OK` | a outra placa respondeu; imprime a resposta dela (no portão: `ok`, `nao_dono`, `repetido`...) |
-| `DEVUI_CALL_NO_REPLY` | `sem_resposta`: o prazo passou sem resposta, e a outra placa **pode ter feito**; o próximo aperto repete o mesmo `nonce` |
+| `DEVUI_CALL_NO_REPLY` | `no_reply`: o prazo passou sem resposta, e a outra placa **pode ter feito**; o próximo aperto repete o mesmo `nonce` |
 | `DEVUI_CALL_NOT_SENT` | a conexão desta placa caiu antes de a chamada sair: nada foi feito; o próximo aperto repete o mesmo `nonce` |
 | `DEVUI_CALL_OFFLINE` | a outra placa não está conectada, ou caiu durante a chamada (se depois de recebê-la, pode ter feito); o próximo aperto repete o mesmo `nonce` |
 | `DEVUI_CALL_NOT_LINKED` | não há ligação com esse apelido nesta placa (ou ela está no limbo, sem dono) |

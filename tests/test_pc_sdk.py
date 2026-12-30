@@ -13,6 +13,7 @@ import http.client
 import json
 import os
 import queue
+import re
 import socket
 import struct
 import subprocess
@@ -22,11 +23,13 @@ import threading
 import time
 import traceback
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pc"))
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(AQUI, "pc"), os.path.join(AQUI, "..", "tools")]
 from cryptography.hazmat.primitives import hashes  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec, utils  # noqa: E402
 from cofre import Aba, psk_do_texto  # noqa: E402
 from contrato import (AMOSTRA, BLOCO, COMPLETO, CONTRACT, PUBLISH, TELA, Historico, partes, ritmos)  # noqa: E402
+from devui_contract import digest, normalize_schema  # noqa: E402
 from nuvem import Autoridade, Deposito, Nuvem, Picado, tlv, tlvs  # noqa: E402
 
 DRIVER = os.path.abspath(sys.argv[1])
@@ -68,7 +71,7 @@ class Programa:
 
     def _le(self):
         for l in self.p.stdout:
-            l = l.decode("utf-8", "replace").rstrip("\n")
+            l = l.decode("utf-8", "replace").rstrip("\r\n")  # on Windows, what printf writes ends in both
             self.tudo.append(l)
             self.linhas.put(l)
         self.linhas.put(None)
@@ -1577,6 +1580,400 @@ def contrato_na_pagina_local(t):
     a = b.aba()
     assert partes(a.quadro(0x20)[4])[0] & COMPLETO
     assert p.cmd("publicar 26 0") == "0" and partes(a.quadro(0x20)[4])[2][2][:1]
+
+
+with open(os.path.join(AQUI, "contract", "casa_thing.json"), encoding="utf-8") as _f:
+    HASH = digest(normalize_schema(json.load(_f)))
+MARCA = bytes.fromhex(HASH)[:4]
+
+
+def pede(c, sessao, p):
+    return c.dado(sessao, p, flags=0x20)
+
+
+def responde(c, i, timeout=5):
+    """What the device sent until the answer to the request i, and that one: ([messages before], flags, bytes)."""
+    antes, fim = [], time.time() + timeout
+    while True:
+        q = c.quadros.get(timeout=max(0.01, fim - time.time()))
+        if q[0] == 0x20 and q[1] & 0x40 and q[3] == i:
+            return antes, q[1], q[4]
+        if q[0] in (0x20, PUBLISH, 0x7F):
+            antes.append(q)
+
+
+@cenario
+def esquema(t):
+    """A schema of format 2 (contrato-2.md): the program's loop in a thread, the requests, the answers and the actions."""
+    n = t.nuvem()
+    n.cota = (50, 4000)
+    p = t.programa(n, "casa-outra", iniciar=False)  # a begin that fails for the config (no data_dir): the schema stays that one
+    assert p.cmd("casa") == E["STATE"]
+    p.fim()
+    p = t.programa(n, iniciar=False)
+    assert p.cmd("casa-abi") == E["ARG"]
+    assert "gere de novo com o devui deste SDK" in p.espera("devui: o .h do esquema")
+    assert p.cmd("casa") == "0" and p.cmd("casa") == E["STATE"] and p.cmd("casa-outra") == E["STATE"]
+    assert p.cmd("publicar 20 0") == E["ARG"]
+    c = n.conexao()
+    opcoes = struct.unpack("<I", c.hello[0x25].ljust(4, b"\0"))[0]
+    assert opcoes & 0x401 == 0x401, "o contrato, e os leitores porque o esquema pede"
+    assert c.hello[0x12] == b"1.2.3" and b"pk_casa" in c.hello.values(), c.hello
+    h = Historico(2).anuncio(c, extra=tlv(0x8A, b"\1") + tlv(0x8D, b"\0"))
+    assert h.id == (1, HASH, "casa"), h.id
+    c.sessao(5, papel=2)
+    q = c.espera(PUBLISH, 5)
+    while not (q[4][0] & COMPLETO and not q[4][0] & BLOCO):
+        q = c.espera(PUBLISH, 5)
+    # a change: published, and only then answered, well before the 2 s of the screen
+    time.sleep(0.4)
+    t0 = time.time()
+    antes, f, r = responde(c, pede(c, 5, b"\xe0" + MARCA + b"\1\x7d"))
+    assert (f, r) == (0x40, b"\xe2\0") and time.time() - t0 < 1, (f, r)
+    assert [m[4][-1] for m in antes if m[0] == PUBLISH and not m[4][0] & BLOCO][-1:] == [125], antes
+    p.espera("casa mudou 125")
+    # what the board refuses, and what the program does
+    assert responde(c, pede(c, 5, b"\xe1" + MARCA + b"\1\0\0"))[2] == b"\xe2\2\0"
+    assert responde(c, pede(c, 5, b"\xe1" + MARCA + b"\1\x0d\0"))[2] == b"\xe2\1\1"
+    assert p.espera("casa abrir 13") == "casa abrir 13 de=1 papel=2 quem=" + (b"usuario\2").hex()
+    assert responde(c, pede(c, 5, b"\xe1" + MARCA + b"\5"))[2] == b"\xe2\x08"
+    c.sessao(6, papel=3)
+    _, f, r = responde(c, pede(c, 6, b"\xe1" + MARCA + b"\2"))  # only read: the cloud keeps no record of it
+    assert f == 0x40 | 0x80, f
+    assert r == b"\xe2\0" + struct.pack("<H", 600) + b"n" * 600
+    i = pede(c, 6, b"ola")
+    q = c.espera(0x7F, 3)
+    assert q[3] == i and tlvs(q[4])[0x72] == struct.pack("<H", 4405) and not any(l.startswith("msg 6") for l in p.tudo)
+    pede(c, 5, b"ola")  # the others' messages are the program's, as always
+    p.espera("msg 5 ")
+    # an action that answers later, `once` by the BOOT_ID the cloud knows
+    c.sessao(7, papel=1, extra=tlv(0x63, b"\2"))
+    boot = c.hello[0x40]
+    pedido = b"\xe1" + MARCA + b"\3" + b"12345678" + boot
+    i = pede(c, 7, pedido)
+    p.espera("casa formatar")
+    assert responde(c, pede(c, 7, pedido))[2] == b"\xe2\x09"
+    p.cmd("casa-ordem 2")
+    p.espera("ordem 2 1")
+    assert responde(c, i)[2] == b"\xe2\0" + struct.pack("<I", 1200)
+    assert responde(c, pede(c, 7, pedido))[2] == b"\xe2\x0b" and sum(l == "casa formatar" for l in p.tudo) == 1
+    # the actions of the board: nobody wants them, and then somebody does
+    p.cmd("casa-ordem 1")
+    p.espera("ordem 1 0")
+    c.manda(CONTRACT, tlv(0x8D, b"\1"))
+    time.sleep(0.3)
+    p.cmd("casa-ordem 1")
+    p.espera("ordem 1 1")
+    q = c.espera(0x20, 3)
+    assert (q[1], q[2], q[4]) == (0, 0, b"\xe3" + MARCA + b"\1\7\0"), q
+    # the connection falls with a request in the queue: it is not done
+    p.cmd("casa-ordem 4")
+    time.sleep(0.2)
+    pede(c, 5, b"\xe1" + MARCA + b"\1\x2a\0")
+    time.sleep(0.2)
+    c.derruba()
+    p.espera("ordem 4 1")
+    c = n.conexao()
+    Historico(2).anuncio(c, extra=tlv(0x8A, b"\0"))
+    time.sleep(0.5)
+    assert not any(l.startswith("casa abrir 42") for l in p.tudo)
+    # stopped and started again: the same schema and the same variables
+    assert p.cmd("parar") == "0" and p.cmd("casa") == "0"
+    c = n.conexao()
+    Historico(2).anuncio(c, extra=tlv(0x8A, b"\1"))
+    c.sessao(5, papel=2)
+    q = c.espera(PUBLISH, 5)
+    while not (q[4][0] & COMPLETO and not q[4][0] & BLOCO):
+        q = c.espera(PUBLISH, 5)
+    assert 125 in q[4]
+
+
+def sem_parar(t, publica, msgs):
+    """The first loop of anyone: an action to the pages at each turn, and a state that is never the same, with no sleep. What the
+    board has to say gets there all the same: the state, the answers, the history and the action that matters."""
+    n = t.nuvem()
+    n.cota = (10, 4000) if publica else None
+    n.msgs = msgs
+    p = t.programa(n, iniciar=False)
+    assert p.cmd("casa") == "0"
+    c = n.conexao()
+    h = Historico(2)
+    if publica:
+        h.anuncio(c, extra=tlv(0x8A, b"\1") + tlv(0x8D, b"\1") + ritmos(hist=(1000, 0, 0, 0)))
+    c.sessao(5, papel=2)
+    time.sleep(1)
+    p.cmd("casa-ordem 17")
+    p.espera("ordem 17 1")
+    pedidos, demoras, telas, avisos, outros, amostras = {}, [], 0, 0, 0, 0
+    t0 = time.time()
+    while time.time() < t0 + 5:
+        if len(pedidos) < 6 and time.time() > t0 + 0.6 * len(pedidos) + 0.5:
+            pedidos[pede(c, 5, b"\xe0" + MARCA + b"\1" + bytes([len(pedidos) + 1]))] = time.time()
+        try:
+            q = c.quadros.get(timeout=0.02)
+        except queue.Empty:
+            continue
+        m = q[4]
+        assert q[0] != 0x7F, q
+        if q[0] == 0x20 and q[1] & 0x40:
+            assert m == b"\xe2\0", q
+            demoras.append(time.time() - pedidos[q[3]])
+        elif q[0] == 0x20 and m[0] == 0xE3:
+            avisos += m[5] == 1
+            outros += m[5] == 0
+        elif q[0] in (PUBLISH, 0x20):
+            veio = h.le(q) if m[0] & 2 else None
+            if veio and veio[1]:
+                amostras += 1
+                h.confirma(c, veio[0], veio[1][0][0], veio[1][-1][0])
+            telas += m[0] & 9 == 1
+    p.cmd("casa-ordem 10")
+    foram = [int(x) for x in re.findall(r"\d+", p.espera("foram ", 10))]
+    vieram = (telas, len(demoras), max(demoras, default=9), avisos, outros, amostras, foram)
+    # 1 s, and not 310 ms: a machine with everything else of this file at the same time. It was 1.5 s, or never
+    assert telas >= 5 and len(demoras) == 6 and max(demoras) < 1, vieram
+    assert 12 <= avisos <= 40 and outros >= 14 and foram[1] == foram[2], vieram
+    assert amostras >= 3 or not publica, vieram
+    assert sum("avisos demais" in l for l in p.tudo) == 1, p.tudo[-9:]
+
+
+@cenario
+def avisos_sem_parar(t):
+    sem_parar(t, True, 0)
+
+
+@cenario
+def avisos_sem_parar_com_cota(t):
+    sem_parar(t, True, 10)
+
+
+@cenario
+def avisos_sem_parar_num_data(t):
+    sem_parar(t, False, 10)
+
+
+class Casa(Programa):
+    """tests/pc/casa_pc.c or .cpp: it takes no command, and ends by itself, when the page asks."""
+
+    def __init__(self, qual, pasta, nuvem, raizes):
+        exe = os.path.join(os.path.dirname(DRIVER), "casa_pc_" + qual + os.path.splitext(DRIVER)[1])
+        self.p = subprocess.Popen([exe, pasta, str(nuvem.porta), raizes], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, env={**os.environ, **ALHEIO})
+        self.linhas, self.tudo = queue.Queue(), []
+        threading.Thread(target=self._le, daemon=True).start()
+
+    def fim(self):
+        assert self.p.wait(10) == 0, f"saiu com {self.p.returncode}: {self.tudo[-20:]}"
+
+
+def casa_de_verdade(t, qual):
+    """A program with a schema, from the generated header to the cloud, and a page that asks it for everything."""
+    def completo(c):
+        q = c.espera(PUBLISH, 5)
+        while not (q[4][0] & COMPLETO and not q[4][0] & BLOCO):
+            q = c.espera(PUBLISH, 5)
+        return q[4]
+
+    def muda(s, v):
+        return responde(c, pede(c, s, b"\xe0" + MARCA + b"\1" + bytes([v])))
+
+    def telas(antes):
+        return [q[4] for q in antes if q[0] == PUBLISH and not q[4][0] & BLOCO]
+
+    n = t.nuvem()
+    n.cota = (50, 4000)
+    p = Casa(qual, t.sub("dados"), n, t.ca.roots)
+    t.programas.append(p)
+    c = n.conexao()
+    assert re.fullmatch(rb"20\d\d-\d\d-\d\d \d\d:\d\d", c.hello[0x12]), c.hello[0x12]  # no version given: when it was compiled
+    assert b"pk_casa" in c.hello.values(), c.hello
+    Historico(2).anuncio(c, extra=tlv(0x8A, b"\1") + tlv(0x8D, b"\1"))
+    c.sessao(5, papel=2)
+    # the state: temperatura 23.5, lampada 0, portao closed, forno 300 s
+    v = completo(c)[-(2 + 1 + 1 + 2 + 4 + 1):]
+    assert v[:4] == struct.pack("<hBB", 235, 0, 0) and 290 <= struct.unpack("<H", v[4:6])[0] <= 300 and v[-1] == 0, v
+    time.sleep(0.4)
+    # a change, and one that the program refuses
+    antes, _, r = muda(5, 125)
+    assert r == b"\xe2\0" and telas(antes)[-1][-1] == 125, (antes, r)
+    p.espera("mudou 125")
+    antes, _, r = muda(5, 150)
+    assert r == b"\xe2\1\1" and not telas(antes), (antes, r)
+    assert muda(5, 201)[2] == b"\xe2\2\0"
+    # an action: refused with a reason, and done, with what it changed on the page before the answer
+    assert responde(c, pede(c, 5, b"\xe1" + MARCA + b"\1\x0d\0"))[2] == b"\xe2\1\1"
+    assert p.espera("abrir 13") == "abrir 13 de=1 papel=2 quem=" + b"usuario\2".hex()
+    antes, _, r = responde(c, pede(c, 5, b"\xe1" + MARCA + b"\1\5\0"))
+    assert r == b"\xe2\0" and telas(antes)[-1][-1] == 1, (antes, r)
+    assert responde(c, pede(c, 5, b"\xe1" + MARCA + b"\5"))[2] == b"\xe2\x08"
+    # what a reader may ask, and what it may not
+    c.sessao(6, papel=3)
+    assert responde(c, pede(c, 6, b"\xe1" + MARCA + b"\2"))[1:] == (0xC0, b"\xe2\0\x0a\0tudo certo")
+    pede(c, 6, b"\xe1" + MARCA + b"\1\5\0")
+    assert tlvs(c.espera(0x7F, 3)[4])[0x72] == struct.pack("<H", 4405)
+    # an action of the board to the pages, by its "button": it waits for nothing, and the answer waits for the state
+    antes, _, r = muda(5, 77)
+    p.espera("botao 1")
+    q = next((q for q in antes if q[0] == 0x20), None) or c.espera(0x20, 3)
+    assert r == b"\xe2\0" and (q[1], q[2], q[4]) == (0, 0, b"\xe3" + MARCA + b"\1\7\0"), q
+    # a password, in pieces
+    i = c.dado(5, b"\xe1" + MARCA + b"\4\x12uma senha comprida", flags=0x20, tam=9)
+    assert responde(c, i)[2] == b"\xe2\0" and p.espera("rede ") == "rede certa"
+    # one that ends later, and `once`
+    c.sessao(7, papel=1, extra=tlv(0x63, b"\2"))
+    pedido = b"\xe1" + MARCA + b"\3" + b"12345678" + c.hello[0x40]
+    i = pede(c, 7, pedido)
+    p.espera("formatar")
+    assert responde(c, pede(c, 7, pedido))[2] == b"\xe2\x09"
+    assert responde(c, pede(c, 7, pedido.replace(b"12345678", b"87654321")))[2] == b"\xe2\5"
+    k = pede(c, 5, b"\xe0" + MARCA + b"\1\x5a")
+    assert {j: responde(c, j)[2] for j in (k, i)} == {k: b"\xe2\0", i: b"\xe2\0" + struct.pack("<I", 1200)}
+    p.espera("formatado 1")
+    # the connection falls, and comes back: the same boot, which remembers
+    boot = c.hello[0x40]
+    c.derruba()
+    c = n.conexao()
+    assert c.hello[0x40] == boot
+    Historico(2).anuncio(c, extra=tlv(0x8A, b"\1") + tlv(0x8D, b"\0"))
+    c.sessao(8, papel=1)
+    assert completo(c)[-11:-7] == struct.pack("<hBB", 235, 90, 1)
+    assert responde(c, pede(c, 8, pedido))[2] == b"\xe2\x0b" and p.tudo.count("formatar") == 1
+    time.sleep(0.4)
+    assert responde(c, pede(c, 8, b"\xe0" + MARCA + b"\2\3ana"))[2] == b"\xe2\0" and p.espera("mudou 90 ana")
+    assert muda(8, 200)[2] == b"\xe2\0"
+
+
+@cenario
+def casa_em_c(t):
+    casa_de_verdade(t, "c")
+
+
+@cenario
+def casa_em_cpp(t):
+    casa_de_verdade(t, "cpp")
+
+
+def na_memoria(p, *agulhas):
+    """How many times the bytes are in the memory of the program, a child of this one; None where it may not be read (Linux only)."""
+    vezes = 0
+    try:
+        with open(f"/proc/{p.p.pid}/maps", encoding="utf-8") as mapa, open(f"/proc/{p.p.pid}/mem", "rb", 0) as mem:
+            for linha in mapa:
+                faixa, direitos = linha.split()[:2]
+                if "r" in direitos and "[v" not in linha:
+                    de, ate = (int(x, 16) for x in faixa.split("-"))
+                    mem.seek(de)
+                    tudo = mem.read(ate - de)
+                    vezes += sum(tudo.count(a) for a in agulhas)
+    except OSError:
+        return None
+    return vezes
+
+
+@cenario
+def senha_nao_fica_na_memoria(t):
+    """A parameter may be a password: once it was served, no buffer of the SDK has it, whole or in pieces."""
+    n = t.nuvem()
+    n.cota = (50, 4000)
+
+    def rede(s):
+        return b"\xe1" + MARCA + b"\4" + bytes([len(s)]) + s
+
+    # in two parts, for the message in pieces of 10 B: the first piece ends with one, and the second begins with the other
+    partes_dela = (b"Zq7", b"Wv4xKj9p")
+    inteira, em_pecas = b"Zq7Wv4xKj9pUm", b"Zq7Wv4xKj9pDois"
+    assert len(rede(em_pecas)[:10]) == 10 and rede(em_pecas)[:10].endswith(partes_dela[0])
+
+    # by the cloud: two in a row, whole and in pieces
+    p = Casa("c", t.sub("dados"), n, t.ca.roots)
+    t.programas.append(p)
+    c = n.conexao()
+    Historico(2).anuncio(c, extra=tlv(0x8A, b"\1"))
+    c.sessao(5, papel=2)
+    for s, tam in ((inteira, 8000), (em_pecas, 10)):
+        c.dado(5, rede(s), flags=0x20, tam=tam)
+        assert responde(c, c.dado(5, rede(s), flags=0x20, tam=tam))[2] == b"\xe2\0"
+        time.sleep(0.2)
+        assert na_memoria(p, *partes_dela) in (0, None), s
+    assert responde(c, pede(c, 5, b"\xe0" + MARCA + b"\1\xc8"))[2] == b"\xe2\0"  # 200: it ends
+    # by a page of the program itself, in the same two ways
+    porta = porta_livre()
+    q = t.programa(n, f"local-em {porta}", iniciar=False)
+    assert q.cmd("casa") == "0"
+    n.conexao()
+    q.espera("ev ONLINE")
+    assert q.cmd("local") == "0" and q.cmd("senha") == "0"
+    a = Local(porta, ultima(q, "senha ")[6:]).aba()
+    assert a.quadro(0x20)[1] == 0x10
+
+    def pecas(s, flags, tam):
+        a.id += 1
+        for k in range(0, len(s), tam):
+            a.crua(2, struct.pack("<BBHI", 0x20, flags | (1 if k + tam < len(s) else 0), 0, a.id) + s[k:k + tam])
+        return a.id
+
+    for s, tam in ((inteira, 8000), (em_pecas, 10)):
+        i = pecas(rede(s), 0x20, tam)
+        x = a.quadro(0x20)
+        assert (x[3], x[4]) == (i, b"\xe2\x08"), x
+        assert na_memoria(q, *partes_dela) in (0, None), s
+    # the control: in a message that is no request, which the program's own code is given, it is there
+    pecas(inteira, 4, 8000)
+    q.espera("msg ")
+    assert na_memoria(q, *partes_dela) != 0
+
+
+@cenario
+def esquema_na_pagina_local(t):
+    """The same from the page of the program itself: the lib's files, the requests of an operator, the actions."""
+    n = t.nuvem()
+    porta = porta_livre()
+    p = t.programa(n, f"local-em {porta}", iniciar=False)
+    assert p.cmd("casa") == "0"
+    n.conexao()
+    p.espera("ev ONLINE")
+    assert p.cmd("local") == "0" and p.cmd("senha") == "0"
+    assert Local(porta).pede("GET", "/_devui/thing.js")[0] == 401
+    b = Local(porta, ultima(p, "senha ")[6:])
+    for arquivo in ("contract.js", "thing.js", "bind.js"):
+        s, cab, corpo = b.pede("GET", f"/_devui/{arquivo}?1")
+        assert s == 200 and cab["etag"] == f'"{hashlib.sha256(gzip.decompress(corpo)).hexdigest()}"', arquivo
+        assert b.pede("GET", f"/_devui/{arquivo}", If_None_Match=cab["etag"])[0] == 304
+    a = b.aba()
+    q = a.quadro(0x20)
+    assert q[1] == 0x10 and partes(q[4])[0] & COMPLETO, q
+    time.sleep(0.4)
+    i = a.manda(0x20, b"\xe0" + MARCA + b"\1\x37", flags=0x20)
+    q = a.quadro(0x20)
+    assert partes(q[4])[2][2][-1] == 0x37, q
+    q = a.quadro(0x20)
+    assert (q[1], q[3], q[4]) == (0x40, i, b"\xe2\0"), q
+    i = a.manda(0x20, b"\xe1" + MARCA + b"\1\5\0", flags=0x20)
+    q = a.quadro(0x20)
+    assert (q[3], q[4]) == (i, b"\xe2\0") and "de=1 papel=2" in p.espera("casa abrir 5")
+    i = a.manda(0x20, b"\xe1" + MARCA + b"\3" + b"x" * 12, flags=0x20)
+    q = a.quadro(0x20)
+    assert (q[3], q[4]) == (i, b"\xe2\6"), "a do dono não é da página local"
+    p.cmd("casa-ordem 1")
+    p.espera("ordem 1 1")
+    assert a.quadro(0x20)[4] == b"\xe3" + MARCA + b"\1\7\0"
+    a.manda(0x20, b"ola", flags=0)
+    p.espera("msg ")
+    p.cmd("casa-ordem 4")  # closed with a request in the queue
+    time.sleep(0.2)
+    a.manda(0x20, b"\xe1" + MARCA + b"\1\x2a\0", flags=0x20)
+    time.sleep(0.2)
+    a.s.close()
+    p.espera("ordem 4 1")
+    time.sleep(0.4)
+    assert not any(l.startswith("casa abrir 42") for l in p.tudo)
+    # a program with no schema does not have those files
+    porta = porta_livre()
+    p = t.programa(n, f"local-em {porta}")
+    p.espera("ev ONLINE")
+    assert p.cmd("local") == "0" and p.cmd("senha") == "0"
+    b = Local(porta, ultima(p, "senha ")[6:])
+    assert b.pede("GET", "/_devui/thing.js")[0] == 404 and b.pede("GET", "/_devui/bind.js")[0] == 404
 
 
 @cenario

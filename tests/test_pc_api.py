@@ -111,9 +111,13 @@ def main():
     check(sum(k.startswith("function ") for k in items(pc)) >= 30, "o leitor viu as funções")
     with open(os.path.join(ROOT, "ports", "esp-idf", "devui_file", "include", "devui_file.h"), encoding="utf-8") as f:
         arquivo = re.findall(r"^(?:devui_file_err_t|const char \*) ?(devui_file_\w+)\(", f.read(), flags=re.M)
+    with open(os.path.join(ROOT, "core", "include", "devui", "devui_thing.h"), encoding="utf-8") as f:
+        esquema = re.findall(r"^(?:int|void|bool|uint32_t) \*?(devui_thing_\w+)\(", f.read(), flags=re.M)
+    esquema.append("devui_schema_lists")  # devui_schema.h: the header of a schema with lists names it
+    check(len(esquema) == 12, "o leitor viu as funções do esquema")
     with open(os.path.join(ROOT, "ports", "pc", "package", "exports.txt"), encoding="utf-8") as f:
         exporta = f.read().split()
-    quer = sorted([k.split(" ")[1] for k in items(pc) if k.startswith("function ")] + arquivo)
+    quer = sorted([k.split(" ")[1] for k in items(pc) if k.startswith("function ")] + arquivo + esquema)
     check(exporta == quer, f"exports.txt tem todas as funções públicas, e só elas {set(exporta) ^ set(quer)}")
 
     def planted(what, old, new, text=pc):

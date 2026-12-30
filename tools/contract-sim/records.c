@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The record's head (docs/contrato.md): its whole size at 2, the series at 4, the number at 8; little endian. */
+/* The record's head (format 1): its whole size at 2, the series at 4, the number at 8; little endian. */
 static uint32_t le(const uint8_t *p, unsigned n)
 {
     uint32_t v = 0;

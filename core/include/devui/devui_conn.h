@@ -149,7 +149,7 @@ typedef void (*devui_conn_call_cb_t)(void *ctx, const devui_conn_call_result_t *
 typedef struct {
     devui_conn_call_cb_t cb;
     void *ctx;
-    uint64_t deadline;   /* sent: when it ends with sem_resposta (DEVUI_CALL_RESULT_NO_REPLY) */
+    uint64_t deadline;   /* sent: when it ends with no_reply (DEVUI_CALL_RESULT_NO_REPLY) */
     uint32_t id;
     uint16_t timeout_ms; /* at most DEVUI_CALL_TIMEOUT_MAX_MS */
     bool used;
@@ -806,6 +806,8 @@ void devui_conn_stop(devui_conn_t *c);
 void devui_conn_tick(devui_conn_t *c);
 
 void devui_conn_on_open(devui_conn_t *c);
+/* buf: the port's own memory, which it may write to. A request of a schema of format 2 (devui_conn_thing.h) is zeroed there
+ * once it was taken, for a parameter may be a password; any other message is only read. */
 void devui_conn_on_message(devui_conn_t *c, const uint8_t *buf, size_t len);
 /* code: the close code received, or 0 when the transport failed without one. */
 void devui_conn_on_closed(devui_conn_t *c, uint16_t code);
@@ -861,7 +863,7 @@ void devui_conn_fw_drop(devui_conn_t *c);
  * cloud closes it, but with no session event (the app asked): what of it waits in the send queue, or for the rest of
  * a message in pieces, is dropped (the cloud would refuse it with 4404), its credit owed is forgotten, and its DATA
  * that still comes is 4404. A browser's session, an API call's or a stream of events (SESSION_KIND 2): the cloud tells
- * the caller (spec §13e.1; 4405 is the firmware's refusal, 403 proibido). A control frame: out at once, or after what
+ * the caller (spec §13e.1; 4405 is the firmware's refusal, 403 forbidden). A control frame: out at once, or after what
  * the transport holds. DEVUI_OK when it went; DEVUI_ERR_INVALID for session 0 (DEVUI_SESSION_CONN), one above
  * DEVUI_SESSION_CLOUD_MAX, or a reason not 0 outside 1000..4999; DEVUI_ERR_STATE when not ready or closing;
  * DEVUI_ERR_NOT_OPEN when the session is not open on this connection (already closed, or of an earlier one);
@@ -878,7 +880,7 @@ int devui_conn_session_close(devui_conn_t *c, uint16_t session, uint16_t reason)
  * P73): a CALL with alias (alias_len bytes, no NUL needed), data (len bytes, opaque) and timeout_ms (0 or above 10,000:
  * 10,000, the most), and cb with what came, once, from the core (devui_conn_on_message, devui_conn_tick or
  * devui_conn_on_closed): the callee's answer (DEVUI_CALL_RESULT_OK), a refusal of the cloud (the other CALL_RESULTs),
- * sem_resposta when no CALL_REPLY came in timeout_ms + DEVUI_CALL_GRACE_MS or the connection ended after the CALL
+ * no_reply when no CALL_REPLY came in timeout_ms + DEVUI_CALL_GRACE_MS or the connection ended after the CALL
  * left (the callee may have acted), DEVUI_CALL_STATUS_NOT_SENT when it ended before. The CALL waits in the send
  * queue behind the messages queued before it, in order, but takes no uplink credit (the cloud's 4 calls in flight
  * bound it) and goes in pieces of MAX_TX_FRAME with nothing between them (§13f.1). At most once (D8): the SDK never

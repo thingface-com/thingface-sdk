@@ -39,8 +39,8 @@ if (asks_the_state(m)) {
 ```
 
 **Never use it for a request that did something**, not even in part: the owner would not see the command. In doubt,
-`devui_reply`. For a person's tab, the two are the same. More, in Portuguese:
-[Device API](api-de-dispositivos.md#a-resposta-que-é-só-leitura).
+`devui_reply`. For a person's tab, the two are the same. More:
+[Device API](api-de-dispositivos.md#the-read-only-answer).
 
 ## What an error means
 

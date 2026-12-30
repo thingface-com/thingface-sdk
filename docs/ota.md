@@ -660,6 +660,14 @@ DevUIOta.begin("<a Chave pública (hex) do portal>", &ganchos);
 DevUI.begin(cfg);                      // cfg.fw_version: a versão que a release leva
 ```
 
+**Com um [esquema](esquema.md),** a ordem é a mesma: o `DevUIOta.begin` vem antes do `thing.begin`, que leva a versão no fim. Em C, no ESP-IDF, o `devui_ota_begin`
+vem antes do `casa_begin`, e a versão é o `PROJECT_VER` do projeto.
+
+```cpp
+DevUIOta.begin("<a Chave pública (hex) do portal>");
+thing.begin("pk_...", "1.1.0");        // a versão que a release leva
+```
+
 `DevUIOta.begin` recusa com `ESP_ERR_INVALID_ARG` (e diz na serial) o texto que não é uma chave: menos ou mais de 64
 caracteres hex, só zeros, uma chave repetida no anel. O anel inteiro (até 4, depois de uma rotação) vai em
 `DevUIOta.begin(chaves, n, &opcoes)`. `DevUIOta.restartNow()` e `DevUIOta.state()` são o `devui_ota_restart_now()` e o
@@ -787,8 +795,8 @@ Cuidados:
   único, [ESP8266](esp8266.md)).
 
 O que o OTA acrescenta, medido no build do core 3.1.2 (o mesmo sketch com e sem as chamadas do `DevUIOta`, layout
-4m1m): +38 KB de flash (21 KB do Monocypher) e 4,4 KB de RAM estática (1,8 KB são as constantes do Monocypher, que o
-core põe na DRAM). Durante o download, o `Updater` toma mais 4 KB do heap (o buffer de um setor). Um sketch sem o OTA
+4m1m): +47 KB de flash e 4,7 KB de RAM estática. Até o SDK 1.32.2 eram 1,6 KB de RAM a mais: as duas tabelas que
+conferem a assinatura agora ficam na flash. Durante o download, o `Updater` toma mais 4 KB do heap (o buffer de um setor). Um sketch sem o OTA
 não leva nada disso.
 
 A janela do canal (o `window` das opções, em bytes) é de quatro pedaços (4.032 B) desde a 0.4.0. Medido em 16/11 pela

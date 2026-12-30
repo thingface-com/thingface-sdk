@@ -3,12 +3,14 @@
 #include <string.h>
 
 #include "devui/devui_proto.h"
+#include "devui/devui_thing.h"
 
 /* The engine of the binary contract (contrato-1.md, P95): the rules of who calls it are in the header.
  *
  * Two copies of the screen's fields, each field in a fixed place: the image (what publish() last brought) and the base
  * (what the pages were last sent). A bit per field, `dirty`, says that the base holds a value that was built into a
- * message nobody took: it counts as changed.
+ * message nobody took: it counts as changed. A list, which only a schema of format 2 has, is there as in the state's struct,
+ * and what the pages are sent of it is its items that changed, by that schema's codec (devui_schema.h).
  *
  * The ring of samples is a queue of segments, one after the other in the contract's memory, round its end: a header
  * (start u48, monotonic ms | period u32 | count u16) and the samples, each in the place of the longest. The numbers run
@@ -18,7 +20,7 @@
 #define CLOUD DEVUI_CONTRACT_CLOUD
 /* every bit but these, of a constant: a plain cast of ~x is a warning of Visual C++ (C4310), an error in its build */
 #define BUT(bits) ((uint8_t)(0xFFu & ~(unsigned)(bits)))
-#define LOCAL DEVUI_CONTRACT_LOCAL
+#define BOARD DEVUI_CONTRACT_LOCAL /* not "LOCAL", which the ESP8266's c_types.h has */
 
 #define WHOLE_GAP_MS 300u     /* between two whole states (§7) */
 #define WANT_GAP_MS 1000u     /* and for one that was asked for */
@@ -37,10 +39,19 @@
 #define RECORD DEVUI_CONTRACT_RECORD_HEADER
 #define NUMBER_NEAR_END 0xFFFF0000u
 
+/* Out of the function that calls it: its buffers are on the stack only while it runs, and not under the screen's message too, the
+ * deepest there is here (the ESP8266 has 4 KB of stack). */
+#if defined(__GNUC__)
+#define APART __attribute__((noinline))
+#else
+#define APART
+#endif
+
 /* TLVs of CONTRACT up (§4) */
 #define TLV_CONTRACT_ID 0x85u
 #define TLV_HISTORY_BASE 0x86u
 #define TLV_HISTORY_LIMITS 0x87u
+#define TLV_CONTRACT_FORMAT 0x8Eu /* contrato-2.md, §6 */
 
 enum { KIND_NONE = 0, KIND_SAME, KIND_CHANGED, KIND_WHOLE };
 enum { DIFF_ANY = 1, DIFF_OWN = 2, DIFF_URGENT = 4 }; /* OWN: a field that no sample carries */
@@ -89,10 +100,10 @@ static uint32_t wire_max(const devui_contract_field_t *f)
     }
 }
 
-/* Its place in the image: as on the wire, but for the COUNTDOWN, which is an instant there. */
+/* Its place in the image: as on the wire, but for the COUNTDOWN, which is an instant there, and a list. */
 static uint32_t slot_size(const devui_contract_field_t *f)
 {
-    return f->type == DEVUI_CT_COUNTDOWN ? 4u : wire_max(f);
+    return f->type == DEVUI_CT_COUNTDOWN ? 4u : f->type == DEVUI_CT_LIST ? f->scale : wire_max(f);
 }
 
 /* The bytes in use of a value in its place, or in a sample. */
@@ -230,6 +241,11 @@ static void encode(const devui_contract_field_t *f, const void *state, uint32_t 
     case DEVUI_CT_ENUM: /* a value the contract does not have would make every page refuse the whole message */
         w = p[0] < f->max ? p[0] : 0u;
         break;
+    case DEVUI_CT_LIST: /* to the image, and only there */
+        out->head_len = 0;
+        out->data = p;
+        out->len = f->scale;
+        break;
     default: /* one byte as it is */
         w = p[0];
         break;
@@ -350,6 +366,23 @@ static uint8_t *dirty(const devui_contract_engine_t *e)
 static uint8_t *record(const devui_contract_engine_t *e)
 {
     return dirty(e) + (e->screen_fields + 7u) / 8u;
+}
+
+/* Of format 2: its contract is the first member of what the generator writes (devui_thing_contract_t). */
+static const devui_schema_t *schema_of(const devui_contract_engine_t *e)
+{
+    return &((const devui_thing_contract_t *)(const void *)e->c)->def->schema;
+}
+
+/* value_changed, of the field i of the contract */
+static bool field_changed(const devui_contract_engine_t *e, uint16_t i, const devui_contract_field_t *f, const uint8_t *sent,
+                          const uint8_t *now, uint32_t now_s)
+{
+    if (f->type == DEVUI_CT_LIST) {
+        const devui_schema_t *s = schema_of(e);
+        return !s->codec()->same(s, i, sent, now);
+    }
+    return value_changed(f, sent, now, now_s);
 }
 
 static bool bit(const uint8_t *mask, uint32_t i)
@@ -755,7 +788,7 @@ static void take_sample(devui_contract_engine_t *e, const void *state, uint64_t 
 
 static bool has_screen(const devui_contract_engine_t *e)
 {
-    return e->screen_fields != 0;
+    return e->screen_fields != 0 || e->schema;
 }
 
 /* What the pages do not have: DIFF_*. */
@@ -769,7 +802,7 @@ static uint8_t diff(const devui_contract_engine_t *e, uint32_t now_s)
         if ((f.flags & DEVUI_CF_SCREEN) == 0) {
             continue;
         }
-        if (bit(d, k) || value_changed(&f, sent, img, now_s)) {
+        if (bit(d, k) || field_changed(e, i, &f, sent, img, now_s)) {
             out |= (uint8_t)(DIFF_ANY | ((f.flags & DEVUI_CF_HISTORY) == 0 ? DIFF_OWN : 0) |
                              ((f.flags & DEVUI_CF_URGENT) != 0 ? DIFF_URGENT : 0));
         }
@@ -835,7 +868,7 @@ static uint32_t build(devui_contract_engine_t *e, uint8_t *buf, uint32_t limit, 
         mask = buf + n;
         if (kind == KIND_WHOLE) {
             memcpy(buf + n, e->c->hash, 4);
-            devui_put_u32(buf + n + 4, has_history(e) ? e->series : 0u);
+            devui_put_u32(buf + n + 4, has_history(e) || e->schema ? e->series : 0u);
             devui_put_u16(buf + n + 8, (uint16_t)(e->rates.screen_alive / 1000u));
             n += 10;
         } else if (kind == KIND_CHANGED) {
@@ -849,14 +882,23 @@ static uint32_t build(devui_contract_engine_t *e, uint8_t *buf, uint32_t limit, 
                     continue;
                 }
                 if (!(common && (f.flags & DEVUI_CF_HISTORY) != 0) &&
-                    (kind == KIND_WHOLE || bit(dirty(e), k) || value_changed(&f, sent, img, now_s))) {
-                    if (n + (f.type == DEVUI_CT_COUNTDOWN ? 2u : width(&f, img)) > limit) {
+                    (kind == KIND_WHOLE || bit(dirty(e), k) || field_changed(e, i, &f, sent, img, now_s))) {
+                    if (f.type == DEVUI_CT_LIST) { /* all of it, if what the base has is of a message nobody took */
+                        const devui_schema_t *s = schema_of(e);
+                        const uint8_t *before = kind == KIND_WHOLE ? NULL : bit(dirty(e), k) ? img : sent;
+                        const uint32_t w = s->codec()->write(s, i, before, img, buf + n, limit - n);
+                        n = w != 0 ? n + w : limit + 1u;
+                    } else if (n + (f.type == DEVUI_CT_COUNTDOWN ? 2u : width(&f, img)) <= limit) {
+                        n += put_wire(&f, img, now_s, buf + n);
+                    } else {
+                        n = limit + 1u;
+                    }
+                    if (n > limit) {
                         return 0;
                     }
                     if (kind == KIND_CHANGED) {
                         mask[k >> 3] |= (uint8_t)(1u << (k & 7u));
                     }
-                    n += put_wire(&f, img, now_s, buf + n);
                 }
                 k++;
                 img += slot_size(&f);
@@ -899,13 +941,14 @@ static uint32_t build(devui_contract_engine_t *e, uint8_t *buf, uint32_t limit, 
 static uint32_t screen_next(devui_contract_engine_t *e, bool cloud, bool local, uint8_t *buf, uint32_t size, uint32_t room,
                             uint64_t now, bool *full)
 {
-    const uint8_t reach = (uint8_t)((cloud ? CLOUD : 0u) | (local ? LOCAL : 0u));
+    const uint8_t reach = (uint8_t)((cloud ? CLOUD : 0u) | (local ? BOARD : 0u));
     const bool seen = cloud && (e->mode == DEVUI_CONTRACT_MODE_DATA ? e->pages[0] != 0 : e->watch != 0);
-    const uint8_t watching = (uint8_t)((seen ? CLOUD : 0u) | (local ? LOCAL : 0u));
+    const uint8_t watching = (uint8_t)((seen ? CLOUD : 0u) | (local ? BOARD : 0u));
     const uint32_t every = e->rates.screen_every;
     const bool loose = cloud && loose_ready(e);
     uint8_t kind = KIND_NONE, to = 0;
-    bool wait = false, slot = false, sample;
+    bool wait = false, slot = false, sample, urged = false;
+    uint8_t changed = 0;
     uint32_t n;
     e->f_screen_due = e->screen_due;
     if (has_screen(e) && e->started && reach != 0) {
@@ -913,7 +956,17 @@ static uint32_t screen_next(devui_contract_engine_t *e, bool cloud, bool local, 
         const uint32_t now_s = (uint32_t)(now / 1000u);
         const uint8_t eyes = (uint8_t)(watching | (cloud && e->pages[0] != 0 ? CLOUD : 0u)); /* a hidden page too */
         uint8_t need = (uint8_t)((e->due & reach) | (watching & ~e->sync));
-        if (eyes != 0 && e->whole_sent && e->scan) {
+        if (e->urge) {
+            if (e->whole_sent && (uint32_t)now - e->screen_at < WHOLE_GAP_MS) {
+                return 0; /* what changes meanwhile goes in the same message */
+            }
+            if ((eyes & ~e->sync) != 0) {
+                need |= eyes;
+            } else {
+                changed = diff(e, now_s);
+                urged = eyes != 0 && changed != 0;
+            }
+        } else if (eyes != 0 && e->whole_sent && e->scan) {
             if ((diff(e, now_s) & DIFF_URGENT) != 0) {
                 need |= eyes;
             } else {
@@ -931,6 +984,10 @@ static uint32_t screen_next(devui_contract_engine_t *e, bool cloud, bool local, 
         if (need != 0) {
             kind = KIND_WHOLE;
             to = need | watching;
+        } else if (urged) {
+            to = eyes;
+            /* with a sample that carries all of it, the message only says so */
+            kind = loose && (to & CLOUD) != 0 && !e->c->history_only && (changed & DIFF_OWN) == 0 ? KIND_SAME : KIND_CHANGED;
         } else if (watching != 0) {
             const bool with = loose && seen;
             to = watching;
@@ -987,6 +1044,7 @@ static uint32_t screen_next(devui_contract_engine_t *e, bool cloud, bool local, 
         }
     }
     e->f_to = to;
+    e->urge_made = e->urge && (e->f_flags & F_COMMON) == 0; /* a sample may be older than what they wait for */
     return n;
 }
 
@@ -1021,7 +1079,7 @@ static void block_head(devui_contract_engine_t *e, uint8_t *buf, uint32_t series
 }
 
 /* A block of the ring's next samples, or of the one in the record: its length, or 0 if it does not fit now. */
-static uint32_t block_next(devui_contract_engine_t *e, uint8_t *buf, uint32_t room, uint32_t block)
+static APART uint32_t block_next(devui_contract_engine_t *e, uint8_t *buf, uint32_t room, uint32_t block)
 {
     const bool app = e->c->history_app, variable = e->c->sample_variable;
     const uint32_t extra = variable ? 2u : 0u;
@@ -1074,7 +1132,7 @@ static uint32_t block_next(devui_contract_engine_t *e, uint8_t *buf, uint32_t ro
     return n;
 }
 
-static uint32_t announce_next(devui_contract_engine_t *e, uint8_t *buf, uint32_t room, uint32_t block, uint64_t now)
+static APART uint32_t announce_next(devui_contract_engine_t *e, uint8_t *buf, uint32_t room, uint32_t block, uint64_t now)
 {
     const size_t name = strlen(e->c->name);
     uint8_t v[34u + 32u];
@@ -1096,6 +1154,10 @@ static uint32_t announce_next(devui_contract_engine_t *e, uint8_t *buf, uint32_t
         devui_put_u32(v + 2, e->c->history_app ? UINT32_MAX : e->c->history_size);
         devui_put_u16(v + 6, (uint16_t)(block < 0xFFFFu ? block : 0xFFFFu));
         ok = ok && devui_tlv_put(buf, room, &n, TLV_HISTORY_LIMITS, v, 8);
+    }
+    if (e->schema) { /* in format 1 it is not there: its frames stay as they were */
+        v[0] = 2;
+        ok = ok && devui_tlv_put(buf, room, &n, TLV_CONTRACT_FORMAT, v, 1);
     }
     if (!ok) {
         return 0;
@@ -1163,13 +1225,52 @@ bool devui_contract_init(devui_contract_engine_t *e, const devui_contract_t *c, 
     e->rates = c->rates;
     e->image_size = (uint16_t)slots;
     e->screen_fields = (uint16_t)screen;
-    memset(c->work, 0, c->work_size);
+    if (c->work_size != 0) {
+        memset(c->work, 0, c->work_size);
+    }
     e->series = series != 0 ? series : 1u;
     e->generation = generation;
     e->number = number;
     e->next = 1;
     ring_clear(e);
     return true;
+}
+
+bool devui_contract_init_schema(devui_contract_engine_t *e, const devui_contract_t *c, uint32_t series, uint16_t number,
+                                uint32_t generation)
+{
+    if (!devui_contract_init(e, c, series, number, generation)) {
+        return false;
+    }
+    e->schema = true;
+    if (e->rates.screen_every == 0) { /* no field for the screen (contrato-2.md, §1.6 and §3) */
+        e->rates.screen_every = 2000u;
+        e->rates.screen_alive = 30000u;
+        e->rates.screen_whole = 60000u;
+    }
+    return true;
+}
+
+void devui_contract_urge(devui_contract_engine_t *e)
+{
+    e->urge = true;
+    e->urge_made = false;
+}
+
+/* Who waits for what a request changed: every page open, hidden or not, and whether or not it can be sent to now. */
+static uint8_t open_pages(const devui_contract_engine_t *e)
+{
+    return (uint8_t)((e->pages[0] != 0 || (e->watch != 0 && e->mode != DEVUI_CONTRACT_MODE_DATA) ? CLOUD : 0u) |
+                     (e->pages[1] != 0 ? BOARD : 0u));
+}
+
+bool devui_contract_urging(devui_contract_engine_t *e, uint64_t now)
+{
+    if (e->urge) {
+        const uint8_t open = open_pages(e);
+        e->urge = open != 0 && (!e->whole_sent || (open & ~e->sync) != 0 || diff(e, (uint32_t)(now / 1000u)) != 0);
+    }
+    return e->urge;
 }
 
 bool devui_contract_publish(devui_contract_engine_t *e, const void *state, uint64_t now)
@@ -1360,11 +1461,11 @@ void devui_contract_lost(devui_contract_engine_t *e, uint64_t now)
 
 void devui_contract_page(devui_contract_engine_t *e, uint8_t who, bool opened)
 {
-    uint16_t *n = &e->pages[who == LOCAL ? 1 : 0];
+    uint16_t *n = &e->pages[who == BOARD ? 1 : 0];
     if (opened) {
         *n = (uint16_t)(*n + (*n != 0xFFFFu ? 1u : 0u));
         e->due |= who;
-    } else if (*n != 0 && --*n == 0 && (who == LOCAL || e->mode == DEVUI_CONTRACT_MODE_DATA)) {
+    } else if (*n != 0 && --*n == 0 && (who == BOARD || e->mode == DEVUI_CONTRACT_MODE_DATA)) {
         e->due &= (uint8_t)~who;
         e->want &= (uint8_t)~who;
         e->sync &= (uint8_t)~who;
@@ -1412,7 +1513,7 @@ bool devui_contract_next(devui_contract_engine_t *e, uint8_t *buf, uint32_t size
     e->f_at = now;
     e->f_flags = 0;
     cloud = e->mode != DEVUI_CONTRACT_MODE_OFFLINE && (e->failed & CLOUD) == 0;
-    local = e->pages[1] != 0 && (e->failed & LOCAL) == 0;
+    local = e->pages[1] != 0 && (e->failed & BOARD) == 0;
     if (cloud && e->announce) { /* nothing goes to the cloud before it */
         n = announce_next(e, buf, room, block, now);
         cloud = n != 0;
@@ -1533,8 +1634,11 @@ void devui_contract_sent(devui_contract_engine_t *e, uint8_t took, uint64_t now)
     } else if (e->f_number != e->number) {
         e->sync &= took; /* who did not get it is one behind */
     }
+    if (e->urge && e->urge_made && (open_pages(e) & ~(e->sync & took)) == 0) {
+        e->urge = false; /* what was published meanwhile is not what they wait for */
+    }
     e->number = e->f_number;
-    if (kind != KIND_SAME) {
+    if (kind != KIND_SAME && e->screen_fields != 0) {
         memset(dirty(e), 0, (e->screen_fields + 7u) / 8u);
     } else if ((flags & F_COMMON) != 0) {
         uint32_t k = 0;

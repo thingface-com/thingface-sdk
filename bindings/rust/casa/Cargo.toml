@@ -1,0 +1,19 @@
+[package]
+name = "casa"
+version = "1.0.0" # the version of the firmware that the portal shows
+edition = "2021"
+rust-version = "1.82"
+publish = false
+description = "ThingFace SDK: the house of the schema's guide in Rust, as a program on Linux and Windows"
+license = "Apache-2.0"
+
+[features]
+vendored = ["devui-pc/vendored"] # OpenSSL built with the program
+
+[dependencies]
+devui-pc = { path = "../devui-pc" }
+
+[build-dependencies]
+devui-build = { path = "../devui-build" }
+
+[workspace]

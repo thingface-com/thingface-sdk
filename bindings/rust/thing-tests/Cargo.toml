@@ -1,0 +1,16 @@
+# The tests of the module `thing` of both crates and of the code of a schema (tools/devui_contract_rust.py), on the PC and with
+# no OpenSSL: over the real engine, on a connection of the core with the cloud of tests/thing_cloud.h (c/cloud.c).
+#     cargo test --manifest-path bindings/rust/thing-tests/Cargo.toml
+[package]
+name = "devui-thing-tests"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+license = "Apache-2.0"
+
+[build-dependencies]
+cc = "1"
+devui-build = { path = "../devui-build" }
+
+[workspace]

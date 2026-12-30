@@ -26,7 +26,7 @@ esp_err_t l = devui_local(); /* ESP_OK também quando já roda */
 tempo; o seguinte recebe 503 e tenta de novo.
 
 **No exemplo do LED**, o `sdkconfig.localmode` liga o modo (`CONFIG_EXAMPLE_LOCAL=y`, que liga o `CONFIG_DEVUI_LOCAL`).
-Acrescente-o ao comando do passo 4 do [quickstart](quickstart.md#4-compilar), numa pasta de build nova:
+Acrescente-o ao comando do passo 4 do [exemplo do LED](exemplo-led.md#4-compilar), numa pasta de build nova:
 
 ```
 idf.py -B build/esp32 -D IDF_TARGET=esp32 -D SDKCONFIG=build/esp32/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.localmode" build
@@ -57,10 +57,10 @@ login por 30 s, e a trava dobra a cada nova série, até 15 min. Um login vale 3
 
 - **A interface do firmware:** o bundle da configuração (a pasta `web/` gravada na placa), nunca a publicação do
   produto, que mora na nuvem. Um firmware sem `web/` (o recomendado num produto com a interface na nuvem: veja
-  [Firmware sem interface](quickstart.md#firmware-sem-interface)) não tem interface na rede local: a placa responde
+  [Firmware sem interface](exemplo-led.md#firmware-sem-interface)) não tem interface na rede local: a placa responde
   404 às páginas. Quem quer o modo local num produto assim grava também a pasta `web/` no firmware.
-- **A lib** (`/_devui/v1.js`), a mesma da nuvem, e o `/_devui/contract.js`, que ela carrega numa página com
-  [contrato](contrato.md); um firmware sem contrato responde 404 a ele. O histórico não existe aqui: ele mora na nuvem.
+- **A lib** (`/_devui/v1.js`), a mesma da nuvem, e as partes que ela carrega numa página com [esquema](esquema.md); um
+  firmware sem esquema (nem `devui_publish`) responde 404 a elas. O histórico não existe aqui: ele mora na nuvem.
 - **O `/_devui/env`**, com `mode: "local"`, para a interface saber onde roda; ele diz também o `locale` e o
   `time_zone` da conta dona, ou `null` ([Preferências da conta](preferencias.md)).
 

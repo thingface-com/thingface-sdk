@@ -1,0 +1,10 @@
+[package]
+name = "devui-build"
+version = "0.0.0" # always of the SDK it is in: taken by its path, never published
+edition = "2021"
+rust-version = "1.82"
+publish = false
+description = "ThingFace SDK: the code of a schema (casa.json), made by the build.rs of the program"
+license = "Apache-2.0"
+
+[workspace]

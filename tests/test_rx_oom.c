@@ -92,9 +92,39 @@ static void reply_out_of_memory_first_piece(void)
     devui_rx_deinit(&rx);
 }
 
+/* A request in pieces: no piece of it is delivered, and asked again, with memory, it goes whole. */
+static void request_out_of_memory_and_again(void)
+{
+    const uint8_t whole = DEVUI_F_REQUEST, more = (uint8_t)(DEVUI_F_REQUEST | DEVUI_F_MORE);
+    int k;
+    for (k = 0; k < 2; k++) { /* the memory ends at the first piece, or at the second */
+        devui_rx_config_t cfg;
+        devui_rx_t rx;
+        devui_rx_out_t o;
+        devui_rx_config_default(&cfg, DEVUI_ROLE_DEVICE);
+        devui_rx_init(&rx, &cfg);
+        CHECK(devui_rx_open_session(&rx, 1));
+        fail_realloc = k == 0;
+        o = feed(&rx, more, 1, 2, "ab");
+        CHECK(k == 0 ? o.kind == DEVUI_RX_ERROR && o.code == DEVUI_CODE_TOO_LARGE : o.kind == DEVUI_RX_PENDING);
+        fail_realloc = k == 1;
+        o = feed(&rx, more, 1, 2, "cd");
+        fail_realloc = 0;
+        CHECK(o.kind == DEVUI_RX_ERROR && o.code == (k == 0 ? DEVUI_CODE_BAD_FRAME : DEVUI_CODE_TOO_LARGE));
+        o = feed(&rx, whole, 1, 2, "ef");
+        CHECK(o.kind == DEVUI_RX_ERROR && o.code == DEVUI_CODE_BAD_FRAME);
+        o = feed(&rx, more, 1, 3, "ab");
+        CHECK(o.kind == DEVUI_RX_PENDING);
+        o = feed(&rx, whole, 1, 3, "cd");
+        CHECK(o.kind == DEVUI_RX_DELIVER && o.len == 4 && memcmp(o.data, "abcd", 4) == 0);
+        devui_rx_deinit(&rx);
+    }
+}
+
 int main(void)
 {
     reply_out_of_memory_midway();
     reply_out_of_memory_first_piece();
+    request_out_of_memory_and_again();
     return TEST_RESULT();
 }

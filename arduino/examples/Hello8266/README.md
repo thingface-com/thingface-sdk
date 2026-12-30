@@ -100,7 +100,7 @@ devui: pair code K7Q2-M9XD ttl=597
   de ter rede. É normal; ela tenta de novo sozinha quando o IP chega.
 - `pair code K7Q2-M9XD` é o código (o seu é outro), e `ttl` diz quantos segundos ele ainda vale. A placa troca por um
   novo sozinha antes de vencer, e cada código sai uma vez na serial (o formato está no
-  [quickstart](../../../docs/quickstart.md), seção "A linha do código na serial").
+  [exemplo do LED](../../../docs/exemplo-led.md), seção "A linha do código na serial").
 - Abrir o monitor depois não reinicia a placa (no CH340 e no CP2102 das NodeMCU, a porta aberta não mexe no reset):
   se o código já passou, aperte o botão **RST** da placa com o monitor aberto. A placa já tem a rede gravada no sketch e
   volta com o código em alguns segundos.
@@ -120,7 +120,7 @@ devui: pair code K7Q2-M9XD ttl=597
    recarregue em alguns segundos). A página dela mostra, numa moldura, a interface do exemplo, com
    `Estado: online`. Troque o texto da caixa e clique em **Enviar**: a linha `Eco:` mostra o que a placa devolveu.
 
-Para tirar a placa da conta: na página do dispositivo, o botão **Mais opções** ao lado do nome, **Propriedades**,
+Para tirar a placa da conta: na página do dispositivo, **Ajustes do dispositivo**, **Remover da minha conta**,
 **Desvincular**, e confirme no diálogo. Apagar a flash inteira apaga também a
 identidade da placa, e ela volta com um `device_id` novo, para parear de novo.
 

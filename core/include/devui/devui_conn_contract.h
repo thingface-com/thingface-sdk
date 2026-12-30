@@ -62,7 +62,10 @@ typedef struct {
     void (*online)(devui_conn_contract_t *k, devui_conn_t *c, const uint8_t *quota);
     void (*offline)(devui_conn_contract_t *k);
     void (*owner)(devui_conn_contract_t *k, uint32_t generation, uint32_t series);
-    void (*page)(devui_conn_contract_t *k, uint16_t session, bool opened);
+    /* Any session, and not only of a page: `kind` DEVUI_SESSION_KIND_*, and with `opened` the role and the user (8 bytes or
+     * NULL), which are format 2's; in the vault mode, once it is ready. Session 0: one more, or one less, of the board's own
+     * pages; the one it is comes by its number too, with the kind LOCAL. */
+    void (*page)(devui_conn_contract_t *k, uint16_t session, bool opened, uint8_t role, uint8_t kind, const uint8_t *user);
     void (*want)(devui_conn_contract_t *k, uint8_t who);
     void (*frame)(devui_conn_contract_t *k, devui_conn_t *c, uint8_t type, const uint8_t *payload, size_t len);
     void (*refused)(devui_conn_contract_t *k, uint32_t retry_after_ms);
@@ -71,6 +74,10 @@ typedef struct {
     void (*status)(devui_conn_contract_t *k, devui_contract_status_t *out);
     devui_contract_give_t (*give)(devui_conn_contract_t *k, devui_conn_t *c, uint32_t id, const uint8_t *records,
                                   uint32_t len, uint32_t *used);
+    /* Only with a schema of format 2 (devui_conn_thing.h), NULL in format 1: a DATA that came on the connection `conn`. True: it
+     * was the schema's, answered or refused there, and zeroed in its place; the app never sees it. */
+    bool (*data)(devui_conn_contract_t *k, devui_conn_t *c, uint16_t session, uint32_t id, uint8_t flags, uint32_t conn,
+                 const uint8_t *data, size_t len);
 } devui_conn_contract_ops_t;
 
 /* All of it the core's. */
@@ -115,6 +122,12 @@ void devui_conn_contract_local(devui_conn_t *c, bool opened);
 /* A DATA of a local page: true when it was the request for the whole state (0xDF), which the app never sees. The pages of
  * the cloud are the core's. */
 bool devui_conn_contract_local_data(devui_conn_t *c, uint8_t flags, const uint8_t *data, size_t len);
+/* The same two events with what a schema of format 2 needs of them, besides the two above; with no schema, nothing. The
+ * session of a page of the board itself, `user` 8 bytes or NULL; and its DATA, with the tab's own connection number: true
+ * when it was a request of the schema, answered by the port's `reply`, and the app never sees it. */
+void devui_conn_contract_local_session(devui_conn_t *c, uint16_t session, bool opened, const uint8_t *user);
+bool devui_conn_contract_local_request(devui_conn_t *c, uint16_t session, uint32_t id, uint8_t flags, uint32_t conn,
+                                       const uint8_t *data, size_t len);
 /* Before a restart the SDK chose (an update): all the samples go now, and the cloud confirms. Called again until it is
  * false, with devui_conn_tick between, for up to 5 s: true while an answer is missing. False at once with no contract, no
  * history or nothing to send. */
@@ -138,6 +151,26 @@ uint8_t *devui_conn_contract_room(devui_conn_t *c, bool publish, size_t pending,
                                   bool *blocks);
 /* frame: devui_contract_frame_t. DEVUI_OK when it went or is in the queue. */
 int devui_conn_contract_put(devui_conn_t *c, uint8_t frame, bool state, const uint8_t *msg, size_t len);
+/* ERROR 4405 to the session that sent the DATA `id`. */
+void devui_conn_contract_forbid(devui_conn_t *c, uint16_t session, uint32_t id);
+
+/* ---- between devui_conn_contract.c and devui_conn_thing.c --------------------------------------------------------------
+ *
+ * The functions of format 1's table: format 2's has the same ones, or its own around them. */
+void devui_conn_contract_attached(devui_conn_contract_t *k, devui_conn_t *c, uint32_t series);
+void devui_conn_contract_online(devui_conn_contract_t *k, devui_conn_t *c, const uint8_t *quota);
+void devui_conn_contract_offline(devui_conn_contract_t *k);
+void devui_conn_contract_owner(devui_conn_contract_t *k, uint32_t generation, uint32_t series);
+void devui_conn_contract_page(devui_conn_contract_t *k, uint16_t session, bool opened, uint8_t role, uint8_t kind,
+                              const uint8_t *user);
+void devui_conn_contract_want(devui_conn_contract_t *k, uint8_t who);
+void devui_conn_contract_frame(devui_conn_contract_t *k, devui_conn_t *c, uint8_t type, const uint8_t *payload, size_t len);
+void devui_conn_contract_refused(devui_conn_contract_t *k, uint32_t retry_after_ms);
+void devui_conn_contract_turn(devui_conn_contract_t *k, devui_conn_t *c);
+bool devui_conn_contract_flushing(devui_conn_contract_t *k, bool ask);
+void devui_conn_contract_numbers(devui_conn_contract_t *k, devui_contract_status_t *out);
+devui_contract_give_t devui_conn_contract_given(devui_conn_contract_t *k, devui_conn_t *c, uint32_t id, const uint8_t *records,
+                                                uint32_t len, uint32_t *used);
 
 #ifdef __cplusplus
 }

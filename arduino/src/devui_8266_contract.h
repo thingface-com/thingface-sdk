@@ -18,14 +18,22 @@
  *   random(p, n)    the common RNG: the series and the number are no secret
  *   emit(ev)        the app's event callback
  *   Call            as InCall: while one lives, no turn of the SDK runs
+ * and for a schema of format 2 (Thing, below):
+ *   thing_port()    the table for devui_conn_thing.h: the same, and Thing's own reply, emit, wake_sdk and published, in the
+ *                   flash too
+ *   thing_clash()   the log of a second schema in the same firmware
+ *   thing_late()    the log of a begin with the SDK running already
+ *   thing_abi()     the log of a sketch compiled for another SDK's schema
+ *   wipe()          zeroes what the way in has past its end: a message moved up leaves a copy there
  *
  * WHO LINKS WHAT. Only publish() names the engine and its memory (k): a sketch that never publishes links neither, and
- * everything else reaches them by State::contract, which stays nullptr there. */
+ * everything else reaches them by State::contract, which stays nullptr there. The same with Thing::begin and its t. */
 
 #include <string.h>
 
 #include "devui/devui.h"
 #include "devui/devui_conn_contract.h"
+#include "devui/devui_conn_thing.h"
 
 namespace devui8266 {
 
@@ -75,6 +83,22 @@ template <typename Host> struct Contract {
         event(DEVUI_EV_HISTORY_STORED, &h);
     }
 
+    /* After a publish(): the event of the sample it made, if it made one. The caller holds a Call. */
+    static void tell()
+    {
+        if (rec != nullptr) {
+            devui_history_t h = {};
+            h.record = rec;
+            h.len = rec_len;
+            h.series = devui_get_u32(rec + 4); /* devui_contract.h, the record's format */
+            h.number = devui_get_u32(rec + 8);
+            rec = nullptr;
+            sampling = true;
+            event(DEVUI_EV_HISTORY_SAMPLE, &h);
+            sampling = false;
+        }
+    }
+
     /* The state is copied here and leaves at the SDK's next turn, after loop() or in a delay(): nothing waits. Before
      * devui_start too, and while stopped or offline: the samples go on. */
     static devui_err_t publish(const devui_contract_t *c, const void *state)
@@ -100,16 +124,7 @@ template <typename Host> struct Contract {
         if (devui_conn_contract_publish(&k, c, state) != DEVUI_OK) {
             return ESP_ERR_INVALID_ARG;
         }
-        if (rec != nullptr) {
-            devui_history_t h = {};
-            h.record = rec;
-            h.len = rec_len;
-            h.series = devui_get_u32(rec + 4); /* devui_contract.h, the record's format */
-            h.number = devui_get_u32(rec + 8);
-            sampling = true;
-            event(DEVUI_EV_HISTORY_SAMPLE, &h);
-            sampling = false;
-        }
+        tell();
         return ESP_OK;
     }
 
@@ -199,6 +214,125 @@ template <typename Host> devui_conn_contract_t Contract<Host>::k;
 template <typename Host> const uint8_t *Contract<Host>::rec;
 template <typename Host> uint32_t Contract<Host>::rec_len;
 template <typename Host> bool Contract<Host>::sampling;
+
+/* A schema of format 2 (contrato-2.md): devui_thing.h's calls. The SDK's turns run between the sketch's loops and inside its
+ * delays, those of its own functions included, and so a request may come while another is being served; what a loop published
+ * and answered enters the way out in that same loop. */
+template <typename Host> struct Thing {
+    static devui_thing_t t;
+    static const devui_thing_contract_t *c; /* nullptr until begin() made the engine */
+
+    static int reply(void *ctx, uint32_t conn, uint16_t session, uint32_t id, uint8_t flags, const uint8_t *data, size_t len)
+    {
+        (void)ctx;
+        return devui_conn_reply(Host::conn(), conn, session, id, flags, data, len);
+    }
+
+    static bool emit(void *ctx, bool cloud, const uint8_t *data, size_t len)
+    {
+        (void)ctx;
+        return cloud && devui_conn_thing_fits(Host::conn()->txq_len, len + DEVUI_CONN_TXQ_HDR) &&
+               devui_send(DEVUI_ALL, data, len, 0) == ESP_OK; /* there are no pages but the cloud's */
+    }
+
+    static void wake_sdk(void *ctx)
+    {
+        (void)ctx;
+        if (Host::running() && !Host::busy() && Host::conn()->contract == &t.k) {
+            typename Host::Call call;
+            (void)call;
+            t.k.ops->turn(&t.k, Host::conn());
+        }
+    }
+
+    static void published(void *ctx)
+    {
+        (void)ctx;
+        typename Host::Call call; /* a delay() in the event of a sample runs no turn of the SDK */
+        (void)call;
+        Contract<Host>::tell();
+    }
+
+    static void wipe(void *ctx)
+    {
+        (void)ctx;
+        Host::wipe();
+    }
+
+    static devui_err_t begin(const devui_thing_contract_t *contract, const struct devui_thing_options *o,
+                             devui_err_t (*start)(const devui_config_t *cfg), const devui_config_t &standard)
+    {
+        devui_config_t cfg = standard;
+        if (contract == nullptr || o == nullptr) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (!devui_thing_abi_ok(o)) {
+            Host::thing_abi();
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (Host::from_sys()) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (Host::running()) { /* the HELLO that announces the schema may have gone */
+            Host::thing_late();
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (c != contract && (c != nullptr || Host::st().contract != nullptr)) {
+            Host::thing_clash();
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (c == nullptr) {
+            uint32_t r[2];
+            Host::random(reinterpret_cast<uint8_t *>(r), sizeof r);
+            if (devui_conn_thing_init(&t, contract, Host::thing_port(), r[0], static_cast<uint16_t>(r[1] & 0xFFFFu),
+                                      Host::conn() != nullptr ? Host::conn()->owner_gen : 0u) != DEVUI_OK) {
+                return ESP_ERR_INVALID_ARG;
+            }
+            c = contract;
+            Host::st().contract = &t.k; /* devui_start hands it to the connection, before the HELLO */
+        }
+        if (o->config != nullptr) {
+            cfg = *static_cast<const devui_config_t *>(o->config);
+        }
+        cfg.project_key = o->key != nullptr ? o->key : cfg.project_key;
+        cfg.fw_version = devui_thing_version(cfg.fw_version, o, nullptr);
+        return start(&cfg);
+    }
+
+    /* True: it served a request. From the system's context, or inside the event of a sample: nothing. */
+    static bool loop(const devui_thing_contract_t *contract)
+    {
+        return contract != nullptr && contract == c && !Host::from_sys() && !Contract<Host>::sampling && devui_conn_thing_loop(&t);
+    }
+
+    static void wait(const devui_thing_contract_t *contract, uint32_t wait_ms)
+    {
+        const uint32_t t0 = Host::ms();
+        if (loop(contract)) {
+            return;
+        }
+        /* inside a function of the program it only sleeps: what waits there is for the loop that called it */
+        while (Host::ms() - t0 < wait_ms) {
+            Host::turn();
+            if (contract == c && c != nullptr && !t.looping && devui_conn_thing_waiting(&t) && loop(contract)) {
+                return;
+            }
+        }
+    }
+
+    static bool send(const devui_thing_contract_t *contract, uint8_t action, const void *params)
+    {
+        return contract != nullptr && contract == c && !Host::from_sys() && devui_conn_thing_emit(&t, action, params);
+    }
+
+    static bool done(const devui_thing_contract_t *contract, uint8_t action, uint16_t answer, const void *returns)
+    {
+        return contract != nullptr && contract == c && !Host::from_sys() && devui_conn_thing_done(&t, action, answer, returns);
+    }
+};
+
+template <typename Host> devui_thing_t Thing<Host>::t;
+template <typename Host> const devui_thing_contract_t *Thing<Host>::c;
 
 /* The restart the SDK chose (an update): the samples go first, for at most this long. Apart from Contract: the port's
  * loop calls it, with or without a contract. */

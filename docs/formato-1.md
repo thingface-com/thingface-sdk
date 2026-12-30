@@ -1,8 +1,11 @@
-# O contrato da tela e do histórico
+# O formato 1 e o `devui_publish`: referência
 
-Um contrato diz, num arquivo JSON, quais valores a placa publica, de que tipo cada um é e com que frequência vão à
+**Vai começar um projeto?** Use o [esquema](esquema.md), que faz tudo o que está aqui e também recebe pedidos da página. Esta página é a referência
+de quem já tem um arquivo `"format": 1`, o **contrato**, e o `devui_publish` no firmware: a sua placa continua funcionando como está.
+
+O contrato diz, num arquivo JSON, quais valores a placa publica, de que tipo cada um é e com que frequência vão à
 **tela** e ao **histórico**. Com ele a placa manda só os valores, em binário, sem os nomes dos campos, e a página volta
-a montar o objeto. Quem não usa contrato não muda nada: as mensagens seguem como são.
+a montar o objeto.
 
 A CLI do SDK confere o arquivo e gera, dele, o código dos dois lados:
 
@@ -314,8 +317,9 @@ Acima disso nenhuma das páginas recebe a tela até uma delas fechar, e o log da
 
 ## Compatibilidade
 
-**Em projeto novo, use o contrato.** O JSON será descontinuado, e só depois que todas as placas que o usam forem atualizadas: até lá, elas continuam
-funcionando. Atualizar o SDK não muda nada: o contrato só começa a valer quando o firmware chama `devui_publish`. Placas em JSON e placas com contrato convivem no mesmo produto.
+Atualizar o SDK não muda nada: o contrato só começa a valer quando o firmware chama `devui_publish`. Placas em JSON, com contrato e com
+esquema convivem no mesmo produto. O JSON será descontinuado, e só depois que todas as
+placas que o usam forem atualizadas: até lá, elas continuam funcionando.
 
 | Placa | Nuvem | O que acontece |
 |---|---|---|
@@ -327,13 +331,8 @@ funcionando. Atualizar o SDK não muda nada: o contrato só começa a valer quan
 histórico dos dispositivos deste produto". Vale para as placas do produto em até um minuto, sem firmware novo. Desligar não apaga o que já está guardado.
 O modo cofre não guarda histórico.
 
-Antes de migrar um produto:
-
-1. **Publique primeiro a página**, que entenda o JSON e o contrato (`dev.on('message')` e `dev.contract`), e só depois o firmware. Uma página
-   só de JSON não lê o contrato.
-2. **Registre a versão** com `contract push` antes de o firmware chegar às placas.
-3. **Usa a [API](api-de-dispositivos.md), webhooks ou o fluxo de eventos?** A nuvem converte para JSON, mas com a página fechada a placa não manda a tela.
-   Veja [Passar do JSON para o contrato](migrar-do-json.md), com o passo a passo.
+**Com a página fechada, a placa não manda a tela,** e um webhook ou um fluxo de eventos da [API](api-de-dispositivos.md) não conta como alguém vendo. Se o seu
+sistema depende do estado o tempo todo, ligue o `idle` em `screen`, por exemplo `"idle": "5min"`.
 
 ## Testar sem placa
 

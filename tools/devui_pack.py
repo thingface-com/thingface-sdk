@@ -277,10 +277,14 @@ def check_config(raw):
 
 
 def collect(web):
+    """[(path in the bundle, file)], sorted. The .d.ts are left out: types are for the editor, as the casa.d.ts of `devui schema
+    gen`, and the page never asks for them."""
     files = []
     for root, dirs, names in os.walk(web):
         dirs.sort()
         for n in names:
+            if n.endswith(".d.ts"):
+                continue
             full = os.path.join(root, n)
             rel = os.path.relpath(full, web).replace(os.sep, "/")
             files.append((rel, full))

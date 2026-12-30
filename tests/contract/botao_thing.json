@@ -1,0 +1,8 @@
+{
+  "format": 2,
+  "name": "botao",
+  "version": 1,
+  "actions": [
+    {"name": "tocar"}
+  ]
+}

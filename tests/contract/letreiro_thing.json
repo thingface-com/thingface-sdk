@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "name": "letreiro",
+  "version": 1,
+  "fields": [
+    {"name": "ligado", "type": "bool"}
+  ],
+  "actions": [
+    {"name": "avisar", "to": ["front"]}
+  ]
+}

@@ -14,7 +14,7 @@ idf_component_register(
          "${core}/src/devui_local.c" "${core}/src/devui_local_page.c" "${core}/src/devui_local_lib.c"
          "devui_esp.c" "devui_esp_local.c" "devui_esp_x25519.c"
          "${core}/src/devui_noise.c" "${core}/src/devui_vault.c" "${core}/src/devui_contract.c"
-         "${core}/src/devui_conn_contract.c"
+         "${core}/src/devui_conn_contract.c" "${core}/src/devui_schema.c" "${core}/src/devui_conn_thing.c"
     INCLUDE_DIRS "include" "${core}/include"
     REQUIRES esp_common
     PRIV_REQUIRES esp_timer esp_event esp_netif esp_wifi nvs_flash mbedtls bootloader_support esp_system efuse esp_app_format
@@ -59,3 +59,4 @@ endif()
 include("${sdk}/cmake/DevuiTrust.cmake")
 devui_trust(${COMPONENT_LIB} "${sdk}" "${CMAKE_CURRENT_LIST_DIR}")
 include("${sdk}/cmake/DevuiBundle.cmake")
+include("${sdk}/cmake/DevuiSchema.cmake")

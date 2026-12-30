@@ -17,6 +17,7 @@
 #include "devui/devui_cb.h"
 #include "devui/devui_conn.h"
 #include "devui/devui_conn_contract.h"
+#include "devui/devui_conn_thing.h"
 #include "devui/devui_local.h"
 #include "devui/devui_local_lib.h"
 #include "devui/devui_owner.h"
@@ -27,9 +28,7 @@
 #include "devui_esp_local.h"
 #include "devui_why.h"
 #include "esp_chip_info.h"
-#if CONFIG_DEVUI_TRUST_RELEASE
-#include "esp_app_desc.h" /* the project's version, the fw_version of a release build that names none (1.1.0) */
-#endif
+#include "esp_app_desc.h" /* the project's version, the fw_version of a release build, or of a schema, that names none (1.1.0) */
 #include "esp_cpu.h"
 #include "esp_rom_sys.h"
 #include "esp_event.h"
@@ -222,6 +221,7 @@ typedef enum {
     EV_PAIR_CONFIRM,
     EV_RESET,
     EV_PRODUCT_RESET, /* P89: the firmware of another product, the connection open: the factory reset, then a restart */
+    EV_PAIR_ASK,    /* online with a schema: the pairing code nobody has to ask for */
     EV_TRUST_LOCAL, /* devui_trust_order_local: the object in call_obj/call_len */
     EV_AUDIT,       /* devui_audit: the text in call_obj/call_len (F3 T2.1) */
     EV_SESSION_CLOSE, /* devui_session_close: code the session, gen the reason, conn its connection (F3 B18, B9) */
@@ -237,6 +237,7 @@ typedef enum {
     EV_LOCAL_SEND,
     EV_LOCAL_REPLY,
     EV_LOCAL_CLOSE,
+    EV_WAKE,         /* devui_thing_loop left something for the core's next turn: nothing but the turn itself */
     EV_VAULT_TEXT,   /* devui_vault_psk_text: the text into call_obj (F3 T8.2) */
     EV_VAULT_RESET,  /* devui_vault_reset: call_len 1 with a new PSK */
     EV_VAULT_ENROLL, /* devui_vault_enroll: call_len 1 open */
@@ -736,6 +737,13 @@ static void nodelay(const client_t *c)
 #endif
 }
 
+/* With a schema of format 2 (devui_thing_begin, before the first connection), devui_conn_thing_wipe; NULL without one. A request
+ * may carry a password, and what held a copy of it is zeroed. The message itself, e.buf, is the core's to zero. */
+static void (*s_wipe)(const uint8_t *data, size_t len);
+/* The code of EV_PAIR_ASK is the one going: a devui_pair_begin of the program's own then has it already, told by its event, and
+ * another one would wait a minute for the cloud to take it. */
+static bool s_pair_asked;
+
 static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
 {
     ev_t e = {.gen = c->gen};
@@ -767,6 +775,9 @@ static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
     }
     if (d->data_len > 0) {
         memcpy(c->rx + d->payload_offset, d->data_ptr, (size_t)d->data_len);
+        if (s_wipe != NULL) { /* the client's own buffer, which it only fills again */
+            s_wipe((const uint8_t *)d->data_ptr, (size_t)d->data_len);
+        }
     }
     if (d->payload_offset + d->data_len != d->payload_len) {
         return; /* more of this WebSocket frame comes in the next event */
@@ -789,7 +800,9 @@ static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
         return;
     }
     {
-        uint8_t *nb = (uint8_t *)app_realloc(c->frag, c->frag_len + (size_t)d->payload_len + 1u);
+        /* with a schema, the most it may be from the first one on: a realloc that moves leaves a copy behind */
+        uint8_t *nb = (uint8_t *)app_realloc(c->frag, s_wipe != NULL ? DEVUI_ESP_MAX_FRAME + 1u
+                                                                     : c->frag_len + (size_t)d->payload_len + 1u);
         if (nb == NULL) {
             s.lost_gen = c->gen;
             return;
@@ -797,6 +810,9 @@ static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
         memcpy(nb + c->frag_len, c->rx, (size_t)d->payload_len);
         c->frag = nb;
         c->frag_len += (size_t)d->payload_len;
+        if (s_wipe != NULL) {
+            s_wipe(c->rx, (size_t)d->payload_len);
+        }
     }
     free(c->rx);
     c->rx = NULL;
@@ -2295,6 +2311,12 @@ static void e_state(void *ctx, devui_conn_state_t st)
         post(&pe); /* out of the core's callback: the reset closes this connection */
     }
     if (st == DEVUI_CONN_READY) {
+#ifndef DEVUI_THING_START /* on the Arduino, DevUI.cpp asks, with a schema or without */
+        if (s_wipe != NULL && !s.product_reset) {
+            ev_t pe = {.kind = EV_PAIR_ASK};
+            post(&pe); /* after the app's DEVUI_EV_ONLINE, below, which may ask first */
+        }
+#endif
         s.ready_at = esp_timer_get_time();
         s.ever_ready = true;
         s.net_wait = false;
@@ -2423,6 +2445,7 @@ static void deliver(const devui_msg_t *m)
 void devui_esp_local_on_session(uint16_t session, bool open, const uint8_t *user)
 {
     devui_conn_contract_local(s.conn, open); /* a page of the contract's screen (P95) */
+    devui_conn_contract_local_session(s.conn, session, open, user);
     s.ev_user = user;
     s.ev_kind = open ? DEVUI_SESSION_LOCAL : 0;
     emit(open ? DEVUI_EV_SESSION_OPEN : DEVUI_EV_SESSION_CLOSE, session, open ? DEVUI_LOCAL_ROLE : 0, false, 0);
@@ -2436,6 +2459,9 @@ void devui_esp_local_on_data(uint16_t session, uint32_t id, uint8_t flags, uint3
     devui_msg_t m = {.session = session, .id = id, .flags = flags, .conn = conn, .data = data, .len = len};
     if (devui_conn_contract_local_data(s.conn, flags, data, len)) {
         return; /* the page asked for the contract's whole state (P95): the SDK's */
+    }
+    if (devui_conn_contract_local_request(s.conn, session, id, flags, conn, data, len)) {
+        return; /* a request of the schema (contrato-2.md): devui_thing_loop's */
     }
     deliver(&m);
 }
@@ -3384,6 +3410,12 @@ static devui_err_t run_call(uint8_t kind)
         default: return ESP_ERR_INVALID_STATE; /* offline, in the limbo, or the transport failed (the core closes) */
         }
     }
+    if (s_pair_asked) {
+        s_pair_asked = false; /* once: the next call is for a new code */
+        if (s.conn->pair_active) {
+            return ESP_OK;
+        }
+    }
     rc = devui_conn_pair_begin(s.conn);
     return rc == DEVUI_OK ? ESP_OK : rc == DEVUI_ERR_OWNED ? DEVUI_ERR_HAS_OWNER : ESP_ERR_INVALID_STATE;
 }
@@ -3641,6 +3673,7 @@ static void handle(ev_t *e, uint32_t conn)
     case EV_LOCAL_CLOSE:
         if (devui_esp_local_close(e->code, (uint16_t)e->gen) == DEVUI_OK) {
             devui_conn_contract_local(s.conn, false); /* this close tells no event */
+            devui_conn_contract_local_session(s.conn, e->code, false, NULL);
         }
         break;
 #endif
@@ -3662,6 +3695,8 @@ static void handle(ev_t *e, uint32_t conn)
             s.net_wait = false;
             devui_conn_network_back(s.conn, s.ever_ready ? DEVUI_START_WIFI_BACK : s.first_reason, s.net_base);
         }
+        break;
+    case EV_WAKE:
         break;
     case EV_LINK_DOWN: /* the Wi-Fi fell: the socket is dead, do not wait for the pong timeout */
         if (s.cur != NULL) {
@@ -3693,6 +3728,11 @@ static void handle(ev_t *e, uint32_t conn)
                 esp_restart();
             }
             ESP_LOGE(TAG, "firmware de outro produto: o reset falhou; tenta de novo no próximo boot");
+        }
+        break;
+    case EV_PAIR_ASK: /* with an owner the core refuses, and there is no code */
+        if (s.running && !s.conn->pair_active) {
+            s_pair_asked = devui_conn_pair_begin(s.conn) == DEVUI_OK;
         }
         break;
     case EV_PAIR_BEGIN:
@@ -4868,11 +4908,11 @@ devui_err_t devui_db_queue(uint8_t where, uint16_t max_records, size_t max_bytes
 }
 
 /* --- the binary contract of the screen and the history (P95; devui_conn_contract.h) -------------------------------- *
- * All of pub, the engine with it, is only reached from devui_publish: the linker drops them from a firmware that never
- * calls it. */
+ * All of pub and the engine, pub_k, are only reached from devui_publish: the linker drops them from a firmware that never
+ * calls it. A schema of format 2 (devui_thing_begin, below) has its own engine, and pub alone. */
 
+static devui_conn_contract_t pub_k;
 static struct {
-    devui_conn_contract_t k;
     StaticSemaphore_t lock_mem, turn_mem;
     SemaphoreHandle_t lock; /* the engine's (devui_conn_contract.h, THE LOCK) */
     /* "buffer": "app": one devui_publish at a time, from the sample to the end of its event, which runs with the engine's
@@ -4987,6 +5027,31 @@ static const devui_conn_contract_port_t PUB_PORT = {
     .stored = pub_stored,
 };
 
+static void pub_ready(void)
+{
+    pub.lock = xSemaphoreCreateMutexStatic(&pub.lock_mem);
+    pub.turn = xSemaphoreCreateMutexStatic(&pub.turn_mem);
+#if CONFIG_DEVUI_LOCAL
+    devui_esp_local_lib(DEVUI_LOCAL_R_LIB_CONTRACT, devui_local_contract_gz, devui_local_contract_gz_len,
+                        devui_local_contract_sha256);
+#endif
+}
+
+/* After a publish(), in its task: the event of the sample it made, if it made one ("buffer": "app"). */
+static void pub_tell(void)
+{
+    if (pub.record != NULL) {
+        devui_history_t h = {.record = pub.record,
+                             .len = pub.record_len,
+                             .series = devui_get_u32(pub.record + 4), /* devui_contract.h, the record's format */
+                             .number = devui_get_u32(pub.record + 8)};
+        devui_event_t ev = {.type = DEVUI_EV_HISTORY_SAMPLE, .history = &h};
+        pub.record = NULL;
+        emit_ev(&ev);
+    }
+    pub.telling = false;
+}
+
 /* The first devui_publish, once, whatever the tasks in it: the others wait for it. */
 static bool pub_first(const devui_contract_t *contract)
 {
@@ -5006,15 +5071,11 @@ static bool pub_first(const devui_contract_t *contract)
     if (was == 2u) {
         return true;
     }
-    pub.lock = xSemaphoreCreateMutexStatic(&pub.lock_mem);
-    pub.turn = xSemaphoreCreateMutexStatic(&pub.turn_mem);
-#if CONFIG_DEVUI_LOCAL
-    devui_esp_local_contract_lib(devui_local_contract_gz, devui_local_contract_gz_len, devui_local_contract_sha256);
-#endif
-    ok = devui_conn_contract_init(&pub.k, contract, &PUB_PORT, esp_random(), (uint16_t)esp_random(),
+    pub_ready();
+    ok = devui_conn_contract_init(&pub_k, contract, &PUB_PORT, esp_random(), (uint16_t)esp_random(),
                                   s.conn != NULL ? s.conn->owner_gen : 0u) == DEVUI_OK;
     taskENTER_CRITICAL(&s_lock);
-    s_contract = ok ? &pub.k : NULL;
+    s_contract = ok ? &pub_k : NULL;
     state = ok ? 2u : 0u;
     taskEXIT_CRITICAL(&s_lock);
     return ok;
@@ -5030,7 +5091,7 @@ devui_err_t devui_publish(const devui_contract_t *contract, const void *state)
         return ESP_ERR_INVALID_ARG;
     }
     if (!contract->history_app) {
-        rc = devui_conn_contract_publish(&pub.k, contract, state);
+        rc = devui_conn_contract_publish(&pub_k, contract, state);
         return rc == DEVUI_OK ? ESP_OK : ESP_ERR_INVALID_ARG;
     }
     if (xSemaphoreGetMutexHolder(pub.turn) == xTaskGetCurrentTaskHandle()) {
@@ -5038,16 +5099,8 @@ devui_err_t devui_publish(const devui_contract_t *contract, const void *state)
     }
     (void)xSemaphoreTake(pub.turn, portMAX_DELAY);
     pub.record = NULL;
-    rc = devui_conn_contract_publish(&pub.k, contract, state);
-    if (rc == DEVUI_OK && pub.record != NULL) {
-        devui_history_t h = {.record = pub.record,
-                             .len = pub.record_len,
-                             .series = devui_get_u32(pub.record + 4), /* devui_contract.h, the record's format */
-                             .number = devui_get_u32(pub.record + 8)};
-        devui_event_t ev = {.type = DEVUI_EV_HISTORY_SAMPLE, .history = &h};
-        emit_ev(&ev);
-    }
-    pub.telling = false;
+    rc = devui_conn_contract_publish(&pub_k, contract, state);
+    pub_tell();
     (void)xSemaphoreGive(pub.turn);
     return rc == DEVUI_OK ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
@@ -5061,6 +5114,192 @@ int64_t devui_time_ms(void)
     t = s_time_known ? k_now(NULL) + s_time_offset : 0u;
     taskEXIT_CRITICAL(&s_lock);
     return (int64_t)t;
+}
+
+/* --- a schema of format 2 (contrato-2.md; devui_thing.h, devui_conn_thing.h) ------------------------------------------- *
+ * What the generated header calls, in the program's task; only it does, so a firmware without a schema has none of this. */
+
+#ifndef DEVUI_THING_START /* the Arduino build (devui_esp_arduino.c) goes by DevUI.begin, which has the serial's part */
+#define DEVUI_THING_START devui_start
+/* The project's version (PROJECT_VER of its CMakeLists.txt, version.txt or git describe); "1" is what the ESP-IDF writes
+ * when there is none of them. On the Arduino it would be the core's. */
+static const char *project_version(void)
+{
+    const char *v = esp_app_get_description()->version;
+    return strcmp(v, "1") != 0 ? v : NULL;
+}
+#else
+#define project_version() NULL
+#endif
+
+static struct {
+    devui_thing_t t;
+    const devui_thing_contract_t *c; /* NULL until devui_thing_begin made the engine */
+    StaticSemaphore_t came_mem;
+    SemaphoreHandle_t came; /* given at each request, for devui_thing_wait */
+} thing;
+
+/* The SDK's task: into the core at once, in the room and in the quota of the app's own answers. */
+static int thing_reply(void *ctx, uint32_t conn, uint16_t session, uint32_t id, uint8_t flags, const uint8_t *data, size_t len)
+{
+    const size_t need = len + DEVUI_CONN_TXQ_HDR + VAULT_EXTRA(s.cfg.vault);
+    int rc = DEVUI_ERR_QUOTA;
+#if CONFIG_DEVUI_LOCAL
+    if (session >= DEVUI_SESSION_LOCAL_MIN) {
+        return devui_esp_local_reply(session, conn, id, flags, data, len);
+    }
+#endif
+    if (!pub_tx_take(ctx, need)) {
+        return DEVUI_ERR_QUEUE_FULL;
+    }
+    if (h_quota_take(ctx, len)) {
+        rc = devui_conn_reply(s.conn, conn, session, id, flags, data, len);
+    }
+    pub_tx_done(ctx, need);
+    return rc;
+}
+
+static bool thing_emit(void *ctx, bool cloud, const uint8_t *data, size_t len)
+{
+    size_t used;
+    (void)ctx;
+    taskENTER_CRITICAL(&s_lock);
+    used = s.tx_pending + (cloud ? s.conn->txq_len : 0u);
+    taskEXIT_CRITICAL(&s_lock);
+    if (cloud && devui_conn_thing_fits(used, len + DEVUI_CONN_TXQ_HDR + VAULT_EXTRA(s.cfg.vault)) && devui_send(DEVUI_ALL, data, len, 0) == ESP_OK) {
+        return true; /* the local tabs too */
+    }
+#if CONFIG_DEVUI_LOCAL
+    return devui_esp_local_tabs() > 0 && local_out(EV_LOCAL_SEND, 0, DEVUI_ALL, 0, 0, data, len) == ESP_OK;
+#else
+    return false;
+#endif
+}
+
+static void thing_wake_sdk(void *ctx)
+{
+    ev_t e = {.kind = EV_WAKE};
+    (void)ctx;
+    if (s.q_net != NULL) {
+        (void)xQueueSend(s.q_net, &e, 0); /* the queue that the task sleeps on; full, it is awake already */
+    }
+}
+
+static void thing_wake_program(void *ctx)
+{
+    (void)ctx;
+    (void)xSemaphoreGive(thing.came);
+}
+
+static void thing_published(void *ctx)
+{
+    (void)ctx;
+    pub_tell();
+}
+
+static const devui_thing_port_t THING_PORT = {
+    .contract = {.now_ms = k_now,
+                 .lock = pub_lock,
+                 .unlock = pub_unlock,
+                 .tx_pending = pub_tx_pending,
+                 .tx_take = pub_tx_take,
+                 .tx_done = pub_tx_done,
+#if CONFIG_DEVUI_LOCAL
+                 .local = pub_local,
+#endif
+                 .record = pub_record,
+                 .want = pub_want,
+                 .stored = pub_stored},
+    .reply = thing_reply,
+    .emit = thing_emit,
+    .wake_sdk = thing_wake_sdk,
+    .wake_program = thing_wake_program,
+    .published = thing_published,
+};
+
+int devui_thing_begin(const devui_thing_contract_t *c, const struct devui_thing_options *o)
+{
+    devui_config_t cfg = DEVUI_CONFIG_DEFAULT();
+    if (c == NULL || o == NULL || xPortInIsrContext()) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!devui_thing_abi_ok(o)) { /* a component or a library compiled apart */
+        ESP_LOGE(TAG, "%s", DEVUI_THING_ABI_TEXT);
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s.running) { /* the HELLO that announces the schema may have gone */
+        ESP_LOGE(TAG, "o begin do esquema com o SDK já iniciado: ele substitui o devui_start (e o DevUI.begin), chame só ele");
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (thing.c != c && (thing.c != NULL || s_contract != NULL)) {
+        ESP_LOGE(TAG, "um firmware tem um esquema só, com um objeto só: inclua o .h gerado num arquivo só (ou não junte C e C++ "
+                      "nele), e não use devui_publish com outro contrato");
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (thing.c == NULL) {
+        pub_ready();
+        thing.came = xSemaphoreCreateBinaryStatic(&thing.came_mem);
+#if CONFIG_DEVUI_LOCAL
+        devui_esp_local_lib(DEVUI_LOCAL_R_LIB_THING, devui_local_thing_gz, devui_local_thing_gz_len, devui_local_thing_sha256);
+        devui_esp_local_lib(DEVUI_LOCAL_R_LIB_BIND, devui_local_bind_gz, devui_local_bind_gz_len, devui_local_bind_sha256);
+#endif
+        if (devui_conn_thing_init(&thing.t, c, &THING_PORT, esp_random(), (uint16_t)esp_random(),
+                                  s.conn != NULL ? s.conn->owner_gen : 0u) != DEVUI_OK) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        thing.c = c;
+        s_wipe = devui_conn_thing_wipe;
+        s_contract = &thing.t.k; /* start_conn hands it to the connection, before the HELLO */
+    }
+    if (o->config != NULL) {
+        cfg = *(const devui_config_t *)o->config;
+    }
+    cfg.project_key = o->key != NULL ? o->key : cfg.project_key;
+    cfg.fw_version = devui_thing_version(cfg.fw_version, o, project_version());
+    return DEVUI_THING_START(&cfg);
+}
+
+void devui_thing_loop(const devui_thing_contract_t *c)
+{
+    if (c != NULL && c == thing.c) { /* and not before the begin */
+        (void)devui_conn_thing_loop(&thing.t);
+    }
+}
+
+void devui_thing_wait(const devui_thing_contract_t *c, uint32_t wait_ms)
+{
+    const TickType_t ticks = devui_esp_wait_ticks(wait_ms, configTICK_RATE_HZ);
+    TickType_t start, left = ticks;
+    if (c == NULL || c != thing.c) {
+        vTaskDelay(ticks);
+        return;
+    }
+    if (devui_conn_thing_loop(&thing.t)) {
+        return;
+    }
+    start = xTaskGetTickCount(); /* after the loop: one that takes longer than the wait would leave it nothing to yield */
+    while (xSemaphoreTake(thing.came, left) == pdTRUE) { /* given for a request, or left so by one that a loop served before */
+        if (devui_conn_thing_loop(&thing.t)) {
+            return;
+        }
+        left = xTaskGetTickCount() - start;
+        left = left < ticks ? ticks - left : 0;
+    }
+}
+
+bool devui_thing_emit(const devui_thing_contract_t *c, uint8_t action, const void *params)
+{
+    return c != NULL && c == thing.c && devui_conn_thing_emit(&thing.t, action, params);
+}
+
+bool devui_thing_done(const devui_thing_contract_t *c, uint8_t action, uint16_t answer, const void *returns)
+{
+    return c != NULL && c == thing.c && devui_conn_thing_done(&thing.t, action, answer, returns);
+}
+
+uint32_t devui_thing_now_s(void)
+{
+    return (uint32_t)(k_now(NULL) / 1000u);
 }
 
 /* The engine's own numbers, straight from it: ops->status and ops->flush only take the port's lock, so they are good from

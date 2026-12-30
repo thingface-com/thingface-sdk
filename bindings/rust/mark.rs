@@ -30,7 +30,18 @@ pub const PC_MARK_HEADERS: [&str; 3] = [
     "ports/esp-idf/devui_file/include/devui_file.h",
     "core/include/devui/devui_version.h",
 ];
-/// The header of the SDK's version, in every list of headers.
+/// The headers of the module `thing` of both crates (`devui/src/thing/sys.rs`, contrato-2.md). They are of the core, and
+/// their mark has no version: DEVUI_THING_ABI is theirs.
+#[allow(dead_code)] // each includer uses a part
+pub const THING_MARK_HEADERS: [&str; 3] = [
+    "core/include/devui/devui_thing.h",
+    "core/include/devui/devui_schema.h",
+    "core/include/devui/devui_contract.h",
+];
+/// The line of that file that carries the mark: this, and the fingerprint.
+#[allow(dead_code)] // each includer uses a part
+pub const THING_MARK_PREFIX: &str = "// devui-thing-mark: ";
+/// The header of the SDK's version, in every other list of headers.
 pub const VERSION_HEADER: &str = "core/include/devui/devui_version.h";
 
 /// The line of the generated file that carries the mark.
@@ -183,4 +194,15 @@ pub fn check_mark_of(
         ));
     }
     Ok((version, fingerprint))
+}
+
+/// [`check_mark`] of the module `thing`, whose mark is of the headers only.
+#[allow(dead_code)] // each includer uses a part
+pub fn check_thing_mark(generated: &str, read: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Result<(), String> {
+    let mark = generated.lines().find_map(|l| l.strip_prefix(THING_MARK_PREFIX));
+    let now = headers_fingerprint_of(&THING_MARK_HEADERS, read)?;
+    if mark == Some(now.as_str()) {
+        return Ok(());
+    }
+    Err(format!("it was generated from other headers: its mark says {mark:?}, and the headers now are {now}"))
 }

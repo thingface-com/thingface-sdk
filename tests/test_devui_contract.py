@@ -528,6 +528,7 @@ const devui_contract_t *other(const devui_contract_field_t **fields, void **work
 class ContractApi(http.server.BaseHTTPRequestHandler):
     """The fake routes of the product's contracts: a version is kept for good, the rates are checked by the same rules.
     Like the edge, it refuses Python's User-Agent."""
+    read = staticmethod(dc.normalize)  # what this cloud takes: the `format` 1
 
     def answer(self, status, out, headers=()):
         out = json.dumps(out).encode() if isinstance(out, (dict, list)) else out
@@ -562,18 +563,18 @@ class ContractApi(http.server.BaseHTTPRequestHandler):
             return self.answer(200, {"ok": True})
         if self.command == "PUT":
             try:
-                c = dc.normalize(dc.parse(body))
+                c = self.read(dc.parse(body))
             except dc.ContractError as e:
                 return self.answer(422, {"error": "invalid_contract", "field": e.where, "code": e.code})
             old = srv.contracts.get((name, what))
-            if old and dc.digest(dc.normalize(old)) != dc.digest(c):
+            if old and dc.digest(self.read(old)) != dc.digest(c):
                 return self.answer(409, {"error": "contract_version_taken"})
             srv.contracts[name, what] = json.loads(body)
             return self.answer(200 if old else 201, {"hash": dc.digest(c)})
         if name is None:
             return self.answer(200, {"contracts": [{"name": n, "version": int(v)} for n, v in sorted(srv.contracts)]})
         c = srv.contracts.get((name, what))
-        return self.answer(200, {"name": name, "hash": dc.digest(dc.normalize(c)), "source": c}) if c else self.answer(404, {"error": "not_found"})
+        return self.answer(200, {"name": name, "hash": dc.digest(self.read(c)), "source": c}) if c else self.answer(404, {"error": "not_found"})
 
     do_PUT = do_GET = do_POST = handle_any
 
@@ -581,16 +582,21 @@ class ContractApi(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class Cli(CliBase):
+class CloudBase(CliBase):
+    """CliBase, with the fake API of the contracts."""
+    api_class = ContractApi
+
     def setUp(self):
         super().setUp()
         self.srv.shutdown()
         self.srv.server_close()
-        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ContractApi)
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), self.api_class)
         self.srv.requests, self.srv.reply, self.srv.contracts, self.srv.rates = [], None, {}, []
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.api = f"http://127.0.0.1:{self.srv.server_address[1]}"
 
+
+class Cli(CloudBase):
     def write(self, value, name="c.json"):
         path = os.path.join(self.tmp, name)
         with open(path, "w", encoding="utf-8") as f:

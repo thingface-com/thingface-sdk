@@ -4,7 +4,7 @@
 // ESP-IDF: examples/chamar-outro. ESP32 e ESP8266.
 //
 // Cada aperto do botão (o BOOT/FLASH, GPIO 0) manda {"acao":"pulso","nonce":"<16 hex>"} e imprime o que voltou. Depois
-// de sem_resposta ou offline (a outra placa PODE ter feito) ou de uma chamada que não saiu, o próximo aperto repete o
+// de no_reply ou offline (a outra placa PODE ter feito) ou de uma chamada que não saiu, o próximo aperto repete o
 // mesmo nonce.
 // A placa também atende as chamadas das outras: uma sessão de outro dispositivo recebe {"ok":true}.
 #ifdef ESP8266
@@ -75,7 +75,7 @@ void loop() {
     if (resultado.status == DEVUI_CALL_OK) {
       Serial.printf("%s respondeu: %s\n", APELIDO, resposta);
     } else if (resultado.status == DEVUI_CALL_LIMIT) {
-      Serial.printf("limite: espere %lu ms\n", (unsigned long)resultado.retry_after_ms);
+      Serial.printf("limit: espere %lu ms\n", (unsigned long)resultado.retry_after_ms);
     } else {
       Serial.printf("sem resposta de %s: status %u%s\n", APELIDO, resultado.status,
                     repetir ? " (o próximo aperto repete o nonce)" : "");

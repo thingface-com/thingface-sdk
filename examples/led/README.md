@@ -192,8 +192,8 @@ que cabe na fila de recepção do SDIO.
 ## Pareamento (F1 T2.6)
 
 No limbo (sem dono), o exemplo pede um código ao ficar online (`devui_pair_begin`). O SDK põe o código na serial logo
-que a nuvem confirma que o tem (o `CODE_ACK`), na linha de contrato `devui: pair code` ([Quickstart, a linha do
-código](../../docs/quickstart.md#a-linha-do-código-na-serial)), e o exemplo põe a URL quando a nuvem já mandou a base de
+que a nuvem confirma que o tem (o `CODE_ACK`), na linha de contrato `devui: pair code` ([a linha do
+código](../../docs/exemplo-led.md#a-linha-do-código-na-serial)), e o exemplo põe a URL quando a nuvem já mandou a base de
 pareamento (`PAIR_BASE_URL`, guardada na NVS do SDK):
 
 ```

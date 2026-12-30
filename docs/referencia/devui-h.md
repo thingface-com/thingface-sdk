@@ -134,7 +134,7 @@ Stopped, connecting or online.
 devui_err_t devui_pair_begin(void);
 ```
 
-Pairing (scope §6.11, spec §6.4): a new code of 8 characters (40 bits of the RNG, under the entropy guard of the key; the retries' jitter draws from the common RNG, with no guard), told in DEVUI_EV_PAIR_CODE with its URL, sent to the cloud once online in the limbo and kept alive by the SDK (a new one 10 s before its 10 min end; the same one again on a reconnection with more than 60 s left; after a 4429, more than one a minute, the same one again once the wait passed) until the device is paired. A reboot keeps it too: the code is in the NVS with its end in the cloud's time, and the first connection of the new boot brings it back (the event with what it has left) when it has more than 60 s left, so a link already handed out still pairs. Offline, a code is handed out at once, so it can be shown before connecting: before the boot's first connection, the earlier boot's code when the NVS has one (the event with 600 s, the most it can have; the connection tells it again with what it has left or, with 60 s or less left, puts a new code in its place), else a new one, which stays at the connection. Runs in the SDK's task and waits for it up to 14.5 s (the code's send on a network with no room takes up to 12.5 s). ESP_OK; DEVUI_ERR_HAS_OWNER when the last HELLO_ACK (kept in the NVS, so also one of an earlier boot) said the device has an owner; ESP_ERR_INVALID_STATE when the SDK is stopped or has no entropy source.
+Pairing (scope §6.11, spec §6.4): a new code of 8 characters (40 bits of the RNG, under the entropy guard of the key; the retries' jitter draws from the common RNG, with no guard), told in DEVUI_EV_PAIR_CODE with its URL, sent to the cloud once online in the limbo and kept alive by the SDK (a new one 10 s before its 10 min end; the same one again on a reconnection with more than 60 s left; after a 4429, more than one a minute, the same one again once the wait passed) until the device is paired. A reboot keeps it too: the code is in the NVS with its end in the cloud's time, and the first connection of the new boot brings it back (the event with what it has left) when it has more than 60 s left, so a link already handed out still pairs. Offline, a code is handed out at once, so it can be shown before connecting: before the boot's first connection, the earlier boot's code when the NVS has one (the event with 600 s, the most it can have; the connection tells it again with what it has left or, with 60 s or less left, puts a new code in its place), else a new one, which stays at the connection. Runs in the SDK's task and waits for it up to 14.5 s (the code's send on a network with no room takes up to 12.5 s). ESP_OK; DEVUI_ERR_HAS_OWNER when the last HELLO_ACK (kept in the NVS, so also one of an earlier boot) said the device has an owner; ESP_ERR_INVALID_STATE when the SDK is stopped or has no entropy source. A program with a schema (docs/esquema.md) does not need it, nor any on the Arduino: online with no owner, the SDK asks by itself.
 
 ### 10. `devui_pair_confirm`
 
@@ -212,7 +212,7 @@ Added in F3 (the v1 API grows only by additions).
 devui_err_t devui_session_close(uint16_t session, uint16_t reason);
 ```
 
-The firmware closes a session (F3 B18, decision B9 of 27/10): a person's tab, an API call or a stream of events of the device API (devui_event_t.session_kind, devui_session_info_t.kind). The SDK sends SESSION_CLOSE with reason (a code of the single registry, 1000 to 4999; 0 for none, which the cloud reads as 1000) and forgets the session at once: devui_session_info answers ESP_ERR_NOT_FOUND, its messages still in the SDK's queue (devui_send, devui_reply waiting for credit) are dropped, and DEVUI_EV_SESSION_CLOSE does not come for it (the app asked). To refuse a machine, use 4405: the API call gets 403 proibido, and the stream of events ends with the event closed {"erro":"proibido"} (spec §13e.1). On the ESP32 it goes after what the app queued before it, in order; callable from the callbacks (DEVUI_EV_SESSION_OPEN included). A message of the cloud to it still in flight is dropped, and a devui_send to it afterwards is taken and dropped, as to any session closed (D8: at most once).
+The firmware closes a session (F3 B18, decision B9 of 27/10): a person's tab, an API call or a stream of events of the device API (devui_event_t.session_kind, devui_session_info_t.kind). The SDK sends SESSION_CLOSE with reason (a code of the single registry, 1000 to 4999; 0 for none, which the cloud reads as 1000) and forgets the session at once: devui_session_info answers ESP_ERR_NOT_FOUND, its messages still in the SDK's queue (devui_send, devui_reply waiting for credit) are dropped, and DEVUI_EV_SESSION_CLOSE does not come for it (the app asked). To refuse a machine, use 4405: the API call gets 403 forbidden, and the stream of events ends with the event closed {"error":"forbidden"} (spec §13e.1). On the ESP32 it goes after what the app queued before it, in order; callable from the callbacks (DEVUI_EV_SESSION_OPEN included). A message of the cloud to it still in flight is dropped, and a devui_send to it afterwards is taken and dropped, as to any session closed (D8: at most once).
 
 ```text
   ESP_OK                 closed (on the ESP32: queued for the SDK's task, behind what was queued before)
@@ -231,7 +231,7 @@ Added in F3 (the v1 API grows only by additions).
 devui_err_t devui_call(const char *alias, const void *data, size_t len, uint32_t timeout_ms, void (*cb)(const devui_call_result_t *r, void *ctx), void *ctx);
 ```
 
-Calls another device by the alias of a link its owner made in the portal (the device's page, "Ligar a outro dispositivo"; F3 B18 stage 4, decision D6 of 27/10, spec §13f): data (len bytes, opaque: the callee gets them as a request, DEVUI_REQUEST, in a session of DEVUI_SESSION_DEVICE) goes through this device's own connection, with no second TLS, and cb gets what came, once, in the SDK's task (keep it short, as the other callbacks): the callee's devui_reply, a refusal of the cloud, sem_resposta when nothing came in timeout_ms (0 or above 10,000: 10,000) and a few seconds more, or DEVUI_CALL_NOT_SENT when the connection ended before the call left. At most once (D8): the SDK never repeats it; put a nonce in the data so the callee can tell a repetition, as with the device API. A call waits in the SDK's queue behind what the app queued before it, but takes no credit of the cloud. Callable from any task and from the callbacks (cb included). cb may be NULL (nobody hears the result); ctx goes to it as it is.
+Calls another device by the alias of a link its owner made in the portal (the device's page, "Ligar a outro dispositivo"; F3 B18 stage 4, decision D6 of 27/10, spec §13f): data (len bytes, opaque: the callee gets them as a request, DEVUI_REQUEST, in a session of DEVUI_SESSION_DEVICE) goes through this device's own connection, with no second TLS, and cb gets what came, once, in the SDK's task (keep it short, as the other callbacks): the callee's devui_reply, a refusal of the cloud, no_reply when nothing came in timeout_ms (0 or above 10,000: 10,000) and a few seconds more, or DEVUI_CALL_NOT_SENT when the connection ended before the call left. At most once (D8): the SDK never repeats it; put a nonce in the data so the callee can tell a repetition, as with the device API. A call waits in the SDK's queue behind what the app queued before it, but takes no credit of the cloud. Callable from any task and from the callbacks (cb included). cb may be NULL (nobody hears the result); ctx goes to it as it is.
 
 ```text
   ESP_OK                 taken: cb comes, once
@@ -1069,7 +1069,7 @@ offline: the callee is not connected, or dropped during the call; if it dropped 
 #define DEVUI_CALL_NO_REPLY 2u
 ```
 
-sem_resposta: no answer in time; the callee MAY have acted (do not repeat blindly)
+no_reply: no answer in time; the callee MAY have acted (do not repeat blindly)
 
 ### `DEVUI_CALL_NOT_LINKED`
 
@@ -1077,7 +1077,7 @@ sem_resposta: no answer in time; the callee MAY have acted (do not repeat blindl
 #define DEVUI_CALL_NOT_LINKED 3u
 ```
 
-nao_ligado: no link with this alias on this device (or it has no owner)
+not_linked: no link with this alias on this device (or it has no owner)
 
 ### `DEVUI_CALL_FORBIDDEN`
 
@@ -1085,7 +1085,7 @@ nao_ligado: no link with this alias on this device (or it has no owner)
 #define DEVUI_CALL_FORBIDDEN 4u
 ```
 
-proibido: blocked, the link's role refused, or the callee's firmware refused it
+forbidden: blocked, the link's role refused, or the callee's firmware refused it
 
 ### `DEVUI_CALL_LIMIT`
 
@@ -1093,7 +1093,7 @@ proibido: blocked, the link's role refused, or the callee's firmware refused it
 #define DEVUI_CALL_LIMIT 5u
 ```
 
-limite: 60 calls a minute per link, 4 at once, or a quota; retry_after_ms
+limit: 60 calls a minute per link, 4 at once, or a quota; retry_after_ms
 
 ### `DEVUI_CALL_UNSUPPORTED`
 
@@ -1101,7 +1101,7 @@ limite: 60 calls a minute per link, 4 at once, or a quota; retry_after_ms
 #define DEVUI_CALL_UNSUPPORTED 6u
 ```
 
-firmware_sem_suporte: the callee's SDK takes no call of a device
+unsupported: the callee's SDK takes no call of a device
 
 ### `DEVUI_CALL_BUSY`
 
@@ -1109,7 +1109,7 @@ firmware_sem_suporte: the callee's SDK takes no call of a device
 #define DEVUI_CALL_BUSY 7u
 ```
 
-ocupado: the callee's sessions are full
+busy: the callee's sessions are full
 
 ### `DEVUI_CALL_TOO_LARGE`
 
@@ -1117,7 +1117,7 @@ ocupado: the callee's sessions are full
 #define DEVUI_CALL_TOO_LARGE 8u
 ```
 
-grande_demais: the call or the answer above what the other side takes
+too_large: the call or the answer above what the other side takes
 
 ### `DEVUI_CALL_NOT_SENT`
 

@@ -212,9 +212,16 @@ def main():
         # F2 T12.1: an Arduino twin carries the page and the C files of its ESP-IDF example, byte for byte
         for ex, files in [("Ola", ["web/index.html", "json_campos.c", "json_campos.h"]),
                           ("Formulario", ["web/index.html", "form.c", "form.h", "json_campos.c"]),
-                          ("Painel", ["web/index.html", "amostras.c", "amostras.h", "json_campos.c", "devui_bundle.h"])]:
+                          ("Painel", ["web/index.html", "amostras.c", "amostras.h", "json_campos.c", "devui_bundle.h"]),
+                          ("Casa", ["casa.json", "casa.h", "web/index.html", "web/front.js", "web/casa.js", "web/casa.d.ts",
+                                    "devui_bundle.h"])]:
             check(all(os.path.isfile(os.path.join(lib, "examples", ex, *f.split("/"))) for f in files),
                   f"o exemplo {ex} leva {', '.join(files)}")
+        # and Casa what its schema gives, by the package's own CLI: whoever generates it again gets the same files
+        casa = os.path.join(lib, "examples", "Casa")
+        r = subprocess.run([sys.executable, os.path.join(lib, "extras", "devui", "devui.py"), "schema", "gen", "casa.json", "--c",
+                            "casa.h", "--js", "web/casa.js", "--ts", "web/casa.d.ts", "--check"], cwd=casa, capture_output=True)
+        check(r.returncode == 0, "o casa.h e o casa.js do Casa são os que a CLI do pacote gera")
         with open(os.path.join(lib, "examples", "Ola", "json_campos.c"), "rb") as f:
             with open(os.path.join(ROOT, "examples", "comum", "json_campos.c"), "rb") as g:
                 check(f.read() == g.read(), "o json_campos.c do Ola é o de examples/comum")
@@ -296,6 +303,10 @@ def main():
         owner = devui_trust.load_key(os.path.join(stg, "owner.pub.pem"), "posse")
         check("#define DEVUI_ENDPOINT_OWNER_KEYS_N 1\n" in text and devui_trust.c_bytes(owner) in text,
               "a chave de posse de staging no devui_endpoint_local.h (o ESP8266 a lê dali)")
+        with open(os.path.join(tmp, "test", "ThingFace", "src", "devui_esp8266.cpp"), encoding="utf-8") as f:
+            ours = re.findall(r'(?m)^#include "([^"]+)"', f.read())
+        check(ours[0] == "devui_arduino.h",
+              "o devui_esp8266.cpp lê o endpoint do pacote antes do devui.h; senão o ESP8266 vai à produção")
         check("(endpoint de teste 10.0.0.1:19443)" in log and "DEVUI_ARDUINO_ENDPOINT_PRODUCTION" not in text,
               "outro endpoint é dito de teste")
         pem, keys, _ = gen_of(os.path.join(tmp, "test", "ThingFace"))
@@ -453,6 +464,11 @@ def main():
              '"frameworks": "arduino"', '"frameworks": "espidf"', "frameworks sem arduino"),
             ("o library.json sem o export (o PlatformIO tiraria extras/ e o web/)",
              os.path.join("arduino", "library.json"), '"export": {', '"x-export": {', "sem export.exclude"),
+            ("o library.json sem o passo que gera o código do esquema", os.path.join("arduino", "library.json"),
+             '"extraScript": "extras/devui/devui_schema_pio.py"', '"x": ""', "build.extraScript deve ser"),
+            ("a CLI do passo fora do pacote", os.path.join("tools", "pack_arduino.py"),
+             '    for path in cli_files():\n        copy(', '    for path in cli_files()[:-1]:\n        copy(',
+             "falta extras/devui/devui_schema_pio.py"),
             ("o README fora do pacote", os.path.join("tools", "pack_arduino.py"),
              '    copy(os.path.join(ARDUINO, "README.md"), os.path.join(dest, "README.md"))\n', "",
              "falta README.md"),
@@ -486,6 +502,8 @@ def main():
              '        open(os.path.join(dest, "examples", ex, "partitions.csv"), "a")'
              '.write("x, data, nvs, , 0x1000\\n")\n',
              "partitions.csv difere da tabela do SDK"),
+            ("o código gerado do Casa diferente do que o esquema dá", os.path.join("tools", "pack_arduino.py"),
+             "                f.write(text)\n", "                f.write(text + ' ')\n", "examples/Casa/casa.h: não é o que"),
             ("a cópia de um gêmeo do F2 diferente da do exemplo do ESP-IDF", os.path.join("tools", "pack_arduino.py"),
              "                copy(s, d)\n",
              "                copy(s, d)\n                open(d, 'a').write('/* x */\\n')\n",
@@ -526,7 +544,22 @@ def main():
              'copy(os.path.join(OTA, *rel.split("/")), os.path.join(src, "devui", place))',
              'copy(os.path.join(OTA, *rel.split("/")), os.path.join(src, "devui", place)); '
              'open(os.path.join(src, "devui", place), "a").write("/* x */")',
-             "não é o ports/esp-idf/devui_ota/monocypher/monocypher.c"),
+             "difere do ports/esp-idf/devui_ota/monocypher/monocypher.c em mais que as linhas"),
+            ("um valor de uma tabela do Monocypher trocado no pacote", os.path.join("tools", "pack_arduino.py"),
+             "            f.write(monocypher_swap(rel, data))\n",
+             '            f.write(monocypher_swap(rel, data).replace(b"{{25967493,", b"{{25967494,"))\n',
+             "difere do ports/esp-idf/devui_ota/monocypher/monocypher.c em mais que as linhas"),
+            ("as tabelas do Monocypher na RAM do ESP8266 (o pacote sem as linhas trocadas)",
+             os.path.join("tools", "pack_arduino.py"),
+             "            f.write(monocypher_swap(rel, data))\n", "            f.write(data)\n",
+             "src/devui/monocypher-ed25519.c: as constantes da assinatura ficariam na RAM do ESP8266"),
+            ("o Monocypher do repositório mudado (o do autor é o que vale)",
+             os.path.join("ports", "esp-idf", "devui_ota", "monocypher", "monocypher-ed25519.c"),
+             "0x428a2f98d728ae22", "0x428a2f98d728ae23",
+             "ports/esp-idf/devui_ota/monocypher/monocypher-ed25519.c não é o que o autor publicou"),
+            ("o cabeçalho do atributo fora do pacote (o Monocypher não compilaria)",
+             os.path.join("tools", "pack_arduino.py"), ', "devui_monocypher_flash.h"]', "]",
+             "falta src/devui/devui_monocypher_flash.h"),
             ("o porte do OTA do ESP-IDF como .c (o builder do ESP8266 o compilaria)",
              os.path.join("tools", "pack_arduino.py"), '"devui_ota_esp.c": "devui_ota_esp.c.inc"',
              '"devui_ota_esp.c": "devui_ota_esp.c"', "devui_ota_esp.c como .c"),

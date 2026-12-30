@@ -191,6 +191,8 @@ typedef enum {
     DEVUI_LOCAL_R_ENV,            /* GET /_devui/env: DEVUI_LOCAL_ENV */
     DEVUI_LOCAL_R_LIB,            /* GET /_devui/v1.js: the lib the firmware carries (devui_local_lib.h) */
     DEVUI_LOCAL_R_LIB_CONTRACT,   /* GET /_devui/contract.js: its second file, which a page with a contract imports */
+    DEVUI_LOCAL_R_LIB_THING,      /* GET /_devui/thing.js and bind.js, which one with a schema of format 2 imports: 404 in a */
+    DEVUI_LOCAL_R_LIB_BIND,       /* firmware without one, which does not carry them */
     DEVUI_LOCAL_R_FILE,           /* a file of the bundle: *file says where */
     DEVUI_LOCAL_R_WS,             /* the upgrade to devui-web.1: the port accepts it and calls devui_local_open */
     DEVUI_LOCAL_R_401,            /* no login */
@@ -256,7 +258,7 @@ int devui_local_open(devui_local_t *l, int handle, const char *cookie_header, ui
  * cloud's range never names a local session; the control of T9.2), DEVUI_LOCAL_ERR_FULL, or DEVUI_ERR for a number
  * already open. login: the cookie's 16 B. */
 int devui_local_attach(devui_local_t *l, int handle, uint16_t session, const uint8_t login[16]);
-/* A WebSocket message of a tab. */
+/* A WebSocket message of a tab, in memory of the port's own: a request of a schema is zeroed there (devui_conn_on_message). */
 void devui_local_feed(devui_local_t *l, int handle, const uint8_t *frame, size_t len);
 /* The tab's socket is gone (closed by the browser, by the network, or by a close the module asked for). */
 void devui_local_closed(devui_local_t *l, int handle);

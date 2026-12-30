@@ -1,0 +1,37 @@
+{
+  "format": 2,
+  "name": "tipos",
+  "version": 7,
+  "screen": {"every": "1s"},
+  "fields": [
+    {"name": "int", "type": "bool", "set": "operator", "label": "palavra */ da /* linguagem"},
+    {"name": "modo", "type": "enum", "values": ["auto", "frio", "quente"], "set": "operator"},
+    {"name": "forno.falta", "type": "countdown"},
+    {"name": "i8", "type": "int8", "min": -5, "set": "operator"},
+    {"name": "forno.ligado", "type": "countup"},
+    {"name": "u8", "type": "uint8", "tolerance": 3},
+    {"name": "i16", "type": "int16", "history": true},
+    {"name": "u16", "type": "uint16", "history": "only"},
+    {"name": "i32", "type": "int32", "min": -70000, "max": 70000, "set": "owner", "from": ["people"]},
+    {"name": "u32", "type": "uint32"},
+    {"name": "f", "type": "float", "max": 1.5, "set": "operator", "null": true, "tolerance": 0.5},
+    {"name": "d", "type": "decimal", "decimals": 2, "min": -1.25, "set": "operator", "unit": "m"},
+    {"name": "d32", "type": "decimal32", "decimals": 3, "set": "operator", "null": true},
+    {"name": "rede.nome", "type": "text", "max": 9, "set": "operator"},
+    {"name": "rede.ip", "type": "ipv4", "set": "operator"},
+    {"name": "bruto", "type": "bytes", "max": 5, "set": "operator"}
+  ],
+  "refuse": ["trocados", "bit"],
+  "actions": [
+    {"name": "avisar", "to": ["front"], "params": [{"name": "texto", "type": "text", "max": 20}, {"name": "ip", "type": "ipv4", "optional": true}]},
+    {"name": "round"},
+    {"name": "alarme.salvar", "role": "reader", "once": true, "timeout": "1min", "refuse": ["cheio", "word"],
+     "params": [{"name": "nome", "type": "text", "max": 300}, {"name": "volume", "type": "uint8", "max": 100, "optional": true},
+                {"name": "som", "type": "text", "max": 8, "optional": true}, {"name": "modo", "type": "enum", "values": ["uma", "default"]},
+                {"name": "peso", "type": "decimal32", "decimals": 1, "null": true}, {"name": "chave", "type": "bytes", "max": 3}],
+     "returns": [{"name": "id", "type": "uint16"}, {"name": "modo", "type": "enum", "values": ["uma", "default"]},
+                 {"name": "nota", "type": "text", "max": 6, "optional": true}, {"name": "media", "type": "float"}]},
+    {"name": "alarme.toca", "to": ["board", "front"], "reads": true, "params": [{"name": "id", "type": "uint16", "optional": true}]},
+    {"name": "wifi.default", "role": "owner", "from": ["people"]}
+  ]
+}

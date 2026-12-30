@@ -4,6 +4,7 @@
 # <kind> <name> | <text>
 mod db | pub mod db;
 mod sys | pub mod sys;
+mod thing | pub mod thing;
 use DEVUI_BINDING_HEADERS_SHA256 | pub use sys::DEVUI_BINDING_HEADERS_SHA256;
 use DEVUI_BINDING_SDK_VERSION | pub use sys::DEVUI_BINDING_SDK_VERSION;
 const ALL | pub const ALL: u16 = sys::DEVUI_ALL as u16;
@@ -180,6 +181,7 @@ const CALL_ALIAS_MAX | pub const CALL_ALIAS_MAX: usize = sys::DEVUI_CALL_ALIAS_M
 const CALL_MAX_LEN | pub const CALL_MAX_LEN: usize = sys::DEVUI_CALL_MAX_LEN as usize;
 fn device_id | pub fn device_id() -> Option<String>
 impl Default for Config | impl Default for Config
+impl From<&'static CStr> for Config | impl From<&'static CStr> for Config
 method Message::session | pub fn session(&self) -> u16
 method Message::id | pub fn id(&self) -> u32
 method Message::conn | pub fn conn(&self) -> u32

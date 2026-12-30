@@ -16,6 +16,19 @@ fn main() {
     }
     let generated = std::fs::read_to_string(&sys).unwrap_or_else(|e| panic!("{}: {e}", sys.display()));
     let read = |name: &str| std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"));
+    // the module `thing`, with headers and a mark of its own
+    let thing = root.join("bindings/rust/devui/src/thing/sys.rs");
+    for p in THING_MARK_HEADERS.map(|h| root.join(h)).iter().chain([&thing]) {
+        println!("cargo:rerun-if-changed={}", p.display());
+    }
+    let text = std::fs::read_to_string(&thing).unwrap_or_else(|e| panic!("{}: {e}", thing.display()));
+    if let Err(e) = check_thing_mark(&text, &read) {
+        eprintln!(
+            "devui-pc: {} is stale: {e}.\nRegenerate it: cargo run --manifest-path bindings/rust/gen/Cargo.toml",
+            thing.display()
+        );
+        std::process::exit(1);
+    }
     match check_mark_of(&PC_MARK_HEADERS, &generated, &read) {
         Ok((version, _)) => {
             println!("cargo:sdk_root={}", root.canonicalize().unwrap_or_else(|_| root.clone()).display());
@@ -35,18 +48,17 @@ fn main() {
 fn compile(root: &Path) {
     let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     let mut b = cc::Build::new();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(root.join("core/src"))
-        .expect("core/src of the SDK")
+    let pc = root.join("ports/pc/src");
+    let mut files: Vec<PathBuf> = [root.join("core/src"), pc.clone()]
+        .iter()
+        .flat_map(|d| std::fs::read_dir(d).unwrap_or_else(|e| panic!("{}: {e}", d.display())))
         .filter_map(|e| Some(e.ok()?.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "c"))
         // the firmware update is the board's (devui_ota)
         .filter(|p| !p.ends_with("devui_fw.c") && !p.ends_with("devui_ota_engine.c"))
+        .filter(|p| !p.ends_with(if windows { "os_posix.c" } else { "os_win.c" }))
         .collect();
     files.sort();
-    let pc = root.join("ports/pc/src");
-    for f in ["devui.c", "wire.c", "crypto.c", "page.c", "store.c", if windows { "os_win.c" } else { "os_posix.c" }] {
-        files.push(pc.join(f));
-    }
     b.include(root.join("ports/pc/include")).include(&pc).include(root.join("core/include"));
     b.include(root.join("ports/esp-idf/devui")).include(root.join("ports/esp-idf/devui_file/include"));
     if let Some(inc) = std::env::var_os("DEP_OPENSSL_INCLUDE") {

@@ -4,7 +4,7 @@
  * the board names only the alias. It sends {"acao":"<acao>","nonce":"<16 hex>"} once it comes online and once more at
  * each press of the button, never by itself, and prints what came: the other device's answer, or why there was none.
  *
- * After sem_resposta (no answer in time: the other device MAY have acted) or a call that never left, the next press
+ * After no_reply (no answer in time: the other device MAY have acted) or a call that never left, the next press
  * sends the same nonce, so the other device can tell a repetition from a new order (the gate answers "repetido"); after
  * any other result, the next press draws a new one. The cloud never repeats a call (D8).
  *
@@ -114,7 +114,7 @@ static void on_event(const devui_event_t *ev, void *ctx)
     (void)xQueueSend(queue, &it, 0);
 }
 
-/* One call: a new nonce, or the same one after a result that may have run (sem_resposta) or never left. */
+/* One call: a new nonce, or the same one after a result that may have run (no_reply) or never left. */
 static void call(void)
 {
     char payload[96];
@@ -151,7 +151,7 @@ static void print_result(const item_t *it)
         break;
     case DEVUI_CALL_NO_REPLY:
         repeat_nonce = true;
-        ESP_LOGW(TAG, "sem_resposta: %s pode ter feito; o próximo aperto repete o mesmo nonce", CONFIG_CHAMAR_ALIAS);
+        ESP_LOGW(TAG, "no_reply: %s pode ter feito; o próximo aperto repete o mesmo nonce", CONFIG_CHAMAR_ALIAS);
         break;
     case DEVUI_CALL_NOT_SENT:
         repeat_nonce = true;
@@ -162,21 +162,21 @@ static void print_result(const item_t *it)
         ESP_LOGW(TAG, "offline: %s não está conectado, ou caiu durante a chamada", CONFIG_CHAMAR_ALIAS);
         break;
     case DEVUI_CALL_NOT_LINKED:
-        ESP_LOGW(TAG, "nao_ligado: não há ligação \"%s\" nesta placa (o dono liga na página dela no portal)",
+        ESP_LOGW(TAG, "not_linked: não há ligação \"%s\" nesta placa (o dono liga na página dela no portal)",
                  CONFIG_CHAMAR_ALIAS);
         break;
     case DEVUI_CALL_FORBIDDEN:
-        ESP_LOGW(TAG, "proibido: bloqueio, papel da ligação, ou o firmware de lá recusou");
+        ESP_LOGW(TAG, "forbidden: bloqueio, papel da ligação, ou o firmware de lá recusou");
         break;
     case DEVUI_CALL_LIMIT:
-        ESP_LOGW(TAG, "limite: espere %lu ms antes de chamar de novo", (unsigned long)it->retry_after_ms);
+        ESP_LOGW(TAG, "limit: espere %lu ms antes de chamar de novo", (unsigned long)it->retry_after_ms);
         break;
     case DEVUI_CALL_UNSUPPORTED:
-        ESP_LOGW(TAG, "firmware_sem_suporte: %s roda um SDK anterior à ligação entre dispositivos",
+        ESP_LOGW(TAG, "unsupported: %s roda um SDK anterior à ligação entre dispositivos",
                  CONFIG_CHAMAR_ALIAS);
         break;
-    case DEVUI_CALL_BUSY: ESP_LOGW(TAG, "ocupado: as sessões de %s estão cheias", CONFIG_CHAMAR_ALIAS); break;
-    case DEVUI_CALL_TOO_LARGE: ESP_LOGW(TAG, "grande_demais"); break;
+    case DEVUI_CALL_BUSY: ESP_LOGW(TAG, "busy: as sessões de %s estão cheias", CONFIG_CHAMAR_ALIAS); break;
+    case DEVUI_CALL_TOO_LARGE: ESP_LOGW(TAG, "too_large: a chamada ou a resposta não cabe"); break;
     default:
         ESP_LOGW(TAG, "erro (resultado %u, código %u)", (unsigned)it->result, (unsigned)it->error_code);
         break;

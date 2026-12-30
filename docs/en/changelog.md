@@ -1,4 +1,4 @@
-<!-- pt-BR: 634b6581a172b706 -->
+<!-- pt-BR: e796774c23a0d797 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,49 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.33.0 (30/12/2026), protocol 1.2
+
+- **The schema: you describe the board in a file, and the SDK takes care of the messages.** A small file says what your board has (the temperature, the
+  light that is on) and what it does (open the gate). The board's code and the page's code come out of it. In the program, `thing.light = true` already
+  shows the change on every screen, and a tap on the phone changes the same variable. You build no JSON, read no message and do not choose when to send.
+  - **How to start:** the [LED guide](quickstart.md) goes from the board in its box to the LED lit from the phone, on the Arduino IDE, PlatformIO or ESP-IDF.
+    Then [the schema](esquema.md) shows the rest: numbers, texts, lists, actions with an answer, history and versions. The example
+    [Casa](../examples/casa/README.md) ("House", in Portuguese) is ready to flash, on ESP-IDF and on [Arduino](../arduino/examples/Casa/README.md).
+  - **Where it works:** on the ESP32 family and the ESP8266, in C++ and in C; in Rust, on ESP-IDF; and on a [computer](sdk-de-computador.md).
+  - **Who generates the code:** on PlatformIO and ESP-IDF, the build itself. For the Arduino IDE, the portal: the product's **Schema** tab builds the schema, publishes
+    the page and hands over the files ready. On the terminal, [`devui schema`](cli.md#devui-schema).
+  - **From another system:** the [API](api-de-dispositivos.md) changes values and calls the actions by the names of the schema.
+  - **What does not change:** the board you already have stays as it is, in JSON or with [`devui_publish`](formato-1.md), and its messages are the same, byte for byte.
+    Updating the SDK does not turn the schema on: it only counts when your program uses it. Boards of the three kinds live side by side in one product.
+- **What it costs,** measured by compiling the same program, a house with a temperature, a lamp and a gate, for Arduino:
+
+  | More in this version, for who changes nothing | ESP32 | ESP32-S3 | ESP8266 |
+  |---|---|---|---|
+  | In JSON: flash | 456 B | 412 B | 112 B |
+  | With `devui_publish` (`DevUI.publish`): flash | 1,212 B | 1,116 B | 896 B |
+  | Fixed RAM, in both | 8 B | 8 B | 0 |
+
+  | The same program with the schema, against the one | ESP32 | ESP32-S3 | ESP8266 |
+  |---|---|---|---|
+  | in JSON: flash | 29,836 B | 27,492 B | 30,412 B |
+  | in JSON: fixed RAM | 1,528 B | 1,528 B | 1,184 B |
+  | with `devui_publish`: flash | 10,276 B | 9,704 B | 11,028 B |
+  | with `devui_publish`: fixed RAM | 416 B | 424 B | 232 B |
+
+  Of the RAM above the one in JSON, 512 B are the history's memory, which the program in JSON does not have.
+- **ESP8266 with the remote update: 1,600 B more of free RAM.** The tables that check the firmware's signature were in the RAM; now they stay in the
+  flash. The check takes the same time, the firmware does not grow, and nothing changes in your code. This is for whoever uses
+  [`DevUIOta`](ota.md#esp8266) on the ESP8266; on the other boards, and without it, nothing changes.
+- **Arduino:** compiling with every warning on no longer shows `"/*" within comment` in `devui_wifi_arduino.c`.
+- **ESP8266, with the library packed for another server** (`pack_arduino.py --endpoint`): the board ignored that address and looked for the production cloud. Fixed.
+
+### Documentation
+
+- **New guides:** [From zero to the LED on your phone](quickstart.md) and [The schema](esquema.md). The guide that was in the first one's place became
+  [The LED example on ESP-IDF](exemplo-led.md), with nothing lost, and the contract's became the [reference of format 1](formato-1.md).
+- **The [device API](api-de-dispositivos.md) answers with names in English.** The errors come with the old names beside them, for now; in the list of actions and in the webhooks' body, the change is
+  all at once: [what changes for whoever already uses it](api-de-dispositivos.md#what-changes-for-who-already-uses-it). It belongs to the cloud: the firmware does not change.
 
 ## 1.32.3 (30/12/2026), protocol 1.2
 
@@ -23,11 +66,11 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
   open, and what becomes of a command that was on the way.
 - **The SDK installs by its name on PlatformIO** (`thingface-com/ThingFace`), in the Arduino IDE (`ThingFace`) and on ESP-IDF, without cloning the repository:
   [The Arduino library](arduino.md#installing) and the step by step of [`Hello8266`](../arduino/examples/Hello8266/README.md), in Portuguese.
-  On ESP-IDF, `idf.py add-dependency "thingface/devui"` ([Quickstart](quickstart.md#2-get-the-example)).
-- [The contract](contrato.md) says clearly who reads the history: a guest invited as an administrator does too.
+  On ESP-IDF, `idf.py add-dependency "thingface/devui"` ([Quickstart](exemplo-led.md#2-get-the-example)).
+- [The contract](formato-1.md) says clearly who reads the history: a guest invited as an administrator does too.
 - **The history is now turned on in the portal,** by whoever edits the product, on the "Messages and history" tab. Before, it had to be requested.
 - **Webhook with the history measurements:** when creating a webhook, check "Send the history measurements too", and the cloud sends each
-  measurement as soon as it stores it ([the device API](api-de-dispositivos.md#as-medições-do-histórico)). It belongs to the cloud: the firmware
+  measurement as soon as it stores it ([the device API](api-de-dispositivos.md#the-historys-measurements)). It belongs to the cloud: the firmware
   does not change.
 
 ## 1.32.2 (28/12/2026), protocol 1.2
@@ -50,7 +93,7 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
 
 ## 1.32.0 (28/12/2026), protocol 1.2
 
-- **[The contract of the screen and the history](contrato.md), with `devui_publish`** (`DevUI.publish` on Arduino), on the ESP32, on the ESP8266 and
+- **[The contract of the screen and the history](formato-1.md), with `devui_publish`** (`DevUI.publish` on Arduino), on the ESP32, on the ESP8266 and
   on a computer. The firmware fills a struct, and the SDK sends by itself only what changed, in binary, without the names of the fields. The same
   contract may say which values become **history**: the board keeps the samples until the cloud confirms them. The history only works once the cloud turns
   it on in the product; without that, the screen works and the samples wait. A firmware that does not call `devui_publish` stays the same, in JSON.
@@ -390,14 +433,14 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
   the staging roots). That build is now each example's `sdkconfig.dev`, added after `sdkconfig.defaults`, and it is
   the only one that takes another gateway (`EXAMPLE_GATEWAY_HOST`) and the roots of `main/ca.pem`: in a release
   build, `devui_start` refuses them. The examples' test files (`sdkconfig.test`, `sdkconfig.factory`) bring the
-  development profile with them ([From zero to the LED on the page](quickstart.md#4-build)).
+  development profile with them ([From zero to the LED on the page](exemplo-led.md#4-build)).
 - **Test and measurement tools under new names**: `tools/medicao/`, `tools/teste_serial.py`,
   `tools/hora_local_teste.py` and the `sdkconfig.teste` of the `hora-local` example, whose test lines on the serial
   start with `TESTE`. A script that calls them changes the path; nothing changes in the API nor on the wire.
 
 ### Documentation
 
-- [From zero to the LED on the page](quickstart.md): the guide for the open service, with no invite and no address to
+- [From zero to the LED on the page](exemplo-led.md): the guide for the open service, with no invite and no address to
   set. The step of pointing the example at an environment left, and the ones after it changed their numbers.
 - The SDK's repository is `github.com/thingface-com/thingface-sdk`.
 
@@ -866,7 +909,7 @@ time are grouped by the version of the protocol each one brought.
   (`bundle REJECT, REFUSAL 4: the product serves its interface from the cloud...`) and stays connected, as at every
   `REJECT`; an earlier SDK logs the 4 as a number. For such a product, the firmware may go without an interface (no
   `web/`): the `HELLO` goes without the bundle's fields, and the tabs get the product's publication
-  ([Firmware without an interface](quickstart.md#firmware-without-an-interface)).
+  ([Firmware without an interface](exemplo-led.md#firmware-without-an-interface)).
 
 - **The owner account's time zone and language on the board** (10/11): the `PREFS` frame (0x66) brings the IANA zone,
   its POSIX rule and the owner account's language, and the SDK announces it knows it by bit 7 of `OPTIONS`. Taken, the
@@ -925,7 +968,7 @@ time are grouped by the version of the protocol each one brought.
 
 - **The board answers the device API** (26/10): a server, a script or another board
   sends a message to the device with `POST /v1/devices/{id}/messages`, with an access key the owner creates on their
-  page, and gets the firmware's answer ([Device API](api-de-dispositivos.md), in Portuguese). On the board, each call is
+  page, and gets the firmware's answer ([Device API](api-de-dispositivos.md)). On the board, each call is
   a session of the API kind (`SESSION_KIND` 2), which the SDK opens like a tab's; kind 1 (the tunnel) and the unknown
   ones are still refused with 4400. The SDK announces in the `HELLO` that it answers the API (bit 2 of `OPTIONS`),
   always, with no option for the firmware; the earlier SDK refuses the session, and the cloud answers
@@ -941,7 +984,7 @@ time are grouped by the version of the protocol each one brought.
   with a nickname; the firmware calls by the nickname, with no key and no second TLS connection, and the callback comes
   once, on the SDK's task, with the other board's answer or the reason there was none (`DEVUI_CALL_*`, the names of the
   HTTP API, plus `DEVUI_CALL_NOT_SENT` and `DEVUI_CALL_ERROR`, the SDK's own)
-  ([Linking one device to another](api-de-dispositivos.md#ligar-um-dispositivo-a-outro), in Portuguese). On the wire,
+  ([Linking one device to another](api-de-dispositivos.md#linking-one-device-to-another)). On the wire,
   the frames `CALL` (0x24) and `CALL_REPLY` (0x25). The called board sees a session of the device kind
   (`DEVUI_SESSION_DEVICE`, 3; `SessionKind::Device` in Rust, a new variant of the `#[non_exhaustive]` enum), which the
   new SDK always opens and announces in the `HELLO` (bit 3 of `OPTIONS`); the earlier SDK refuses it, and the caller
@@ -950,7 +993,7 @@ time are grouped by the version of the protocol each one brought.
 
 - **Named actions in the manifest** (27/10): the `acoes.json` beside `web/` (or
   `--acoes`) goes into the bundle's manifest as `acoes`, and the API caller asks for the action by its name
-  (`POST /v1/devices/{id}/actions/{nome}`) ([Named actions](api-de-dispositivos.md#ações-com-nome), in Portuguese).
+  (`POST /v1/devices/{id}/actions/{nome}`) ([Named actions](api-de-dispositivos.md#named-actions)).
   `devui pack`, `devui publish` and `devui_add_bundle` check the list before writing or sending (name, description,
   minimum role, the markers `{{nonce}}` and `{{p:<nome>}}` only as a whole value, typed parameters, up to 32 actions, a
   final payload of up to 4 KB in the worst case, the whole manifest up to 8 KB) and refuse it naming the action and the
@@ -963,7 +1006,7 @@ time are grouped by the version of the protocol each one brought.
   `SESSION_CLOSE` with the reason (a code from 1000 to 4999, or 0 for none) and forgets the session at once, with no
   `DEVUI_EV_SESSION_CLOSE`; what was still in the SDK's queue for it is dropped. With 4405, the firmware's refusal: the
   API's event stream ends with the event `closed` (`{"erro":"proibido"}`) and the call gets `403 proibido`
-  ([Device API](api-de-dispositivos.md#o-que-o-firmware-faz-pelo-fluxo), in Portuguese). It also works for a person's
+  ([Device API](api-de-dispositivos.md#what-the-firmware-does-for-the-stream)). It also works for a person's
   tab. On the ESP32, it goes into the SDK's queue behind what the app put there before (a `devui_reply` to the session
   goes out before the close); on the ESP8266, it goes out before the function returns.
 
@@ -1123,7 +1166,7 @@ time are grouped by the version of the protocol each one brought.
 - **The code's line on the serial**: the SDK, not the example, writes `devui: pair code XXXX-XXXX ttl=NNN` once
   per code valid in the cloud (a new one, a renewed one or one back from the NVS, after it reaches the cloud); it is the
   line the portal reads from the USB. The examples' Portuguese line is gone
-  ([Quickstart](quickstart.md#the-codes-line-on-the-serial)).
+  ([Quickstart](exemplo-led.md#the-codes-line-on-the-serial)).
 - **Improv over BLE** (optional: `sdkconfig.ble` in the LED example, the ESP32 family only): the same core as
   Improv Serial (the Wi-Fi and the redirect URL with the base of the `HELLO_ACK`), and a GATT characteristic of its own
   that gives the current pairing code while the board has no owner; the PC client `tools/improv_ble.py`. It costs

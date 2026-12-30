@@ -176,22 +176,22 @@ class Controls(unittest.TestCase):
         self.fails_with("foo sem ///")
 
     def test_a_broken_link_fails(self):
-        self.edit("docs/quickstart.md", "do SDK (`examples/led`).",
+        self.edit("docs/exemplo-led.md", "do SDK (`examples/led`).",
                   "do SDK ([`examples/led`](../examples/ledd/README.md)).")
-        self.fails_with("docs/quickstart.md:")
+        self.fails_with("docs/exemplo-led.md:")
         self.fails_with("link quebrado: não existe: ../examples/ledd/README.md")
 
     def test_a_broken_anchor_fails(self):
-        self.edit("docs/migracao-da-tabela.md", "(quickstart.md#6-passar-o-wi-fi-e-pegar-o-link-de-pareamento)",
-                  "(quickstart.md#6-passar-o-wifi)")
-        self.fails_with("âncora #6-passar-o-wifi não existe em docs/quickstart.md")
+        self.edit("docs/migracao-da-tabela.md", "(exemplo-led.md#6-passar-o-wi-fi-e-pegar-o-link-de-pareamento)",
+                  "(exemplo-led.md#6-passar-o-wifi)")
+        self.fails_with("âncora #6-passar-o-wifi não existe em docs/exemplo-led.md")
 
     def test_a_broken_anchor_of_the_same_page_fails(self):
-        link = "(#o-firmware-que-não-quer-chamadas-de-máquina)"
+        link = "(#por-que-um-valor-foi-recusado)"
         with open(os.path.join(ROOT, "docs", "api-de-dispositivos.md"), encoding="utf-8") as f:
             line = next(i for i, x in enumerate(f, 1) if link in x)  # the page grows: its line, not a fixed number
-        self.edit("docs/api-de-dispositivos.md", link, "(#o-firmware-que-nao-quer)")
-        self.fails_with(f"docs/api-de-dispositivos.md:{line}: âncora #o-firmware-que-nao-quer não existe nesta página")
+        self.edit("docs/api-de-dispositivos.md", link, "(#por-que-foi-recusado)")
+        self.fails_with(f"docs/api-de-dispositivos.md:{line}: âncora #por-que-foi-recusado não existe nesta página")
 
     def test_a_broken_anchor_of_the_same_english_page_fails(self):
         # the English pages had no link check at all (B18, 26/10): their own anchors, the links to other pages and
@@ -202,12 +202,12 @@ class Controls(unittest.TestCase):
 
     def test_a_broken_anchor_to_an_english_page_fails(self):
         # an English page with an English version links its anchors, not the pt-BR page's
-        link = "quickstart.md#the-codes-line-on-the-serial"
+        link = "exemplo-led.md#the-codes-line-on-the-serial"
         with open(os.path.join(ROOT, "docs", "en", "changelog.md"), encoding="utf-8") as f:
             line = next(i for i, x in enumerate(f, 1) if link in x)  # the changelog grows: its line, not a fixed number
-        self.edit("docs/en/changelog.md", link, "quickstart.md#a-linha-do-código-na-serial")
+        self.edit("docs/en/changelog.md", link, "exemplo-led.md#a-linha-do-código-na-serial")
         self.fails_with(f"docs/en/changelog.md:{line}: âncora #a-linha-do-código-na-serial não existe em "
-                        "docs/en/quickstart.md")
+                        "docs/en/exemplo-led.md")
 
     def test_a_broken_link_of_an_english_page_fails(self):
         # its links go from docs/, as the site renders them (build_en), not from docs/en/
@@ -236,28 +236,28 @@ class Controls(unittest.TestCase):
         # the control of T12.7 (23/10): the quickstart without the step of the Wi-Fi by Improv (the 7 then, the 6 since
         # the step of the test environment left, 14/12), and the link of the migration page to its anchor taken to the
         # page; nothing caught it then
-        self.drop_section("docs/quickstart.md", "## 6. Passar o Wi-Fi", "## 7. Criar a conta")
-        self.edit("docs/migracao-da-tabela.md", "quickstart.md#6-passar-o-wi-fi-e-pegar-o-link-de-pareamento",
-                  "quickstart.md")
+        self.drop_section("docs/exemplo-led.md", "## 6. Passar o Wi-Fi", "## 7. Criar a conta")
+        self.edit("docs/migracao-da-tabela.md", "exemplo-led.md#6-passar-o-wi-fi-e-pegar-o-link-de-pareamento",
+                  "exemplo-led.md")
         # the changelog links a subsection of that step too (T12.9e): taken to the page as well
-        self.edit("docs/changelog.md", "quickstart.md#a-linha-do-código-na-serial", "quickstart.md")
-        out = self.fails_with("docs/quickstart.md:")
+        self.edit("docs/changelog.md", "exemplo-led.md#a-linha-do-código-na-serial", "exemplo-led.md")
+        out = self.fails_with("docs/exemplo-led.md:")
         self.assertNotIn("âncora", out)  # the steps' check alone
         self.assertIn("a seção numerada 7 vem depois da 5", out)
         self.assertIn("cita o passo 6, mas a página não tem a seção 6", out)
 
     def test_a_deleted_step_of_the_english_page_fails(self):
-        self.drop_section("docs/en/quickstart.md", "## 6. Give the Wi-Fi", "## 7. Create the account")
-        out = self.fails_with("docs/en/quickstart.md:")
+        self.drop_section("docs/en/exemplo-led.md", "## 6. Give the Wi-Fi", "## 7. Create the account")
+        out = self.fails_with("docs/en/exemplo-led.md:")
         self.assertIn("a seção numerada 7 vem depois da 5", out)
         self.assertIn("cita o passo 6, mas", out)
 
     def test_a_cited_item_that_does_not_exist_fails(self):
-        self.edit("docs/quickstart.md", "Abra o link do e-mail do passo 7.2", "Abra o link do e-mail do passo 7.7")
+        self.edit("docs/exemplo-led.md", "Abra o link do e-mail do passo 7.2", "Abra o link do e-mail do passo 7.7")
         self.fails_with("cita o passo 7.7, mas a seção 7 não tem o item 7")
 
     def test_a_cited_step_past_the_last_fails(self):
-        self.edit("docs/quickstart.md", "(passos 6 e 7); o dispositivo antigo", "(passos 6 e 11); o dispositivo antigo")
+        self.edit("docs/exemplo-led.md", "(passos 6 e 7); o dispositivo antigo", "(passos 6 e 11); o dispositivo antigo")
         self.fails_with("cita o passo 11, mas a página não tem a seção 11")
 
     def test_a_page_without_numbered_steps_may_cite_another_pages(self):
@@ -342,7 +342,7 @@ class Site(unittest.TestCase):
         self.assertRegex(os.path.relpath(self.tree, self.out).replace(os.sep, "/"), r"^pt-BR/\d+\.\d+$")
         index = read(os.path.join(self.out, "index.html"))
         self.assertIn(f'url={devui_docs.LANG}/{devui_docs.version(ROOT)}/', index)
-        for page in ["quickstart.html", "migracao-da-tabela.html", "exemplos/index.html", "exemplos/ola.html",
+        for page in ["quickstart.html", "esquema.html", "exemplo-led.html", "migracao-da-tabela.html", "exemplos/index.html", "exemplos/ola.html",
                      "exemplos/formulario.html", "exemplos/painel.html", "referencia/devui-h.html",
                      "referencia/rust.html"]:
             self.assertTrue(os.path.isfile(os.path.join(self.tree, page)), page)

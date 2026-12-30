@@ -4,8 +4,9 @@ ThingFace device SDK: a C99 core with a five-interface HAL (transport, storage, 
 port. The firmware opens an outbound WSS connection; the cloud serves the device's web UI behind a login (the one the
 firmware ships or the one published for the product, as the product says) and relays the messages. Scope, decisions and the F0 task list live in the private `thingface-hub` repository.
 
-**Start here:** [`docs/quickstart.md`](docs/quickstart.md) (pt-BR) takes a board from the box to an LED switched from
-its page in the cloud, with the ready LED example (`examples/led`).
+**Start here:** [`docs/quickstart.md`](docs/quickstart.md) (pt-BR) connects a board to the internet and lights its LED
+from a phone, on the Arduino IDE, PlatformIO or ESP-IDF. [`docs/esquema.md`](docs/esquema.md) is the guide of the schema, the file that says what
+the board has, and [`docs/exemplo-led.md`](docs/exemplo-led.md) goes step by step through the ready LED example (`examples/led`).
 
 **Examples** ([`docs/exemplos.md`](docs/exemplos.md)): besides the LED, the F2's Olá (`examples/ola`: the three levels
 of confirmation of the page), Formulário (`examples/formulario`: settings saved in the NVS, the whole form or nothing)
@@ -90,7 +91,7 @@ loopback host); redirects are not followed. The request carries its own User-Age
 refuses Python's default one with 403/1010). Exit codes: 0 published, 1 unexpected answer, 2 usage or a folder the
 packer refuses, 3 no key, 4 key refused (401), 5 bundle refused (413/422), 6 blocked (451), 7 the day's publications
 are over (429, with Retry-After), 8 network, 9 unavailable (503), 10 the cloud takes no OIDC token (404). The
-walkthrough is step 10 of [`docs/quickstart.md`](docs/quickstart.md).
+walkthrough is step 9 of [`docs/exemplo-led.md`](docs/exemplo-led.md).
 
 With no key, a CI publishes with no secret kept (F2 T4.5): `publish` exchanges the CI's OIDC token at
 `POST /v1/products/<project_key>/oidc` for a 15-minute credential of that product. On GitHub Actions

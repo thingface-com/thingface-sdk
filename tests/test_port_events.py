@@ -357,6 +357,21 @@ class ResetOrder(unittest.TestCase):
         self.assertIn("esp_websocket_client_destroy", self.body(src, "client_free"))
 
 
+class Comments(unittest.TestCase):
+    def test_no_comment_opens_inside_another(self):
+        """A path as devui/*.c in a comment is a /* to the compiler, which warns about it in the build of who uses the SDK."""
+        inside = []
+        for folder in ("adapters", "arduino/src", "core", "examples", "ports"):
+            for at, _, names in os.walk(os.path.join(ROOT, folder)):
+                for name in (n for n in names if re.search(r"\.(c|h|cpp|hpp|ino)$", n)):
+                    with open(os.path.join(at, name), encoding="utf-8", errors="replace") as f:
+                        src = f.read()
+                    for m in re.finditer(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', src, re.S):
+                        if m[0].startswith("/*") and "/*" in m[0][2:]:
+                            inside.append("%s:%d" % (name, src.count("\n", 0, m.start()) + 1))
+        self.assertEqual(inside, [])
+
+
 class ReadOnlyReply(ResetOrder):
     """devui_reply_read_only (P91, spec §3.1) is devui_reply with one mark more, in the two boards' ports: one body for
     both, the mark handed to the core with the request's TEXT, and to a local tab never. What the core does with it is

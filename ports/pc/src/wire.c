@@ -32,6 +32,7 @@ struct wire {
     uint8_t *rbuf, *msg;
     size_t rlen, mlen;
     bool in_msg, text;
+    bool wipe;  /* wire_wipe */
     bool first; /* rbuf has what came with the opening, not looked at yet */
 };
 
@@ -60,6 +61,9 @@ static void unref(wire_t *w)
     sk_X509_pop_free(w->roots, X509_free);
     os_waker_close(&w->cancel_wk);
     os_mutex_free(w->mu);
+    if (w->wipe) {
+        OPENSSL_cleanse(w->rbuf, RBUF);
+    }
     free(w->rbuf);
     free(w->msg);
     free(w);
@@ -497,7 +501,16 @@ static int take(wire_t *w, bool (*msg)(void *ctx, const uint8_t *data, size_t le
     }
     memmove(w->rbuf, w->rbuf + at, w->rlen - at);
     w->rlen -= at;
+    if (w->wipe) { /* where the messages were, and where the memmove left a copy of what comes after them */
+        memset(w->rbuf + w->rlen, 0, RBUF - w->rlen);
+        w->wipe = false;
+    }
     return rc;
+}
+
+void wire_wipe(wire_t *w)
+{
+    w->wipe = true;
 }
 
 int wire_read(wire_t *w, bool (*msg)(void *ctx, const uint8_t *data, size_t len), void *ctx, uint16_t *code)

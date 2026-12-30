@@ -32,11 +32,42 @@ target_compile_options(test_pc_os PRIVATE ${DEVUI_WARNINGS})
 add_test(NAME pc_store COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/test_pc_store.py $<TARGET_FILE:test_pc_os>)
 
 # the whole SDK against a cloud of the tests
-add_executable(driver_pc driver_pc.c)
+add_executable(driver_pc driver_pc.c ${PROJECT_SOURCE_DIR}/tests/contract/more_things.c)
+set_target_properties(driver_pc PROPERTIES C_STANDARD 11)
 target_include_directories(driver_pc PRIVATE ${PROJECT_SOURCE_DIR}/tests/contract)
-target_link_libraries(driver_pc PRIVATE devui_pc)
+target_link_libraries(driver_pc PRIVATE devui_pc $<$<BOOL:${UNIX}>:m>)
 target_compile_options(driver_pc PRIVATE ${DEVUI_WARNINGS})
 add_test(NAME pc_sdk COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/test_pc_sdk.py $<TARGET_FILE:driver_pc>)
+# that cloud itself, in what only a board asks of it
+add_test(NAME nuvem COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/test_nuvem.py)
+# and a program with a schema as a person writes one, in each language: the scenarios casa_em_* look for them beside driver_pc
+foreach(t casa_pc_c casa_pc_cpp)
+    if(t STREQUAL "casa_pc_c")
+        add_executable(${t} casa_pc.c)
+        set_target_properties(${t} PROPERTIES C_STANDARD 11)
+        target_compile_options(${t} PRIVATE ${DEVUI_WARNINGS})
+    else()
+        add_executable(${t} casa_pc.cpp)
+        set_target_properties(${t} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+        target_compile_options(${t} PRIVATE $<IF:$<BOOL:${MSVC}>,/W4,-Wall$<SEMICOLON>-Wextra>)
+    endif()
+    target_include_directories(${t} PRIVATE ${PROJECT_SOURCE_DIR}/tests/contract)
+    target_link_libraries(${t} PRIVATE devui_pc $<$<BOOL:${UNIX}>:m>)
+    if(MSVC)
+        target_compile_options(${t} PRIVATE /utf-8)
+    endif()
+    add_dependencies(driver_pc ${t})
+endforeach()
+
+# and in Rust, which builds the SDK by itself (bindings/rust/devui-pc): bindings/rust/casa; skipped (77) with no cargo
+set(devui_rust_env)
+if(WIN32 OR OPENSSL_ROOT_DIR)
+    get_filename_component(devui_openssl "${OPENSSL_INCLUDE_DIR}" DIRECTORY)
+    set(devui_rust_env "OPENSSL_DIR=${devui_openssl}")
+endif()
+add_test(NAME rust_casa COMMAND ${CMAKE_COMMAND} -E env ${devui_rust_env} ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_rust.py
+         ${PROJECT_BINARY_DIR}/tests/cargo casa)
+set_tests_properties(rust_casa PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK devui_cargo)
 
 # the binary contract by its simulator (tools/contract-sim), the samples in a file of the program included
 if(DEVUI_BUILD_CONTRACT_SIM)

@@ -1,4 +1,4 @@
-<!-- pt-BR: 4f543d7ba37403e6 -->
+<!-- pt-BR: 829a92673fcc6c35 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Local mode: the interface on the local network
 
@@ -27,7 +27,7 @@ esp_err_t l = devui_local(); /* ESP_OK also when it already runs */
 same time; the next one gets 503 and tries again.
 
 **In the LED example**, `sdkconfig.localmode` turns the mode on (`CONFIG_EXAMPLE_LOCAL=y`, which turns on
-`CONFIG_DEVUI_LOCAL`). Add it to the command of step 4 of the [quickstart](quickstart.md#4-build), in a new build folder:
+`CONFIG_DEVUI_LOCAL`). Add it to the command of step 4 of the [LED example](exemplo-led.md#4-build), in a new build folder:
 
 ```
 idf.py -B build/esp32 -D IDF_TARGET=esp32 -D SDKCONFIG=build/esp32/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.localmode" build
@@ -60,11 +60,11 @@ The password survives a restart and goes with `devui_factory_reset()`. Five wron
 
 - **The firmware's interface:** the bundle of the configuration (the `web/` folder flashed on the board), never the
   product's publication, which lives in the cloud. A firmware with no `web/` (the recommended one in a product with its
-  interface in the cloud: see [Firmware without an interface](quickstart.md#firmware-without-an-interface)) has no
+  interface in the cloud: see [Firmware without an interface](exemplo-led.md#firmware-without-an-interface)) has no
   interface on the local network: the board answers 404 to the pages. Whoever wants the local mode in such a product
   flashes the `web/` folder in the firmware too.
-- **The lib** (`/_devui/v1.js`), the same as the cloud's, and `/_devui/contract.js`, which it loads in a page with a
-  [contract](contrato.md); a firmware with no contract answers 404 to it. There is no history here: it lives in the cloud.
+- **The lib** (`/_devui/v1.js`), the same as the cloud's, and the parts of it that a page with a [schema](esquema.md) loads; a
+  firmware with no schema (nor `devui_publish`) answers 404 to them. There is no history here: it lives in the cloud.
 - **`/_devui/env`**, with `mode: "local"`, for the interface to know where it runs; it also says the owner account's
   `locale` and `time_zone`, or `null` ([The account's preferences](preferencias.md)).
 

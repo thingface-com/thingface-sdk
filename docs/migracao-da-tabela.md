@@ -46,7 +46,7 @@ antiga. Apague a flash inteira e grave com a tabela nova:
   [`examples/rust/README.md`](../examples/rust/README.md);
 - Arduino: "Erase All Flash Before Sketch Upload" uma vez.
 
-Depois passe o Wi-Fi e pareie de novo (o [quickstart](quickstart.md#6-passar-o-wi-fi-e-pegar-o-link-de-pareamento)
+Depois passe o Wi-Fi e pareie de novo (o [exemplo do LED](exemplo-led.md#6-passar-o-wi-fi-e-pegar-o-link-de-pareamento)
 mostra como), e desvincule o dispositivo antigo no portal (**Dispositivos**): o `device_id` dele não volta a conectar.
 Sem apagar, a `devui` e a `nvs` novas começariam sobre o que a tabela antiga deixou no lugar delas (o fim do `ota_1`
 antigo, a `nvs` antiga cortada em 20 KB).

@@ -242,7 +242,7 @@ void test_app_events()
     g_in_event = inside_sample;
     const ThermostatState s = state_of(21.5f);
     CHECK(Ct::publish(&APP, &s) == ESP_OK && g_seen.size() == 1);
-    const Seen &a = g_seen[0];
+    const Seen a = g_seen[0]; /* a copy: the vector grows below */
     CHECK(a.type == DEVUI_EV_HISTORY_SAMPLE && a.record.size() == DEVUI_HISTORY_RECORD_HEADER + APP.sample_max);
     CHECK(a.h.series == 0x5A5A5A5Au && a.h.series == Ct::k.e.series && a.h.number + 1u == Ct::k.e.next);
     const int16_t t = static_cast<int16_t>(a.record[28] | a.record[29] << 8);

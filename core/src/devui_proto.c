@@ -242,6 +242,8 @@ static const tlv_rule_t tlv_rules[] DEVUI_RODATA = {
     {DEVUI_TLV_WATCH, 1, 0},
     {DEVUI_TLV_WANT_WHOLE, 0, 0},
     {DEVUI_TLV_HISTORY_ACK, 0, DEVUI_HISTORY_ACK_LEN * DEVUI_HISTORY_ACKS_MAX},
+    {DEVUI_TLV_WANT_ACTIONS, 1, 0},
+    {DEVUI_TLV_CONTRACT_FORMAT, 1, 0},
     /* the call of one device to another (F3 B18 stage 4, §13f): an empty alias or one with another byte is the type's
      * rule (rx), as a CALL_ID of 0 */
     {DEVUI_TLV_CALL_ALIAS, 0, DEVUI_CALL_ALIAS_MAX},
@@ -440,7 +442,8 @@ bool devui_tlv_allowed(uint8_t frame_type, uint8_t t)
     case DEVUI_T_PUBLISH_ACK: /* contrato-1.md §5 */
         return t == DEVUI_TLV_HISTORY_ACK || t == DEVUI_TLV_RETRY_AFTER_MS;
     case DEVUI_T_CONTRACT: /* §4 */
-        return in_range(t, DEVUI_TLV_CONTRACT_ID, DEVUI_TLV_WANT_WHOLE);
+        return in_range(t, DEVUI_TLV_CONTRACT_ID, DEVUI_TLV_WANT_WHOLE) || t == DEVUI_TLV_WANT_ACTIONS ||
+               t == DEVUI_TLV_CONTRACT_FORMAT;
     case DEVUI_T_FETCH_WANT: /* §13o.4 */
         return t == DEVUI_TLV_FETCH_ID || t == DEVUI_TLV_OFFSET || t == DEVUI_TLV_CREDIT_BYTES ||
                t == DEVUI_TLV_FETCH_FLAGS;

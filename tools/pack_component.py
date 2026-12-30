@@ -30,15 +30,17 @@ EXTRA = [
     ("core/include", "core/include"),
     ("core/src", "core/src"),
     ("cmake/DevuiBundle.cmake", "cmake/DevuiBundle.cmake"),
+    ("cmake/DevuiSchema.cmake", "cmake/DevuiSchema.cmake"),
     ("cmake/DevuiBuildEpoch.cmake", "cmake/DevuiBuildEpoch.cmake"),
     ("cmake/DevuiTrust.cmake", "cmake/DevuiTrust.cmake"),
-    ("tools/devui_pack.py", "tools/devui_pack.py"),
-    ("tools/devui_sign.py", "tools/devui_sign.py"),  # the packer's --sign-key (F3 T4.2)
     ("tools/devui_trust.py", "tools/devui_trust.py"),
     ("LICENSE", "LICENSE"),
     ("NOTICE", "NOTICE"),
     ("README.md", "README.md"),
 ]
+# the CLI, whole (Python's standard library only), and the step that generates a schema's code in each build with it
+# (cmake/DevuiSchema.cmake; in the Arduino library, arduino/extras/devui_schema_pio.py)
+CLI = ["devui.py", "devui_build.py", "devui_contract.py", "devui_contract_rust.py", "devui_pack.py", "devui_sign.py", "devui_units.py"]
 REPO_BLOB = "https://github.com/thingface-com/thingface-sdk/blob/main/"
 # devui_ota (P87): the component's folder, plus these
 OTA_PORT = os.path.join(ROOT, "ports", "esp-idf", "devui_ota")
@@ -139,7 +141,7 @@ def pack(out):
     if os.path.exists(dest):
         shutil.rmtree(dest)
     shutil.copytree(PORT, dest, ignore=shutil.ignore_patterns(*FORBIDDEN))
-    for src, rel in EXTRA:
+    for src, rel in EXTRA + [(f"tools/{n}", f"tools/{n}") for n in CLI]:
         s = os.path.join(ROOT, src)
         d = os.path.join(dest, rel)
         os.makedirs(os.path.dirname(d), exist_ok=True)
@@ -240,7 +242,7 @@ def package_problems(dest):
         out.append("CMakeLists.txt: nenhum fonte do núcleo achado (o padrão mudou?)")
     for s in srcs + ["core/include/devui/devui_proto.h", "include/devui.h", "devui_esp.c", "Kconfig", "linker.lf",
                      "partitions.csv", "partitions/single-app-2mb.csv", "cmake/DevuiBundle.cmake",
-                     "cmake/DevuiBuildEpoch.cmake", "tools/devui_pack.py", "tools/devui_sign.py",
+                     "cmake/DevuiSchema.cmake", "cmake/DevuiBuildEpoch.cmake", *[f"tools/{n}" for n in CLI],
                      "cmake/DevuiTrust.cmake", "tools/devui_trust.py", "trust/production.sha256",
                      "trust/nonproduction.sha256", "trust/staging/roots.pem", "trust/staging/order-active.pub.pem",
                      "trust/staging/order-backup.pub.pem", "trust/staging/order-continuity.pub.pem",
@@ -259,6 +261,8 @@ def package_problems(dest):
     # the clock floor starts at the build date, checked against the SDK's newest commit (F1 T2.12)
     if 'devui_build_epoch(devui_build_epoch "${sdk}")' not in cmake:
         out.append("CMakeLists.txt: a data do build (o piso de relógio) não passa por devui_build_epoch")
+    if 'include("${sdk}/cmake/DevuiSchema.cmake")' not in cmake:
+        out.append("CMakeLists.txt: o devui_add_schema não chega ao projeto (cmake/DevuiSchema.cmake)")
     # the core is found beside the CMakeLists.txt, never three levels up (outside the package)
     if 'EXISTS "${CMAKE_CURRENT_LIST_DIR}/core/src"' not in cmake:
         out.append("CMakeLists.txt: não procura o núcleo dentro do pacote")

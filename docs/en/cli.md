@@ -1,9 +1,9 @@
-<!-- pt-BR: 1f72c03549893381 -->
+<!-- pt-BR: c9566be1f7211405 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # CLI reference
 
 The SDK's CLI, `tools/devui.py`, packs the interface (the `web/` folder), publishes and unpublishes the product's
-interface, writes the tables of the product's database, checks, generates and registers the contract of the screen and the history, publishes and rolls out the product's firmware (OTA),
+interface, writes the tables of the product's database, checks, generates and registers the schema, publishes and rolls out the product's firmware (OTA),
 pre-registers the board plugged in the cable and makes the signing key. It is Python 3 alone, with the
 standard library: nothing to install (but for `units`, which uses `pyserial`). Each command exits with a code, so a CI decides without reading the message.
 Its messages are in Portuguese.
@@ -14,8 +14,9 @@ python tools/devui.py publish <web folder | bundle.dvu> --project-key pk_... [op
 python tools/devui.py unpublish --project-key pk_... [options]
 python tools/devui.py tables push <tabelas.json> --project-key pk_... [options]
 python tools/devui.py tables get --project-key pk_... [options]
-python tools/devui.py contract check|gen <contract.json> [...] [options]
-python tools/devui.py contract push|get|set ... --project-key pk_... [options]
+python tools/devui.py schema check|gen|next <schema.json> [options]
+python tools/devui.py schema push <schema.json> --project-key pk_... [options]
+python tools/devui.py schema get|set ... --project-key pk_... [options]
 python tools/devui.py firmware publish <app.bin> --chip CHIP --project-key pk_... [options]
 python tools/devui.py firmware releases|rollout|status|pause|resume|complete|advance ... --project-key pk_... [options]
 python tools/devui.py units register --port PORT --project-key pk_... [options]
@@ -26,6 +27,8 @@ python tools/devui.py pubkey <private key file>
 ```
 
 `python tools/devui.py --help`, and `--help` after each command, show the options.
+
+On Arduino and PlatformIO, the CLI comes inside the library, in `extras/devui/devui.py`, with the same commands.
 
 ## The key and the address
 
@@ -45,7 +48,7 @@ argument that looks like a key (or an OIDC token) is refused before anything els
 The key is created in the portal: **Desenvolvedor** ("Developer") > the product > **Chaves de publicação** ("Publishing
 keys"). With a key and a token at once, the key wins; with neither, the command asks GitHub Actions for the token (the
 job needs `permissions: id-token: write`) and exchanges it in the cloud for a credential of 15 minutes of that product
-([Publishing from the CI with no key kept](quickstart.md#publishing-from-the-ci-with-no-key-kept-oidc)). The CLI never
+([Publishing from the CI with no key kept](exemplo-led.md#publishing-from-the-ci-with-no-key-kept-oidc)). The CLI never
 follows a redirect, so the key does not go along.
 
 ## `devui pack`
@@ -67,7 +70,7 @@ python tools/devui.py pack examples/led/web out/
 | `--target CHIP` | the `IDF_TARGET` (`esp32`, `esp32s3`, `esp32c3`...), lower case and with no hyphen, for the size warning; without it, or with a chip never measured, the smallest threshold among the measured chips holds. `ESP32-S3` or `s3` are refused |
 | `--sign-key FILE` | the signing private key (from `devui keygen`): signs the bundle, and the 72 bytes of the signature go in the firmware |
 | `--security-version N` | the security version in the manifest, an integer from 0 to 4294967295: the cloud refuses a signed publication below the highest the product already took |
-| `--acoes FILE` | the named actions, a JSON; without it, the `acoes.json` beside the `web/` folder, if there is one ([Named actions](api-de-dispositivos.md#ações-com-nome), in Portuguese) |
+| `--acoes FILE` | the named actions, a JSON; without it, the `acoes.json` beside the `web/` folder, if there is one ([Named actions](api-de-dispositivos.md#named-actions)) |
 | `--devices FILE` | an app of several boards: the JSON `{"alias": "pk_..."}` with the `project_key` of each alias's product, which goes in the manifest in `devices` (1 to 6 aliases; manifest up to 4096 B). See the [Two boards](../examples/app-duas-placas/README.md) example (in Portuguese) |
 
 The packer refuses what the cloud would refuse: an absolute path outside `/_devui/` in the HTML, the CSS or the JS, an
@@ -86,7 +89,7 @@ the ESP32-C3 and the ESP32-C6, the LED example no longer fits it, and those chip
 
 Publishes the interface for the **product**: it becomes the interface of every device of the product, and no board
 takes it off the air
-([Change the interface without reflashing the board](quickstart.md#9-change-the-interface-without-reflashing-the-board-optional)).
+([Change the interface without reflashing the board](exemplo-led.md#9-change-the-interface-without-reflashing-the-board-optional)).
 It takes the `web/` folder (packed on the spot, as `pack` does) or a `bundle.dvu` already packed.
 
 ```
@@ -188,32 +191,62 @@ table (and its records, in every account): check the list before sending.
 | 9 | the cloud is unavailable now |
 | 10 | the cloud takes no OIDC token |
 
-## `devui contract`
+## `devui schema`
 
-The [binary contract of the screen and the history](contrato.md): checks the file, generates the code of both sides and
-registers it in the product. `check` and `gen` run with no network and no key; the other three take the options of the key and the address.
+The [schema](esquema.md): checks the file, generates the board's code and the page's, and registers the versions in the product. On PlatformIO and
+ESP-IDF the build already generates the code, and for the Arduino IDE the portal does: use these commands to check without building, for the CI and
+to register. `check`, `gen` and `next` run with no network and no key; `push`, `get` and `set` take the options of the key and the address.
 
 ```
-python tools/devui.py contract check thermostat.v1.json thermostat.v2.json
-python tools/devui.py contract gen thermostat.v1.json thermostat.v2.json --c main/thermostat_contract.h --js web/thermostat_contract.js
-python tools/devui.py contract push thermostat.v2.json --project-key pk_... --key-file ~/.devui-chave
-python tools/devui.py contract get --project-key pk_... --key-file ~/.devui-chave
-python tools/devui.py contract set --name thermostat --screen every=5s --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py schema check home.json
+python tools/devui.py schema gen home.json --c home.h --js web/home.js --ts web/home.d.ts
+python tools/devui.py schema push home.json --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py schema next home.json
+python tools/devui.py schema get --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py schema get --name home --version 1 --out esquema/home.v1.json --project-key pk_... --key-file ~/.devui-chave
 ```
 
 | Command | What it does |
 |---|---|
-| `check` | says whether the files are valid, whether the versions go together, and the memory account |
-| `gen` | `--c FILE`: the firmware's header, of the highest version; `--js FILE`: the page's module, with every version; `--check`: writes nothing, and exits with 1 when a file is out of date |
-| `push` | checks here and registers the version, which never changes again |
-| `get` | shows the product's contracts in JSON; with `--name` and `--version`, that version's file |
-| `set` | adjusts the rates with no new firmware: `--screen KEY=VALUE`, `--history KEY=VALUE`, `--device ID` for one board, `--defaults` to go back to the contract |
+| `check` | says whether the schema is valid and, if not, the field and the reason. It shows how much each message takes and for how long the board keeps the history with no internet |
+| `gen` | generates the files asked for (below), with at least one of the options, and shows the memory account |
+| `push` | checks here, registers the version in the product and leaves a copy in `esquema/<name>.v<N>.json`, beside the file. Once registered, it never changes. Repeating the same `push` does nothing |
+| `next` | changes the version number in the file to the next one, and nothing else: it is the first step to change what was already registered |
+| `get` | shows the product's schemas, in JSON; with `--name` and `--version`, that version's file |
+| `set` | changes the rates of a registered schema, with no new firmware (below) |
+
+**The `esquema/` folder** ("schema") keeps the copies of what was already registered: put it in git. You give only the file you edit, and `check`, `gen` and `push` read
+the copies by themselves. It is by them that the page goes on talking to the old boards, and that the CLI refuses to change a version already
+registered. Lost one? Bring it back with `get --out`.
+
+| Option of `gen` | What it generates |
+|---|---|
+| `--c FILE.h` | the board's code, in C and C++, of the highest version |
+| `--rust FILE.rs` | the same, in Rust |
+| `--js FILE.js` | the page's module, with every version |
+| `--ts FILE.d.ts` | the module's types, for the editor to complete the names; beside the `--js` one and with the same name |
+| `--check` | writes nothing: exits with 1 when one of the files is not what the schema gives now. It is for the CI |
+
+| Option of `get` | What it does |
+|---|---|
+| `--name NAME`, `--version N` | one version only; the two go together |
+| `--out FILE` | writes the version to this file, instead of showing it |
+
+| Option of `set` | What it does |
+|---|---|
+| `--name NAME` | the schema to adjust; required |
+| `--screen KEY=VALUE` | `every`, `alive`, `whole` or `idle`; repeat for each one |
+| `--history KEY=VALUE` | `every`, `keep`, `live`, `guest`, `send=now`, `send.time`, `send.samples` or `send.bytes`; repeat for each one |
+| `--device ID` | for this board only; without it, for the whole product |
+| `--defaults` | takes the adjustment out: back to what the schema says |
+
+What goes in `set` is the whole adjustment, not an addition to the one before.
 
 | Code | What happened |
 |---|---|
 | 0 | done |
-| 1 | an answer out of the expected; in `gen --check`, a generated file is out of date |
-| 2 | wrong usage, or the contract breaks a rule (with the field, the reason and the code); nothing was sent nor written |
+| 1 | an answer out of the expected, or the product does not have that version; in `gen --check`, a generated file is out of date; in `push`, the version was registered but its copy could not be written (run it again) |
+| 2 | wrong usage, the schema breaks a rule, or the file changed a version already registered (run `next`); nothing was sent nor written |
 | 3 | no key (nor OIDC token), or the text is not a key; nothing was sent |
 | 4 | key or OIDC token refused; nothing changed |
 | 5 | refused by the cloud, with the reason: the version exists with another content, or the adjustment does not fit; nothing changed |
@@ -221,6 +254,18 @@ python tools/devui.py contract set --name thermostat --screen every=5s --project
 | 8 | network: no connection, a TLS error or a time out |
 | 9 | the cloud is unavailable now |
 | 10 | the cloud takes no OIDC token |
+
+## `devui contract`
+
+The earlier name of `devui schema`. Both take the same commands, and a script that uses `contract` does not need to change. It still serves the
+schema's earlier format (`"format": 1`), for the products that already use it: there is no `next`, `--ts` nor `--rust` there, and each version
+has its own file, all of them given in the command ([the reference of format 1](formato-1.md)).
+
+```
+python tools/devui.py contract check thermostat.v1.json thermostat.v2.json
+python tools/devui.py contract gen thermostat.v1.json thermostat.v2.json --c main/thermostat_contract.h --js web/thermostat_contract.js
+python tools/devui.py contract push thermostat.v2.json --project-key pk_... --key-file ~/.devui-chave
+```
 
 ## `devui firmware`
 
@@ -415,7 +460,7 @@ never over a file that already exists, and leaves it readable only by your user 
 the permissions inherited from the folder by one, yours). Then it shows the fingerprint and the public key, to register
 in the portal (**Desenvolvedor** > the product > **Chaves de assinatura**, "Signing keys"). `pubkey` shows again the
 fingerprint and the public key of a key that already exists. The private key never goes to the cloud
-([Signed interface](quickstart.md#signed-interface)).
+([Signed interface](exemplo-led.md#signed-interface)).
 
 | Code | What happened |
 |---|---|

@@ -18,7 +18,7 @@ texto claro, fora da cifragem de ponta a ponta do modo cofre (decisão 6 da P82)
 
 O exemplo não tem pasta `web/` nem `devui_add_bundle(web)`: é o firmware sem interface, o recomendado para um produto
 com a **Interface** "na nuvem", em que a interface das abas é a publicação do produto e a da placa seria recusada
-(veja "Firmware sem interface" no [quickstart](../../docs/quickstart.md)).
+(veja [Firmware sem interface](../../docs/exemplo-led.md#firmware-sem-interface)).
 
 ## As tabelas do produto
 
@@ -28,7 +28,7 @@ independente das publicações da interface:
 
 - no portal: Desenvolvedor > o produto > a aba **Banco de dados**, onde se criam, mudam e removem tabelas;
 - na CLI do SDK, para quem versiona a declaração junto do código, com a mesma chave de publicação do
-  `devui publish` (passo 10 do [quickstart](../../docs/quickstart.md)):
+  `devui publish` (passo 9 do [exemplo do LED](../../docs/exemplo-led.md)):
 
   ```sh
   python tools/devui.py tables push tabelas.json --project-key pk_... --key-file ~/.devui-chave

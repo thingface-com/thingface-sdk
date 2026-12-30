@@ -10,6 +10,9 @@
 
 #define PSTR(s) (s)
 #define strlen_P(s) strlen(s)
+#ifdef __cplusplus
+extern "C"
+#endif
 void *memcpy_P(void *dst, const void *src, size_t n);
 
 #endif /* DEVUI_TEST_PGMSPACE_H */

@@ -1271,6 +1271,11 @@ class FirmwareTest(CliBase):
         rc, _, err = self.fw("publish", self.write(app_image()), "--chip", "esp32s3", "--notes-file", path)
         self.assertEqual(rc, devui.OK, err)
         self.assertEqual(self.srv.requests[-1]["query"], [("chip", "esp32s3"), ("notes", notes)])
+        # a text file pasted in --notes brings the mark too: the cloud drops it, and it does not count in the ceiling
+        for text, sent in (("\ufeff" + "a" * 2000, [("notes", "a" * 2000)]), ("\ufeff\n", [])):
+            rc, _, err = self.fw("publish", self.write(app_image()), "--chip", "esp32s3", "--notes", text)
+            self.assertEqual(rc, devui.OK, err)
+            self.assertEqual(self.srv.requests[-1]["query"], [("chip", "esp32s3")] + sent)
         # the ceiling: 2000 characters, 1000 emojis (4000 bytes) go; only spaces is no notes
         for text in ("a" * 2000, "\U0001F600" * 1000):
             rc, _, err = self.fw("publish", self.write(app_image()), "--chip", "esp32s3", "--notes", text)
@@ -1954,7 +1959,7 @@ class FirmwareTest(CliBase):
         self.assertIn(f"public const int MaxChars = {devui.FIRMWARE_NOTES_MAX};", notes)
         self.assertIn(f"public const int MaxBytes = {devui.FIRMWARE_NOTES_MAX_BYTES};", notes)
         self.assertIn("if (c is not ('\\n' or '\\t') && (c <= 0x1F || c is >= 0x7F and <= 0x9F))", notes)
-        self.assertIn('.Replace("\\r\\n", "\\n", StringComparison.Ordinal).Replace(\'\\r\', \'\\n\').Trim();', notes)
+        self.assertIn('.Replace("\\r\\n", "\\n", StringComparison.Ordinal).Replace(\'\\r\', \'\\n\').TrimStart(\'\\uFEFF\').Trim();', notes)
         self.assertIn('throw new ApiException(400, "invalid_notes", new SerdeMap', rel)
         self.assertIn(f"public const int MaxImage = 0x{devui.FIRMWARE_MAX:X};", rel)
         self.assertIn('commit: até 64 de [0-9A-Za-z._/-]', rel)

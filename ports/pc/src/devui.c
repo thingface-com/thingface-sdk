@@ -7,6 +7,7 @@
 #include "crypto.h"
 #include "devui/devui_cb.h"
 #include "devui/devui_conn.h"
+#include "devui/devui_conn_thing.h"
 #include "devui/devui_version.h"
 #include "devui_why.h"
 #include "os.h"
@@ -851,6 +852,7 @@ static void l_session(void *ctx, uint16_t session, bool open, const uint8_t *use
     bool known = open;
     (void)ctx;
     devui_conn_contract_local(s.conn, open);
+    devui_conn_contract_local_session(s.conn, session, open, user);
     (void)page_session(session, &conn);
     os_mutex_lock(s.mu);
     for (i = 0; i < DEVUI_LOCAL_TABS_MAX; i++) {
@@ -887,6 +889,9 @@ static void l_data(void *ctx, uint16_t session, uint32_t id, uint8_t flags, uint
     os_mutex_unlock(s.mu);
     if (!open) {
         return; /* closed by the program, the close still on its way to the tab */
+    }
+    if (devui_conn_contract_local_request(s.conn, session, id, flags, conn, data, len)) {
+        return; /* a request of the schema: devui_thing_loop's */
     }
     memset(&m, 0, sizeof m);
     m.session = session;
@@ -1029,6 +1034,7 @@ static void run(node_t *n)
             if (n->kind == N_SESSION_CLOSE) {
                 if (page_close(o->session, o->reason)) {
                     devui_conn_contract_local(s.conn, false);
+                    devui_conn_contract_local_session(s.conn, o->session, false, NULL);
                 }
             } else if (n->kind == N_REPLY) {
                 (void)page_reply(o->session, o->conn, o->id, o->flags, o->data, o->len);
@@ -1119,6 +1125,28 @@ void contract_use(devui_conn_contract_t *k)
     os_mutex_unlock(s.mu);
 }
 
+devui_conn_contract_t *contract_used(void)
+{
+    devui_conn_contract_t *k;
+    os_mutex_lock(s.mu);
+    k = s.contract;
+    os_mutex_unlock(s.mu);
+    return k;
+}
+
+void contract_wake(void)
+{
+    os_wake(&s.wake);
+}
+
+void contract_wipe(void)
+{
+    if (s.wire != NULL) {
+        wire_wipe(s.wire);
+    }
+    page_wipe();
+}
+
 static size_t k_tx_pending(void *ctx)
 {
     size_t n;
@@ -1151,6 +1179,25 @@ static bool k_local(void *ctx, const uint8_t *msg, size_t len, bool state)
 {
     (void)ctx;
     return page_send(DEVUI_ALL, state ? DEVUI_F_STATE : 0u, msg, len) == DEVUI_OK;
+}
+
+static bool h_quota_take(void *ctx, size_t bytes); /* below, with the rest of the start */
+
+int contract_reply(void *ctx, uint32_t conn, uint16_t session, uint32_t id, uint8_t flags, const uint8_t *data, size_t len)
+{
+    const size_t need = len + DEVUI_CONN_TXQ_HDR + sealed();
+    int rc = DEVUI_ERR_QUOTA;
+    if (session >= DEVUI_SESSION_LOCAL_MIN) {
+        return page_reply(session, conn, id, flags, data, len);
+    }
+    if (!k_tx_take(ctx, need)) {
+        return DEVUI_ERR_QUEUE_FULL;
+    }
+    if (h_quota_take(ctx, len)) {
+        rc = devui_conn_reply(s.conn, conn, session, id, flags, data, len);
+    }
+    tx_took(need);
+    return rc;
 }
 
 static void history_push(devui_event_type_t type, const devui_history_t *what)
@@ -2525,8 +2572,9 @@ static bool session_open(uint16_t session) /* under mu */
     return i < SESSIONS;
 }
 
-static devui_err_t queue_out(int kind, uint32_t conn, uint16_t session, uint32_t id, uint8_t flags, const void *data,
-                             size_t len)
+/* here: only to the local page, whatever the connection */
+static devui_err_t queue_to(bool here, int kind, uint32_t conn, uint16_t session, uint32_t id, uint8_t flags, const void *data,
+                            size_t len)
 {
     out_t *o;
     devui_err_t rc;
@@ -2547,7 +2595,7 @@ static devui_err_t queue_out(int kind, uint32_t conn, uint16_t session, uint32_t
         memcpy(o->data, data, len);
     }
     os_mutex_lock(s.mu);
-    o->local = session >= DEVUI_SESSION_LOCAL_MIN ||
+    o->local = here || session >= DEVUI_SESSION_LOCAL_MIN ||
                (kind == N_SEND && session == DEVUI_ALL && s.status != DEVUI_STATUS_ONLINE && any_local());
     if (o->local) { /* no credit nor quota of the cloud: only the room on the way */
         uint32_t tab = 0;
@@ -2591,6 +2639,27 @@ static devui_err_t queue_out(int kind, uint32_t conn, uint16_t session, uint32_t
         free(o);
     }
     return rc;
+}
+
+static devui_err_t queue_out(int kind, uint32_t conn, uint16_t session, uint32_t id, uint8_t flags, const void *data,
+                             size_t len)
+{
+    return queue_to(false, kind, conn, session, id, flags, data, len);
+}
+
+bool contract_send(bool cloud, const uint8_t *data, size_t len)
+{
+    bool here, fits;
+    os_mutex_lock(s.mu);
+    fits = devui_conn_thing_fits(s.tx_pending + s.core_txq, len + DEVUI_CONN_TXQ_HDR + sealed());
+    os_mutex_unlock(s.mu);
+    if (cloud && fits && queue_out(N_SEND, 0, DEVUI_ALL, 0, 0, data, len) == DEVUI_OK) {
+        return true; /* the local tabs too */
+    }
+    os_mutex_lock(s.mu);
+    here = any_local();
+    os_mutex_unlock(s.mu);
+    return here && queue_to(true, N_SEND, 0, DEVUI_ALL, 0, 0, data, len) == DEVUI_OK;
 }
 
 devui_err_t devui_send(uint16_t session, const void *data, size_t len, uint32_t flags)

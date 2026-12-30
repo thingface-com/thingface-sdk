@@ -537,7 +537,7 @@ static void in_data(void)
     CHECK(f.n == 0);
     CHECK(st().next == 2 && st().unsent == 1); /* the sample waits */
     session(2, 0);
-    k.ops->page(&k, 2, true); /* one page, however many times it is told */
+    k.ops->page(&k, 2, true, 0, DEVUI_SESSION_KIND_BROWSER, NULL); /* one page, however many times it is told */
     feed(DEVUI_T_SESSION_CLOSE, 0, 2, cloud_id++, NULL, 0); /* closed by the cloud */
     state.wifi_rssi = -90;
     publish();
@@ -1276,7 +1276,7 @@ static void vault_pages(uint16_t from, uint16_t to)
     for (i = from; i <= to; i++) {
         session(i, 0);
         c->vault.sess[i - 1].state = DEVUI_VAULT_READY;
-        k.ops->page(&k, i, true);
+        k.ops->page(&k, i, true, 0, DEVUI_SESSION_KIND_BROWSER, NULL);
     }
 }
 
@@ -1321,7 +1321,7 @@ static void vault_wide(void)
     CHECK(f.n == 1 && f.sent[0].n == 26 + 15 + 1602);
     f.n = 0;
     vault_pages(2, 4);
-    for (i = 4; i >= 1; i--) { /* the table of docs/contrato.md */
+    for (i = 4; i >= 1; i--) { /* the table of format 1 */
         uint32_t size, room;
         bool blocks;
         (void)devui_conn_contract_room(c, false, 0, &size, &room, &blocks);
@@ -1355,8 +1355,8 @@ static void vault(void)
     for (i = 0; i < 2; i++) { /* the handshake's end, by hand: test_vault has the real one */
         c->vault.sess[i].state = DEVUI_VAULT_READY;
     }
-    k.ops->page(&k, 1, true);
-    k.ops->page(&k, 2, true);
+    k.ops->page(&k, 1, true, 0, DEVUI_SESSION_KIND_BROWSER, NULL);
+    k.ops->page(&k, 2, true, 0, DEVUI_SESSION_KIND_BROWSER, NULL);
     tick(20);
     CHECK(f.n == 2);
     for (i = 0; i < 2; i++) {

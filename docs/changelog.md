@@ -7,6 +7,49 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.33.0 (30/12/2026), protocolo 1.2
+
+- **O esquema: você descreve a placa num arquivo, e o SDK cuida das mensagens.** Um arquivo pequeno diz o que a sua placa tem (a temperatura, a luz
+  acesa) e o que ela faz (abrir o portão). Dele sai o código da placa e o da página. No programa, `thing.luz = true` já mostra a mudança em todas as telas,
+  e um toque no celular muda a mesma variável. Você não monta JSON, não lê mensagem e não escolhe a hora de enviar.
+  - **Como começar:** o [guia do LED](quickstart.md) leva da placa na caixa ao LED aceso pelo celular, no Arduino IDE, no PlatformIO ou no ESP-IDF.
+    Depois, [o esquema](esquema.md) mostra o resto: números, textos, listas, ações com resposta, histórico e versões. O exemplo
+    [Casa](../examples/casa/README.md) está pronto para gravar, no ESP-IDF e no [Arduino](../arduino/examples/Casa/README.md).
+  - **Onde funciona:** na família ESP32 e no ESP8266, em C++ e em C; em Rust, no ESP-IDF; e no [computador](sdk-de-computador.md).
+  - **Quem gera o código:** no PlatformIO e no ESP-IDF, a própria compilação. No Arduino IDE, o portal: a aba **Esquema** do produto monta o esquema, publica a
+    página e entrega os arquivos prontos. No terminal, o [`devui schema`](cli.md#devui-schema).
+  - **De outro sistema:** a [API](api-de-dispositivos.md) muda valores e chama as ações pelos nomes do esquema.
+  - **O que não muda:** a placa que você já tem continua como está, em JSON ou com o [`devui_publish`](formato-1.md), e as mensagens dela são as mesmas, byte a byte.
+    Atualizar o SDK não liga o esquema: ele só vale quando o seu programa o usa. Placas dos três jeitos convivem no mesmo produto.
+- **Quanto custa,** medido compilando o mesmo programa, uma casa com temperatura, lâmpada e portão, para Arduino:
+
+  | A mais nesta versão, para quem não muda nada | ESP32 | ESP32-S3 | ESP8266 |
+  |---|---|---|---|
+  | Em JSON: flash | 456 B | 412 B | 112 B |
+  | Com `devui_publish` (`DevUI.publish`): flash | 1.212 B | 1.116 B | 896 B |
+  | RAM fixa, nos dois | 8 B | 8 B | 0 |
+
+  | O mesmo programa com o esquema, comparado ao | ESP32 | ESP32-S3 | ESP8266 |
+  |---|---|---|---|
+  | feito em JSON: flash | 29.836 B | 27.492 B | 30.412 B |
+  | feito em JSON: RAM fixa | 1.528 B | 1.528 B | 1.184 B |
+  | feito com `devui_publish`: flash | 10.276 B | 9.704 B | 11.028 B |
+  | feito com `devui_publish`: RAM fixa | 416 B | 424 B | 232 B |
+
+  Da RAM a mais sobre o JSON, 512 B são a memória do histórico, que o programa em JSON não tem.
+- **ESP8266 com atualização remota: 1.600 B de RAM livres a mais.** As tabelas que conferem a assinatura do firmware ficavam na RAM; agora ficam na
+  flash. O tempo da conferência é o mesmo, o firmware não cresce, e nada muda no seu código. Vale para quem usa o
+  [`DevUIOta`](ota.md#esp8266) no ESP8266; nas outras placas, e sem ele, nada muda.
+- **Arduino:** compilar com todos os avisos ligados não mostra mais `"/*" within comment` em `devui_wifi_arduino.c`.
+- **ESP8266, com a biblioteca montada para outro servidor** (`pack_arduino.py --endpoint`): a placa ignorava esse endereço e procurava a nuvem de produção. Corrigido.
+
+### Documentação
+
+- **Guias novos:** [Do zero ao LED no celular](quickstart.md) e [O esquema](esquema.md). O guia que estava no lugar do primeiro virou
+  [O exemplo do LED no ESP-IDF](exemplo-led.md), sem perder nada, e o do contrato virou a [referência do formato 1](formato-1.md).
+- **A [API de dispositivos](api-de-dispositivos.md) responde com nomes em inglês.** Os erros vêm com os nomes antigos ao lado, por enquanto; na lista de ações e no corpo dos webhooks, a troca é de uma
+  vez: [o que muda para quem já a usa](api-de-dispositivos.md#o-que-muda-para-quem-já-usa). É da nuvem: o firmware não muda.
+
 ## 1.32.3 (30/12/2026), protocolo 1.2
 
 - **ESP32: uma conexão que fica muda não gasta mais memória.** Quando a nuvem ou a rede paravam de responder sem fechar a conexão, a placa
@@ -21,8 +64,8 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
   interface aberta, e o que acontece com o comando que ficou no caminho.
 - **O SDK se instala pelo nome no PlatformIO** (`thingface-com/ThingFace`), no Arduino IDE (`ThingFace`) e no ESP-IDF, sem clonar o repositório:
   [A biblioteca Arduino](arduino.md#instalar) e o passo a passo do [`Hello8266`](../arduino/examples/Hello8266/README.md). No
-  ESP-IDF, `idf.py add-dependency "thingface/devui"` ([Quickstart](quickstart.md#2-pegar-o-exemplo)).
-- [O contrato](contrato.md) diz com clareza quem lê o histórico: o convidado como administrador também lê.
+  ESP-IDF, `idf.py add-dependency "thingface/devui"` ([Quickstart](exemplo-led.md#2-pegar-o-exemplo)).
+- [O contrato](formato-1.md) diz com clareza quem lê o histórico: o convidado como administrador também lê.
 - **O histórico agora se liga no portal,** por quem edita o produto, na aba "Mensagens e histórico". Antes, era preciso pedir.
 - **Webhook com as medições do histórico:** ao criar um webhook, marque "Mandar também as medições do histórico", e a nuvem manda cada medição
   assim que a guarda ([a API de dispositivos](api-de-dispositivos.md#as-medições-do-histórico)). É da nuvem: o firmware não muda.
@@ -45,7 +88,7 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 
 ## 1.32.0 (28/12/2026), protocolo 1.2
 
-- **[O contrato da tela e do histórico](contrato.md), com `devui_publish`** (`DevUI.publish` no Arduino), no ESP32, no ESP8266 e no
+- **[O contrato da tela e do histórico](formato-1.md), com `devui_publish`** (`DevUI.publish` no Arduino), no ESP32, no ESP8266 e no
   computador. O firmware preenche um struct, e o SDK manda sozinho só o que mudou, em binário, sem os nomes dos campos. O mesmo contrato
   pode dizer quais valores viram **histórico**: a placa guarda as amostras até a nuvem confirmar. O histórico só funciona quando a nuvem o liga no
   produto; sem isso, a tela funciona e as amostras esperam. Um firmware que não chama `devui_publish` segue igual, em JSON.
@@ -374,14 +417,14 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
   staging). Esse build passa a ser o `sdkconfig.dev` de cada exemplo, acrescentado depois do `sdkconfig.defaults`, e é
   o único que aceita outro gateway (`EXAMPLE_GATEWAY_HOST`) e as raízes do `main/ca.pem`: no build de release, o
   `devui_start` os recusa. Os arquivos de teste dos exemplos (`sdkconfig.test`, `sdkconfig.factory`) já trazem o perfil
-  de desenvolvimento ([Do zero ao LED na página](quickstart.md#4-compilar)).
+  de desenvolvimento ([Do zero ao LED na página](exemplo-led.md#4-compilar)).
 - **Ferramentas de teste e de medição com nome novo**: `tools/medicao/`, `tools/teste_serial.py`,
   `tools/hora_local_teste.py` e o `sdkconfig.teste` do exemplo `hora-local`, cujas linhas de teste na serial começam
   por `TESTE`. Quem as chama por roteiro troca o caminho; nada muda na API nem no fio.
 
 ### Documentação
 
-- [Do zero ao LED na página](quickstart.md): o guia para o serviço aberto, sem convite e sem endereço a configurar. O
+- [Do zero ao LED na página](exemplo-led.md): o guia para o serviço aberto, sem convite e sem endereço a configurar. O
   passo de apontar o exemplo para um ambiente saiu, e os seguintes mudaram de número.
 - O repositório do SDK é o `github.com/thingface-com/thingface-sdk`.
 
@@ -835,7 +878,7 @@ tempo estão agrupadas pela versão do protocolo que cada uma trouxe.
   (`DEVUI_REFUSAL_CLOUD_UI`), e o SDK diz na serial por quê (`bundle REJECT, REFUSAL 4: the product serves its
   interface from the cloud...`) e segue conectado, como em todo `REJECT`; um SDK anterior registra o 4 como número.
   Para esse produto, o firmware pode sair sem interface (sem `web/`): o `HELLO` vai sem os campos do bundle, e as abas
-  recebem a publicação do produto ([Firmware sem interface](quickstart.md#firmware-sem-interface)).
+  recebem a publicação do produto ([Firmware sem interface](exemplo-led.md#firmware-sem-interface)).
 
 - **O fuso e o idioma da conta dona na placa** (10/11):
   o quadro `PREFS` (0x66) traz o fuso IANA, a regra POSIX dele e o idioma da conta
@@ -1077,7 +1120,7 @@ tempo estão agrupadas pela versão do protocolo que cada uma trouxe.
 - **Exemplos:** Olá, Formulário e Painel ao vivo, no ESP-IDF e no Arduino; o adaptador do ESPUI (`ThingFaceESPUI`).
 - **Linha do código na serial**: o SDK, e não o exemplo, escreve `devui: pair code XXXX-XXXX ttl=NNN` uma vez
   por código que vale na nuvem (o novo, o renovado ou o que volta da NVS, depois de chegar à nuvem); é a linha que o
-  portal lê pela USB. A linha em português dos exemplos saiu ([Quickstart](quickstart.md#a-linha-do-código-na-serial)).
+  portal lê pela USB. A linha em português dos exemplos saiu ([Quickstart](exemplo-led.md#a-linha-do-código-na-serial)).
 - **Improv pelo BLE** (opcional: `sdkconfig.ble` no exemplo do LED, só na família ESP32): o mesmo núcleo do
   Improv Serial (Wi-Fi e URL de redirecionamento com a base do `HELLO_ACK`), e uma característica GATT própria que dá o
   código de pareamento atual enquanto a placa não tem dono; o cliente de PC `tools/improv_ble.py`. Custa ~99 KB de heap

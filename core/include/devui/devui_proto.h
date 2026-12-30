@@ -66,8 +66,8 @@ extern "C" {
  * after the HELLO_ACK and only for a device whose HELLO set bit 10 of OPTIONS (DEVUI_OPT_CONTRACT); to any other the
  * three are unknown types. PUBLISH goes up (from the cloud: 4400), one whole message of the contract with no TLV, in one
  * frame, with no uplink credit; PUBLISH_ACK comes down (from the device: 4400), with HISTORY_ACK and RETRY_AFTER_MS;
- * CONTRACT goes both ways: up with CONTRACT_ID, HISTORY_BASE and HISTORY_LIMITS, down with CONTRACT_RESULT,
- * CONTRACT_RATES, WATCH and WANT_WHOLE, only what changed. */
+ * CONTRACT goes both ways: up with CONTRACT_ID, HISTORY_BASE, HISTORY_LIMITS and CONTRACT_FORMAT, down with CONTRACT_RESULT,
+ * CONTRACT_RATES, WATCH, WANT_WHOLE and WANT_ACTIONS, only what changed. */
 #define DEVUI_T_PUBLISH 0x2Du
 #define DEVUI_T_PUBLISH_ACK 0x2Eu
 #define DEVUI_T_CONTRACT 0x2Fu
@@ -172,11 +172,11 @@ extern "C" {
 #define DEVUI_TLV_OPTIONS 0x25u
 /* OPTIONS bits the SDK sets by itself (the app's are devui.h's DEVUI_OPT_*): bit 2, the device serves API sessions
  * (SESSION_KIND 2; F3 B18, decision A12 of 26/10: always, in every HELLO but the 1.0 mode's). The cloud opens an API
- * session only on a connection whose HELLO had it, and answers the caller 422 firmware_sem_api otherwise. */
+ * session only on a connection whose HELLO had it, and answers the caller 422 no_api otherwise. */
 #define DEVUI_OPT_API_SESSIONS 0x04u
 /* Bit 3: the device serves the session of another device (SESSION_KIND 3; F3 B18 stage 4, §13f.3, P73, decision D2 of
  * 27/10: always, as bit 2). The cloud opens it only on a connection whose HELLO had it, and answers the caller
- * firmware_sem_suporte otherwise. */
+ * unsupported otherwise. */
 #define DEVUI_OPT_DEVICE_SESSIONS 0x08u
 /* Bit 4, UNPAIR_SIGNED: the device signs its UNPAIR (F3 T4.13, P75, §6.4): the SIGNATURE (0x05, 64 B) over
  * SHA-256("devui.1/unpair\0" || device_id), with the identity key of the HELLO's. Always, as bits 2 and 3 (no option
@@ -303,6 +303,8 @@ extern "C" {
 #define DEVUI_TLV_WATCH 0x8Au           /* u8: 0 nobody watches, 1 somebody */
 #define DEVUI_TLV_WANT_WHOLE 0x8Bu      /* 0 B: send the whole state */
 #define DEVUI_TLV_HISTORY_ACK 0x8Cu     /* 1 to 8 of 13 B: result (u8), series, first, last (u32 each) */
+#define DEVUI_TLV_WANT_ACTIONS 0x8Du    /* u8: 1 somebody gets the board's actions, 0 nobody (contrato-2.md §5) */
+#define DEVUI_TLV_CONTRACT_FORMAT 0x8Eu /* u8: 2, of a schema; not there, the format 1 (contrato-2.md §6) */
 #define DEVUI_CONTRACT_ID_MIN 35u
 #define DEVUI_CONTRACT_ID_MAX 66u
 #define DEVUI_CONTRACT_RATES_LEN 33u
@@ -425,13 +427,13 @@ extern "C" {
  * defect: the SDK hands it to the app as an error with no name. */
 #define DEVUI_CALL_RESULT_OK 0u
 #define DEVUI_CALL_RESULT_OFFLINE 1u      /* the callee is not connected, or dropped during the call (D8 of 27/10) */
-#define DEVUI_CALL_RESULT_NO_REPLY 2u     /* sem_resposta: no REPLY in time, 4408, or a drop after the message left */
-#define DEVUI_CALL_RESULT_NOT_LINKED 3u   /* nao_ligado: no link with this alias on this caller */
-#define DEVUI_CALL_RESULT_FORBIDDEN 4u    /* proibido */
-#define DEVUI_CALL_RESULT_LIMIT 5u        /* limite, with RETRY_AFTER_MS when there is a wait */
-#define DEVUI_CALL_RESULT_UNSUPPORTED 6u  /* firmware_sem_suporte: the callee's SDK serves no SESSION_KIND 3 */
-#define DEVUI_CALL_RESULT_BUSY 7u         /* ocupado: the callee's sessions are full */
-#define DEVUI_CALL_RESULT_TOO_LARGE 8u    /* grande_demais */
+#define DEVUI_CALL_RESULT_NO_REPLY 2u     /* no_reply: no REPLY in time, 4408, or a drop after the message left */
+#define DEVUI_CALL_RESULT_NOT_LINKED 3u   /* not_linked: no link with this alias on this caller */
+#define DEVUI_CALL_RESULT_FORBIDDEN 4u    /* forbidden */
+#define DEVUI_CALL_RESULT_LIMIT 5u        /* limit, with RETRY_AFTER_MS when there is a wait */
+#define DEVUI_CALL_RESULT_UNSUPPORTED 6u  /* unsupported: the callee's SDK serves no SESSION_KIND 3 */
+#define DEVUI_CALL_RESULT_BUSY 7u         /* busy: the callee's sessions are full */
+#define DEVUI_CALL_RESULT_TOO_LARGE 8u    /* too_large */
 /* Is this the alias of a link (§13f.1)? 1 to DEVUI_CALL_ALIAS_MAX bytes of a-z, 0-9 and '-'. */
 bool devui_call_alias_ok(const uint8_t *s, size_t len);
 /* The form of a FETCH_HEADERS (§13o.2): devui_rx checks it on the cloud's side, devui_conn builds it on the device's. */

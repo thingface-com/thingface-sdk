@@ -575,6 +575,15 @@ class Pack(unittest.TestCase):
         for rel in ["index.html", "a/b/c.css", "fonts/x.woff2", "m.webmanifest"]:
             devui_pack.check_path(rel)  # control: these pass
 
+    def test_the_types_beside_a_module_stay_out(self):
+        before = devui_pack.pack(self.web)
+        write(self.web, "casa.d.ts", b"export {};")  # what `devui schema gen --ts` writes in web/
+        write(self.web, "sub/x.d.ts", b"export {};")
+        self.assertEqual(devui_pack.pack(self.web), before)
+        write(self.web, "casa.ts", b"")
+        with self.assertRaises(devui_pack.PackError):
+            devui_pack.pack(self.web)
+
     def test_too_many_files(self):
         # setUp made 3 files: 61 more is exactly the limit of 64, and passes; one more is refused
         for i in range(61):

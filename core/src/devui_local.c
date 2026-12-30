@@ -1,17 +1,22 @@
 /* The local mode, the platform-free part (devui_local.h; F3 T9.1, T9.2; spec §13g, P77). */
 
 #include "devui/devui_local.h"
+#include "devui/devui_rx.h" /* the messages in pieces, and devui_port_realloc */
 
 #include <stdlib.h>
 #include <string.h>
 
 #ifdef DEVUI_PORT_ALLOC
-#include "devui/devui_rx.h"
 #define LOCAL_REALLOC devui_port_realloc
 #define LOCAL_FREE devui_port_free
 #else
 #define LOCAL_REALLOC realloc
 #define LOCAL_FREE free
+#endif
+#if !DEVUI_RX_SECRETS /* devui_rx.h: the profile of a chip that serves no page of its own */
+#define devui_rx_free(flags, msg, len) LOCAL_FREE(msg)
+#define devui_rx_grow(flags, msg, len, n) (uint8_t *)LOCAL_REALLOC(msg, (len) + (n))
+#define devui_rx_took(flags, msg, len, p, n) ((void)0)
 #endif
 
 static const char B32[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; /* Crockford */
@@ -752,6 +757,12 @@ devui_local_route_t devui_local_route(devui_local_t *l, const devui_local_req_t 
     if (strcmp(path, "/_devui/contract.js") == 0) {
         return DEVUI_LOCAL_R_LIB_CONTRACT;
     }
+    if (strcmp(path, "/_devui/thing.js") == 0) {
+        return DEVUI_LOCAL_R_LIB_THING;
+    }
+    if (strcmp(path, "/_devui/bind.js") == 0) {
+        return DEVUI_LOCAL_R_LIB_BIND;
+    }
     if (strncmp(path, "/_devui/", 8) == 0 || strncmp(path, "/.well-known/", 13) == 0 || path[0] != '/' ||
         strstr(path, "..") != NULL) {
         return DEVUI_LOCAL_R_404;
@@ -964,7 +975,7 @@ static void forget(devui_local_t *l, devui_local_tab_t *t)
     l->closed[l->closed_next].session = t->session;
     l->closed[l->closed_next].at = now_ms(l);
     l->closed_next = (uint8_t)((l->closed_next + 1u) % (sizeof l->closed / sizeof l->closed[0]));
-    LOCAL_FREE(t->msg);
+    devui_rx_free(t->msg_flags, t->msg, t->msg_len);
     memset(t, 0, sizeof *t);
 }
 
@@ -1051,6 +1062,15 @@ static void deliver(devui_local_t *l, devui_local_tab_t *t, uint32_t id, uint8_t
     }
 }
 
+/* What there was of a message in pieces goes. */
+static void msg_over(devui_local_tab_t *t)
+{
+    devui_rx_free(t->msg_flags, t->msg, t->msg_len);
+    t->msg = NULL;
+    t->msg_len = 0;
+    t->msg_open = false;
+}
+
 void devui_local_feed(devui_local_t *l, int handle, const uint8_t *frame, size_t len)
 {
     devui_local_tab_t *t = tab_of(l, handle);
@@ -1118,8 +1138,7 @@ void devui_local_feed(devui_local_t *l, int handle, const uint8_t *frame, size_t
     }
     if (t->msg_open && h.id != t->msg_id) {
         /* a new message before the last piece of the one in progress: that one is lost */
-        t->msg_open = false;
-        t->msg_len = 0;
+        msg_over(t);
     }
     if (!t->msg_open && (h.flags & DEVUI_F_MORE) == 0) {
         if (plen > l->cfg.max_rx_msg) {
@@ -1136,17 +1155,15 @@ void devui_local_feed(devui_local_t *l, int handle, const uint8_t *frame, size_t
         t->msg_len = 0;
     }
     if (t->msg_len + plen > l->cfg.max_rx_msg) {
-        t->msg_open = false;
-        t->msg_len = 0;
+        msg_over(t);
         t->msg_drop = (h.flags & DEVUI_F_MORE) != 0;
         send_error(l, t, DEVUI_CODE_TOO_LARGE, h.id);
         return;
     }
     if (plen > 0) {
-        uint8_t *m = (uint8_t *)LOCAL_REALLOC(t->msg, t->msg_len + plen);
+        uint8_t *m = devui_rx_grow(t->msg_flags, t->msg, t->msg_len, plen);
         if (m == NULL) {
-            t->msg_open = false;
-            t->msg_len = 0;
+            msg_over(t);
             t->msg_drop = (h.flags & DEVUI_F_MORE) != 0;
             send_error(l, t, DEVUI_CODE_TOO_LARGE, h.id);
             return;
@@ -1154,6 +1171,7 @@ void devui_local_feed(devui_local_t *l, int handle, const uint8_t *frame, size_t
         t->msg = m;
         memcpy(t->msg + t->msg_len, payload, plen);
         t->msg_len += plen;
+        (void)devui_rx_took(t->msg_flags, m, t->msg_len, payload, plen);
     }
     if ((h.flags & DEVUI_F_MORE) == 0) {
         uint8_t *m = t->msg;
@@ -1163,7 +1181,7 @@ void devui_local_feed(devui_local_t *l, int handle, const uint8_t *frame, size_t
         t->msg_len = 0;
         t->msg_open = false;
         deliver(l, t, h.id, flags, m, n);
-        LOCAL_FREE(m);
+        devui_rx_free(flags, m, n);
     }
 }
 
