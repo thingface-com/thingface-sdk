@@ -337,9 +337,9 @@ A resposta da action não traz o estado nem espera por ele. A nuvem o pede em se
 - **A placa respondeu:** o estado pedido já traz o que a action mudou até a resposta.
 - **Só a entrega foi confirmada** (`202`): a nuvem pede o estado 1 s depois. O que o programa mudar mais tarde não chega sozinho. Numa action demorada, use o
   `"screen": {"idle": ...}` ou abra o fluxo de eventos quando ela já deve ter terminado.
-- **A resposta não chegou** (`424` `no_reply`), numa action ou num `PATCH`: a nuvem também pede o estado 1 s depois, porque a placa pode ter executado. Há
-  dois limites: se a placa caiu depois de receber o pedido, o estado novo pode não vir sozinho; e, se o programa dela ainda está ocupado, o que vem pode ser o
-  de antes.
+- **A resposta não chegou** (`424` `no_reply`), numa action ou num `PATCH`: a nuvem também pede o estado 1 s depois, porque a placa pode ter executado.
+  Se a placa cair antes de mandar o estado, a nuvem o pede quando ela volta, por até 24 h, com o mesmo dono e franquia no mês. Há dois limites: uma atualização da
+  nuvem nesse intervalo pode perder o pedido; e, se o programa dela ainda está ocupado, o que vem pode ser o de antes.
 - **A action só consulta** (`"reads": true`): a nuvem não pede nada.
 
 ## Os eventos ao vivo (SSE)

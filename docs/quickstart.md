@@ -286,6 +286,9 @@ Em **Dispositivos**, toque no nome da placa. A sua página abre, com a chave **A
 
 Desligue o Wi-Fi do celular e tente pela rede móvel: funciona igual. Abra a mesma página no computador: as duas telas mudam juntas.
 
+**No Arduino IDE,** o portal também mostra o que a placa manda, sem a sua página: em <https://console.thingface.com>, abra o produto, a aba **Esquema**, o esquema `luz` e,
+nele, a aba **Testar**. Se o valor muda ali e não na página, o que falta acertar está na página.
+
 **Pronto.** A placa está na internet, com a sua página, atrás do seu login.
 
 ## 7. Um botão na placa também acende

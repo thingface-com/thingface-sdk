@@ -1,4 +1,4 @@
-<!-- pt-BR: 5ba7c35fd5035bc3 -->
+<!-- pt-BR: 5b547d630d23d597 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # Device API: driving a board over HTTP
 
@@ -339,9 +339,9 @@ The action's answer neither brings the state nor waits for it. The cloud asks fo
 - **The board answered:** the state asked for already brings what the action changed up to the answer.
 - **Only the delivery was confirmed** (`202`): the cloud asks for the state 1 s later. What the program changes after that does not arrive by itself. On a long action, use
   `"screen": {"idle": ...}` or open the event stream when it should have ended already.
-- **The answer did not arrive** (`424` `no_reply`), on an action or on a `PATCH`: the cloud also asks for the state 1 s later, because the board may have run it. There are
-  two limits: if the board dropped after receiving the request, the new state may not come by itself; and, if its program is still busy, what comes may be the one
-  from before.
+- **The answer did not arrive** (`424` `no_reply`), on an action or on a `PATCH`: the cloud also asks for the state 1 s later, because the board may have run it.
+  If the board drops before sending the state, the cloud asks for it when the board is back, for up to 24 h, with the same owner and allowance left in the month. There
+  are two limits: an update of the cloud in between may lose the request; and, if its program is still busy, what comes may be the one from before.
 - **The action only consults** (`"reads": true`): the cloud asks for nothing.
 
 ## The live events (SSE)

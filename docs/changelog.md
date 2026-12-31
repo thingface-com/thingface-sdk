@@ -7,6 +7,14 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## Ainda sem versão
+
+### Documentação
+
+- **Prove uma action sem escrever a página:** os guias do [LED](quickstart.md#6-acender-o-led-pelo-celular) e do [esquema](esquema.md#responder) mostram a aba **Testar** do portal, que mostra o estado ao vivo e
+  chama as actions numa placa sua.
+- **[Depois de uma action](api-de-dispositivos.md#depois-de-uma-action), na API:** se a placa cair antes de mandar o estado, a nuvem o pede quando ela volta. O guia diz até quando e com quais limites.
+
 ## 1.34.0 (30/12/2026), protocolo 1.2
 
 - **Quem usa Rust no ESP-IDF com a 1.33.0 precisa atualizar.** Com a configuração padrão, a placa não conectava: o build de release, que é o normal,

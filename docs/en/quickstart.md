@@ -1,4 +1,4 @@
-<!-- pt-BR: 7371f936fd917678 -->
+<!-- pt-BR: 658d711f93762b33 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # From zero to the LED on your phone
 
@@ -287,6 +287,9 @@ In **Devices**, tap the board's name. Your page opens, with the **Turn on** swit
 **Now: on**.
 
 Turn off your phone's Wi-Fi and try over the mobile network: it works the same. Open the same page on the computer: both screens change together.
+
+**In the Arduino IDE,** the portal also shows what the board sends, without your page: at <https://console.thingface.com>, open the product, the **Schema** tab, the schema `light` and,
+in it, the **Test** tab. If the value changes there and not on the page, what is left to fix is in the page.
 
 **Done.** The board is on the internet, with your page, behind your login.
 

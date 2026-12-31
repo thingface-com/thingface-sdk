@@ -291,7 +291,7 @@ thing.lampada.intensidade = 0;         // no setup: certo
 | `"returns"` | os valores que a placa devolve | nenhum |
 | `"timeout"` | quanto esperar a resposta, de `1s` a `10min` | `10s` |
 | `"once": true` | repetir o mesmo pedido não faz de novo | faz de novo |
-| `"reads": true` | só consulta: não entra no registro de atividade. Não combina com `"once"` | entra |
+| `"reads": true` | só consulta: a chamada pela API não entra no registro de atividade. Não combina com `"once"` | entra |
 | `"from": ["people"]` | só uma pessoa chama, nunca um sistema pela API | os dois |
 
 Um parâmetro ou um retorno pode ter `"optional": true`, e um texto ali vai até 1.000 bytes.
@@ -311,6 +311,9 @@ thing.on.portao.abrir = [](auto& p) {
 - **Quem pediu** está em `p.role` (`tf::OWNER`, `tf::OPERATOR` ou `tf::READER`), `p.from` (`tf::PEOPLE` ou `tf::API`) e `p.who`, um código
   que identifica a pessoa sem dizer quem ela é, ou um texto vazio quando não há pessoa.
 - **Parâmetro opcional:** `if (p.volume) tocar(p.volume.value);`, ou `p.volume.value_or(50)`.
+
+**Para provar uma action sem escrever a página,** use o portal: no [console](https://console.thingface.com), abra o seu produto, a aba **Esquema**, o esquema e, nele,
+a aba **Testar**. Ela mostra o estado ao vivo e chama as actions numa placa pareada na sua conta. A placa executa de verdade.
 
 ### Devolver um valor
 

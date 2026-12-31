@@ -1,4 +1,4 @@
-<!-- pt-BR: c1fe8a65cfc9dab0 -->
+<!-- pt-BR: 47c5e617982bf580 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The schema: what your board has and what it does
 
@@ -293,7 +293,7 @@ thing.lamp.brightness = 0;             // in setup: right
 | `"returns"` | the values the board gives back | none |
 | `"timeout"` | how long to wait for the answer, from `1s` to `10min` | `10s` |
 | `"once": true` | repeating the same request does not do it again | it does it again |
-| `"reads": true` | it only consults: it does not go to the activity log. It does not combine with `"once"` | it goes |
+| `"reads": true` | it only consults: the call through the API does not go to the activity log. It does not combine with `"once"` | it goes |
 | `"from": ["people"]` | only a person calls it, never a system through the API | both |
 
 A parameter or a return may have `"optional": true`, and a text there goes up to 1,000 bytes.
@@ -313,6 +313,9 @@ thing.on.gate.open = [](auto& p) {
 - **Who asked** is in `p.role` (`tf::OWNER`, `tf::OPERATOR` or `tf::READER`), `p.from` (`tf::PEOPLE` or `tf::API`) and `p.who`, a code
   that identifies the person without saying who they are, or an empty text when there is no person.
 - **An optional parameter:** `if (p.volume) play(p.volume.value);`, or `p.volume.value_or(50)`.
+
+**To try an action without writing the page,** use the portal: in the [console](https://console.thingface.com), open your product, the **Schema** tab, the schema and, in it,
+the **Test** tab. It shows the state live and calls the actions on a board paired to your account. The board really runs them.
 
 ### Giving a value back
 

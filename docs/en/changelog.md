@@ -1,4 +1,4 @@
-<!-- pt-BR: aef56af3a3b2b37b -->
+<!-- pt-BR: 00d3705b2b9ebb36 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,14 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## Not versioned yet
+
+### Documentation
+
+- **Try an action without writing the page:** the guides for the [LED](quickstart.md#6-light-the-led-from-your-phone) and for the [schema](esquema.md#answering) show the portal's **Test** tab, which shows the state live and
+  calls the actions on a board of yours.
+- **[After an action](api-de-dispositivos.md#after-an-action), in the API:** if the board drops before sending the state, the cloud asks for it when the board is back. The guide says until when and with which limits.
 
 ## 1.34.0 (30/12/2026), protocol 1.2
 
