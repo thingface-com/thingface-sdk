@@ -31,8 +31,6 @@ bool page_running(void);
 /* A file of the lib that only the page of some programs imports (devui_local.h's DEVUI_LOCAL_R_LIB_THING, _BIND), from now on:
  * 404 without it. Constants; sha256 in hex. Before page_start, or in the SDK's thread. */
 void page_lib(int which, const uint8_t *gz, size_t len, const char *sha256);
-/* Inside `data`: what came from the tab is zeroed too once it returns, as wire_wipe. */
-void page_wipe(void);
 size_t page_tabs(void);
 size_t page_waits(os_wait_t *w); /* what to wait for: up to PAGE_WAITS */
 void page_step(const os_wait_t *w, size_t n);

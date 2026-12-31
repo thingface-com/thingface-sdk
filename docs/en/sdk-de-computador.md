@@ -1,4 +1,4 @@
-<!-- pt-BR: d0b8b208097f1eca -->
+<!-- pt-BR: c1aa0e932bde02b7 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The SDK on a computer (Linux and Windows)
 
@@ -139,6 +139,9 @@ wait for the other for ever.
 `devui_send` copies to a queue and returns at once. With the queue full, it answers `DEVUI_E_NO_MEM`: wait for
 `DEVUI_EV_TX_READY` and send again. Send when the value changes, not at every turn of the loop: a full queue refuses your
 answers too, and the page gets the same values over and over.
+
+`DEVUI_OK` means the message entered the queue, not that it arrived: delivery is at most once. If the connection drops, what was in the
+queue or on its way is lost, and the SDK does not send it again. On `DEVUI_EV_ONLINE`, send the current state.
 
 ## What differs from a board
 

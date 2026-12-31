@@ -1,4 +1,4 @@
-<!-- pt-BR: 00d3705b2b9ebb36 -->
+<!-- pt-BR: 6009980e84cc52e3 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -9,13 +9,56 @@ board sends the version in the `HELLO`, and the portal shows it in the device's 
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
 
-## Not versioned yet
+## 1.35.0 (31/12/2026), protocol 1.2
+
+- **Direct channel: closing a connection with data still to send no longer risks bringing the program down.** If the connection closed while the WebRTC library was still counting what was left
+  to go, as on a slow network, in a cancelled transfer or when the page connected again, a piece of memory already freed could be used, and the program could crash. It is rare, and
+  nothing changes in your code. This is for programs in C, C++ and Rust that use the direct channel, on Linux and on Windows, since the first version with it. Boards were not affected.
+- **SDK for computers, for whoever runs the repository's tests:** the length of the tests with random data no longer changes when the computer's clock is set in the middle.
+- **The password in a message that was not served is erased too, on boards and on a computer.** 1.34.0 erased the password an action of the [schema](esquema.md) received and served. But when the SDK
+  discarded the message, a copy could stay in the connection's memory. Now it is erased too. Nothing changes in your code. Where it could stay:
+  - **On a computer:** the page's session had already closed, the message came as text, which the SDK refuses, or the connection dropped in the middle of it.
+  - **On the ESP8266:** the page's session had already closed.
+  - **On the ESP32 family, in ESP-IDF, Arduino and Rust:** the message came as text, was over the maximum size, or there was no memory to receive it.
+  - **What the SDK erases, and what it does not:** it erases the copies it makes of the password that arrives in an action. It does not erase a copy your program keeps, nor the messages your
+    program reads by itself. And the device's key stays in memory while the SDK runs, because it uses it to connect.
+- **ESP32-C3: the Wi-Fi password no longer stays on the stack after its use.** [Wi-Fi from a phone](wifi-pelo-celular.md) and Improv over the serial already asked for those copies to be erased, but the compiler
+  removed part of the erasing, since nothing would read that memory again. Now the compiler keeps it. The other RISC-V chips, such as the ESP32-C6, use the same code and get the same fix; on the ESP32-S3
+  the erasing was already in the program. In Improv over serial, on every chip, the last packet received is now erased too. The chip's Wi-Fi keeps its own password, to connect again.
+- **Computer, on Linux: a slow network no longer drops the connection of a program that sends a lot.** The system let up to 4 MB wait in the socket and only took more data after a third
+  of it had left. On a slow network that could take more than 10 s, and the SDK ended the connection as a stalled send, with it still moving. Now about 16 KB wait there, and a drop loses
+  less of what had been accepted. The ThingFace cloud already limits the messages on their way to 16 KB, and with it the case is rare. Boards do not change. Sending
+  files uses the same limit. On a network of a few KB/s, the connection may still end this way.
+- **The board uses the phone's features:** it sends notices and alerts, and sets alarms that ring even with the board off. This is for the ESP32, the ESP8266, the
+  computer and Rust. The product has to declare the feature, and the person has to allow it in the app. While the cloud does not have these features,
+  `devui_notify` answers `ESP_ERR_NOT_SUPPORTED`, and the list of alarms comes back with `DEVUI_DB_INVALID`. The guide is [Phone features](recursos-do-celular.md).
+  They are not in the Google Play app yet: they get to the phones in a coming version of it.
+  - **`devui_notify(text, kind, level, route)`** sends a notice (`DEVUI_NOTICE`) or an alert (`DEVUI_ALERT`), even with nobody with the UI
+    open. It goes at most once, and nothing is kept for later. Above the cloud's limit, it answers `DEVUI_ERR_OVER_QUOTA` until the wait
+    ends; an alert does not wait for the notices' limit. In the vault mode, only the kind and the level leave the board.
+  - **`devui_alarms_set(n, tag, alarm, cb, ctx)`** replaces the board's list of alarms, of up to 64. The SDK asks your code for one alarm at
+    a time, and the list never sits whole in the RAM. With a tag, a board that restarts does not send again the list already in force.
+    `devui_alarms_get` says the version, the number of alarms and the tag of the list in force. In the vault mode, it answers
+    `ESP_ERR_NOT_SUPPORTED`.
+  - **The screen a touch opens** goes with or without the slash in front, `"/remedios"` or `"remedios"`, in the notice, the alert and the alarm. It is the same
+    [route](rota.md) of your page.
+  - **`DEVUI_EV_PHONE`** tells what happened on the phone: an alarm rang, was stopped or snoozed, an alert was stopped, somebody asked for
+    help or that request ended. It only comes to a program that sets `DEVUI_OPT_PHONE` in the `options`.
+  - **On Arduino:** `DevUI.notify`, `DevUI.alarmsSet` and `DevUI.alarmsGet`. **In Rust:** `notify`, the module `alarms` and `Event::Phone`.
+  - **Whoever uses none of it** changes nothing in the code and spends no more RAM. On the ESP8266, the flash grows by 1.1 KB.
+- **CLI:** `devui phone push` and `phone get` write and show the phone features the product declares. For the interface of several
+  devices, use `--app-product ID` (Application Product) or `--app ID` (an application without one) in place of `--project-key`; only
+  `alarm`, `location` and `ble` ([Phone features](recursos-do-celular.md#the-interface-of-several-devices)).
 
 ### Documentation
 
 - **Try an action without writing the page:** the guides for the [LED](quickstart.md#6-light-the-led-from-your-phone) and for the [schema](esquema.md#answering) show the portal's **Test** tab, which shows the state live and
   calls the actions on a board of yours.
 - **[After an action](api-de-dispositivos.md#after-an-action), in the API:** if the board drops before sending the state, the cloud asks for it when the board is back. The guide says until when and with which limits.
+- **A guide and four examples of the phone features:** [the guide](recursos-do-celular.md) goes from the declaration in the product to the common problems. Three examples are for the board, on Arduino:
+  [a notice](../arduino/examples/AvisoNoCelular/AvisoNoCelular.ino), [an alert](../arduino/examples/AlertaNoCelular/AlertaNoCelular.ino) and
+  [the alarms](../arduino/examples/AlarmesDaPlaca/AlarmesDaPlaca.ino). The fourth is [an interface](../examples/celular/README.md) with an alarm, the location, the call for help and
+  Bluetooth, which runs on the computer, with no board nor phone.
 
 ## 1.34.0 (30/12/2026), protocol 1.2
 

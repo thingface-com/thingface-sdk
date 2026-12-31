@@ -75,6 +75,9 @@ O método é o nome da função C **sem o prefixo `devui_`, em camelCase**: `dev
 | `localSecretRenew()` | `devui_local_secret_renew` | sorteia outra senha local |
 | `trustOrderLocal(ordem, tamanho)` | `devui_trust_order_local` | uma ordem de confiança trazida por um caminho local |
 | `audit(texto)` | `devui_audit` | um evento de negócio no log do dispositivo |
+| `notify(texto, tipo, nivel, rota)` | `devui_notify` | um aviso (`DEVUI_NOTICE`) ou um alerta (`DEVUI_ALERT`) no celular de quem permitiu ([Recursos do celular](recursos-do-celular.md)) |
+| `alarmsSet(n, etiqueta, alarme, cb, ctx)` | `devui_alarms_set` | a lista de alarmes da placa nos celulares: `alarme` dá um de cada vez |
+| `alarmsGet(cb, ctx)` | `devui_alarms_get` | a versão, o número e a etiqueta da lista em vigor |
 | `sessionClose(sessao, motivo)` | `devui_session_close` | o firmware fecha uma sessão (4405 recusa uma máquina) |
 | `call(apelido, dados, tamanho, cb, ctx, prazo_ms)` | `devui_call` | chama outra placa pelo apelido (a ordem acima) |
 | `dbInsert(escopo, tabela, registro, cb, ctx)` | `devui_db_insert` | grava um registro ([Banco de dados](banco-de-dados.md)) |

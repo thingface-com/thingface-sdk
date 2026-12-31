@@ -1,0 +1,29 @@
+{
+  "phone": {
+    "notice": {
+      "pt": "Avisar que o portão abriu ou ficou aberto.",
+      "en": "Tell you that the gate opened or was left open."
+    },
+    "alert": {
+      "pt": "Tocar quando houver vazamento de água.",
+      "en": "Ring when there is a water leak."
+    },
+    "alarm": {
+      "pt": "Tocar nos horários dos remédios.",
+      "en": "Ring at the times of your medicines."
+    },
+    "location": {
+      "pt": "Marcar no mapa onde o aparelho está instalado.",
+      "en": "Mark on the map where the device is installed."
+    },
+    "sos": {
+      "pt": "Pedir ajuda a quem usa este dispositivo com você.",
+      "en": "Ask for help from the people who use this device with you."
+    },
+    "ble": {
+      "pt": "Ler o peso da balança.",
+      "en": "Read the weight from the scale.",
+      "services": ["181d"]
+    }
+  }
+}

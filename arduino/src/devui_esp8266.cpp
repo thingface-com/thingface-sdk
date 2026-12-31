@@ -88,6 +88,7 @@
 #include "devui_8266_x509.h"
 #include "devui_build_epoch.h"
 #include "devui/devui.h"
+#include "devui/devui_alarms.h"
 #include "devui/devui_cb.h"
 #include "devui/devui_conn.h"
 #include "devui/devui_ota_engine.h"
@@ -2236,6 +2237,7 @@ bool ws_process()
             break;
         }
         devui8266::ws_drop(t->rbuf, &t->rlen, &it);
+        wipe(t->rbuf + t->rlen, sizeof t->rbuf - t->rlen); /* where it was: a request the core refused may have a password too */
     }
     return t->open;
 }
@@ -2543,6 +2545,23 @@ void prefs_turn()
     emit_ev(&ev);
     s.in_poll = false;
     after_callbacks();
+}
+
+/* What happened on a phone (P96): the core gives it only to a sketch with DEVUI_OPT_PHONE */
+void e_phone(void *ctx, const devui_conn_phone_t *e)
+{
+    devui_event_t ev;
+    devui_phone_t p;
+    (void)ctx;
+    memset(&ev, 0, sizeof ev);
+    memset(&p, 0, sizeof p);
+    ev.type = DEVUI_EV_PHONE;
+    p.kind = e->kind;
+    p.alarm = e->ref[0] != '\0' ? e->ref : nullptr;
+    p.at_ms = e->at_ms;
+    p.user = e->user;
+    ev.phone = &p;
+    emit_ev(&ev);
 }
 
 void e_owner_changed(void *ctx, uint32_t owner_gen)
@@ -3333,7 +3352,7 @@ devui_err_t devui_start(const devui_config_t *cfg)
 {
     devui_err_t r;
     if (cfg == nullptr || cfg->host == nullptr ||
-        (cfg->options & ~(uint32_t)(DEVUI_OPT_READER_DATA | DEVUI_OPT_OWNER_EVENT)) != 0) {
+        (cfg->options & ~(uint32_t)(DEVUI_OPT_READER_DATA | DEVUI_OPT_OWNER_EVENT | DEVUI_OPT_PHONE)) != 0) {
         return ESP_ERR_INVALID_ARG;
     }
     if (cfg->provision_token != nullptr && strlen(cfg->provision_token) > DEVUI_PROVISION_TOKEN_MAX) {
@@ -3451,6 +3470,7 @@ devui_err_t devui_start(const devui_config_t *cfg)
     in->ev.owner_changed = e_owner_changed;
     in->ev.server_time = e_server_time;
     in->ev.prefs = e_prefs;
+    in->ev.phone = e_phone;
     memset(&in->cc, 0, sizeof in->cc);
     in->cc.host = s.cfg.host;
     in->cc.sdk_version = devui_version();
@@ -3731,6 +3751,120 @@ devui_err_t devui_audit(const char *text)
     case DEVUI_ERR_QUEUE_FULL: return ESP_ERR_NO_MEM;
     default: return ESP_ERR_INVALID_STATE;
     }
+}
+
+/* A notice or an alert to the phones (P96), the same core as the ESP32's; sent here, before this returns. */
+devui_err_t devui_notify(const char *text, uint8_t kind, uint8_t level, const char *route)
+{
+    if (!s.running || from_sys()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    InCall busy;
+    switch (devui_conn_notify(s.conn, text, text != nullptr ? strnlen(text, DEVUI_NOTIFY_MAX + 1u) : 0u, kind, level, route,
+                              route != nullptr ? strnlen(route, DEVUI_ROUTE_MAX + 1u) : 0u)) {
+    case DEVUI_OK: return ESP_OK;
+    case DEVUI_ERR_INVALID: return ESP_ERR_INVALID_ARG;
+    case DEVUI_ERR_UNSUPPORTED: return ESP_ERR_NOT_SUPPORTED;
+    case DEVUI_ERR_QUOTA: return DEVUI_ERR_OVER_QUOTA;
+    case DEVUI_ERR_QUEUE_FULL: return ESP_ERR_NO_MEM;
+    default: return ESP_ERR_INVALID_STATE;
+    }
+}
+
+/* The board's alarms on the phones (P96; devui_alarms.h), the same core as the ESP32's: a list on its way is in the heap,
+ * asked for and told in loop(), and the core's stop ends it with its callback. */
+namespace {
+struct AlarmsRec {
+    devui_conn_alarms_t a;
+    bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx);
+    void (*cb)(const devui_alarms_result_t *r, void *ctx);
+    void *ctx;
+};
+
+bool alarms_one(void *ctx, uint16_t i, devui_conn_alarm_t *out)
+{
+    const AlarmsRec *rec = (const AlarmsRec *)ctx;
+    devui_alarm_t one = {};
+    if (!rec->alarm(i, &one, rec->ctx)) {
+        return false;
+    }
+    out->id = one.id;
+    out->text = one.text;
+    out->note = one.note;
+    out->route = one.route;
+    out->at = one.at;
+    out->hour = one.hour;
+    out->minute = one.minute;
+    out->days = one.days;
+    return true;
+}
+
+void alarms_done(void *ctx, const devui_conn_alarms_result_t *c)
+{
+    AlarmsRec *rec = (AlarmsRec *)ctx;
+    devui_alarms_result_t r = {};
+    r.status = c->status;
+    r.result = c->result;
+    r.sent = c->sent;
+    r.bad = c->bad;
+    r.n = c->n;
+    r.version = c->version;
+    r.phones = c->phones;
+    r.tag = c->tag;
+    r.answer = c->answer;
+    r.len = c->len;
+    r.retry_after_ms = c->retry_after_ms;
+    r.error_code = c->error_code;
+    if (rec->cb != nullptr) {
+        rec->cb(&r, rec->ctx);
+    }
+    free(rec); /* after the callback: the tag is in it */
+}
+
+devui_err_t alarms_go(bool get, uint16_t n, const char *tag, bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx),
+                      void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx)
+{
+    if (!s.running || from_sys()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    AlarmsRec *rec = (AlarmsRec *)calloc(1, sizeof *rec);
+    if (rec == nullptr) {
+        return ESP_ERR_NO_MEM;
+    }
+    rec->a.alarm = alarms_one;
+    rec->a.done = alarms_done;
+    rec->a.ctx = rec;
+    rec->alarm = alarm;
+    rec->cb = cb;
+    rec->ctx = ctx;
+    int rc;
+    {
+        InCall busy;
+        rc = get ? devui_conn_alarms_get(s.conn, &rec->a) : devui_conn_alarms_set(s.conn, &rec->a, n, tag);
+    }
+    if (rc != DEVUI_OK) {
+        free(rec);
+    }
+    switch (rc) {
+    case DEVUI_OK: return ESP_OK;
+    case DEVUI_ERR_INVALID: return ESP_ERR_INVALID_ARG;
+    case DEVUI_ERR_UNSUPPORTED: return ESP_ERR_NOT_SUPPORTED;
+    case DEVUI_ERR_DB_SLOTS: return DEVUI_ERR_DB_LIMIT;
+    case DEVUI_ERR_QUEUE_FULL: return ESP_ERR_NO_MEM;
+    default: return ESP_ERR_INVALID_STATE;
+    }
+}
+} // namespace
+
+devui_err_t devui_alarms_set(uint16_t n, const char *tag, bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx),
+                             void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx)
+{
+    return n > 0u && alarm == nullptr ? ESP_ERR_INVALID_ARG : alarms_go(false, n, tag, alarm, cb, ctx);
+}
+
+devui_err_t devui_alarms_get(void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx)
+{
+    return alarms_go(true, 0, nullptr, nullptr, cb, ctx);
 }
 
 /* The vault mode (F3 T8.2, P79) is not on the ESP8266 (§12 of the proposal, DP9): the core builds without it (the

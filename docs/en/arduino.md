@@ -1,4 +1,4 @@
-<!-- pt-BR: 269802aa64b461d0 -->
+<!-- pt-BR: 51c394bd636260d8 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The Arduino library
 
@@ -76,6 +76,9 @@ The method is the C function's name **without the `devui_` prefix, in camelCase*
 | `localSecretRenew()` | `devui_local_secret_renew` | draws another local password |
 | `trustOrderLocal(order, len)` | `devui_trust_order_local` | a trust order brought by a local path |
 | `audit(text)` | `devui_audit` | a business event in the device's log |
+| `notify(text, kind, level, route)` | `devui_notify` | a notice (`DEVUI_NOTICE`) or an alert (`DEVUI_ALERT`) on the phone of who allowed it ([Phone features](recursos-do-celular.md)) |
+| `alarmsSet(n, tag, alarm, cb, ctx)` | `devui_alarms_set` | the board's list of alarms on the phones: `alarm` gives one at a time |
+| `alarmsGet(cb, ctx)` | `devui_alarms_get` | the version, the number and the tag of the list in force |
 | `sessionClose(session, reason)` | `devui_session_close` | the firmware closes a session (4405 refuses a machine) |
 | `call(alias, data, len, cb, ctx, timeout_ms)` | `devui_call` | calls another board by its alias (the order above) |
 | `dbInsert(scope, table, record, cb, ctx)` | `devui_db_insert` | writes a record ([Database](banco-de-dados.md)) |

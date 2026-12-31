@@ -34,7 +34,6 @@ static struct {
     os_sock_t lis[2];
     size_t n_lis;
     client_t *c; /* CLIENTS */
-    bool wipe;   /* page_wipe */
     int next_handle;
     char etag[67], lib_etag[67], contract_etag[67];
     char cookie[32];     /* the cookie's name here: a browser keeps one jar for every port of a machine */
@@ -130,9 +129,7 @@ static void drop(client_t *c)
     os_sock_close(c->sock);
     free(c->out);
     c->out = NULL;
-    if (p.wipe) { /* closed inside the message that had the secret */
-        memset(c->in, 0, sizeof c->in);
-    }
+    memset(c->in, 0, sizeof c->in); /* a message that never ended, or that closed the tab, may have a password */
     c->out_at = c->out_len = c->out_cap = c->in_len = 0;
     c->used = c->ws = c->closing = false;
     c->sock = OS_NO_SOCK;
@@ -549,16 +546,8 @@ static void frames(client_t *c)
     if (c->used && c->handle == h) {
         memmove(c->in, c->in + at, c->in_len - at);
         c->in_len -= at;
-        if (p.wipe) { /* where the memmove left a copy of what comes after */
-            memset(c->in + c->in_len, 0, sizeof c->in - c->in_len);
-            p.wipe = false;
-        }
+        memset(c->in + c->in_len, 0, sizeof c->in - c->in_len); /* where the messages were: one may have had a password */
     }
-}
-
-void page_wipe(void)
-{
-    p.wipe = true;
 }
 
 /* --- the sockets ---------------------------------------------------------------------------------------------------- */

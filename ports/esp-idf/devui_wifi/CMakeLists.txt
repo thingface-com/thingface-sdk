@@ -7,7 +7,7 @@ idf_component_register(
     SRCS "devui_wifi.c" "wifi_setup_core.c" "wifi_setup_page.c"
     INCLUDE_DIRS "include"
     REQUIRES devui esp_wifi esp_event
-    PRIV_REQUIRES esp_netif esp_http_server esp_timer lwip nvs_flash freertos log)
+    PRIV_REQUIRES esp_netif esp_http_server esp_timer lwip mbedtls nvs_flash freertos log)
 # the SDK's code for size, as devui (-Os whatever the project's level)
 if(NOT CONFIG_COMPILER_OPTIMIZATION_NONE)
     target_compile_options(${COMPONENT_LIB} PRIVATE -Os)

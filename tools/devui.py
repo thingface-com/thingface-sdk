@@ -14,6 +14,9 @@ Usage:
     devui.py tables get --project-key pk_... [the same options]
     devui.py fetch push <destinos.json> --project-key pk_... [--key-file FILE] [--api URL] [--timeout S]
     devui.py fetch get --project-key pk_... [the same options]
+    devui.py phone push <celular.json> --project-key pk_... [--key-file FILE] [--api URL] [--timeout S]
+    devui.py phone get --project-key pk_... [the same options]
+    devui.py phone push|get ... (--app-product ID | --app ID) [--key-file FILE] [--api URL] [--timeout S]
     devui.py contract check <contract.json> [...]                     `schema` is the name of now: the same actions
     devui.py contract gen <contract.json> [...] [--c OUT.h] [--js OUT.js] [--ts OUT.d.ts]
                     [--rust OUT.rs] [--check]
@@ -110,6 +113,21 @@ prints the product's tables in force (GET on the same route) as JSON on the stan
 The cloud keeps the fields removed from each table with their type: a field removed and created again with another
 type, or a field whose type changed, is refused (422, exit code 5, with the reason); a table removed from the list
 leaves every owner's account with its records (decision 13). The same exit codes as `publish`.
+
+**The phone's resources (P96; thingface-hub docs/protocol/recursos-1.md §1).** What the product may ask of the people's
+phones (notices, alarms, alerts, location, the call for help, Bluetooth), each with what it is for in pt and en, is
+declared in the product, not in the firmware nor in the bundle: `phone push <celular.json>` sends {"phone": {...},
+"kinds"?: {...}} to PUT <api>/v1/products/<project_key>/phone, whole in place of the one in force: a resource left out
+stops on every phone. The cloud checks it (422 invalid_phone with the field) and answers the new version; with "version" in
+the file, it refuses when the one in force is another (409 conflict). The first resource of a product may ask the person
+who created the key to accept the developer terms in the console first (409 developer_terms_required). `phone get` prints the one in force, ready for
+`phone push`. The same key and exit codes as `tables`.
+
+The interface of an application of several devices asks by itself (recursos-1 §6.7), and who publishes it declares for it:
+--app-product ID in place of --project-key for a Produto de Aplicação (<api>/v1/app-products/<id>/phone), --app ID for an
+application of its own (<api>/v1/apps/<id>/phone), each with its own publication key (there is no OIDC here). Only alarm,
+location and ble, and no "kinds": the notice and the alert are the board's, declared in its product. An application that
+comes from a Produto de Aplicação declares nothing (409 app_from_product).
 
 **The binary contract of the screen and the history (P95; thingface-hub docs/protocol/contrato-1.md).** `contract
 check` says whether the files are valid contracts and, when they are several versions of the same one, whether they
@@ -251,7 +269,7 @@ import devui_pack  # noqa: E402
 import devui_sign  # noqa: E402
 
 # The SDK's version (core/include/devui/devui_version.h; tests/test_devui_cli.py keeps them equal)
-VERSION = "1.34.0"
+VERSION = "1.35.0"
 USER_AGENT = (f"devui-cli/{VERSION} (python/{platform.python_version()}; {sys.platform}; "
               "+https://github.com/thingface-com/thingface-sdk)")
 DEFAULT_API = "https://api.thingface.com"
@@ -290,10 +308,10 @@ def say(msg, cmd="publish"):
     print(f"devui {cmd}: {msg}", file=sys.stderr)
 
 
-def read_key(key_file, required=True):
+def read_key(key_file, required=True, place="em Desenvolvedor > o produto > Chaves de publicação"):
     """The key's text from --key-file (or `-`, the standard input) or from DEVUI_PUBLISH_KEY; Fail(NO_KEY) with a text
-    that is not a key, and without one (None instead when not required: the OIDC may take its place). The key itself
-    never goes into a message."""
+    that is not a key, and without one (None instead when not required: the OIDC may take its place). `place` is where the
+    portal creates it. The key itself never goes into a message."""
     if key_file is not None:
         where = "a entrada padrão" if key_file == "-" else key_file
         try:
@@ -311,8 +329,8 @@ def read_key(key_file, required=True):
             return None
         if text is None or not text.strip():
             raise Fail(NO_KEY, f"sem a chave de publicação: ponha-a na variável de ambiente {KEY_ENV} ou num arquivo "
-                               "indicado por --key-file (nunca na linha de comando); a chave é criada no portal, em "
-                               "Desenvolvedor > o produto > Chaves de publicação")
+                               "indicado por --key-file (nunca na linha de comando); a chave é criada no portal, "
+                               f"{place}")
     key = text.strip()
     if not KEY_FORMAT.fullmatch(key):
         raise Fail(NO_KEY, f"{where} não traz uma chave de publicação (bwk_ seguido do id e do segredo, sozinha, "
@@ -334,6 +352,11 @@ def api_url(api, project_key, route="bundle"):
     if not project_key or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project_key):
         raise Fail(USAGE, "--project-key é o project_key do produto (pk_..., na área do desenvolvedor do portal)")
     return api.rstrip("/") + "/v1/products/" + urllib.parse.quote(project_key, safe="") + "/" + route
+
+
+def api_base(api):
+    """--api, checked as api_url does, for the routes that are not of a product."""
+    return api_url(api, "x").rsplit("/v1/products/", 1)[0]
 
 
 def is_loopback(host):
@@ -907,6 +930,137 @@ def fetch_get(a):
     return OK
 
 
+# The phone's resources the product declares (the hub's docs/protocol/recursos-1.md §1): they live in the product, never in
+# the bundle nor in the firmware; the cloud checks them (the same rule as the console's). The route takes 32 KiB; the file
+# may be bigger, with its spaces.
+MAX_PHONE_FILE = 64 * 1024
+
+
+def phone_count(phone, kinds):
+    """What a declaration has, for the message: "2 recursos do celular e 1 frase"."""
+    n, k = len(phone), len(kinds)
+    return (f"{n} {'recurso' if n == 1 else 'recursos'} do celular"
+            + (f" e {k} {'frase' if k == 1 else 'frases'}" if k else ""))
+
+
+def phone_who(a):
+    """Who declares, for the messages: ("um produto", "do produto") and the two of an application (recursos-1 §6.7)."""
+    if a.app_product is not None:
+        return "um Produto de Aplicação", "do Produto de Aplicação"
+    return ("uma aplicação", "da aplicação") if a.app is not None else ("um produto", "do produto")
+
+
+def phone_url(a):
+    for option, value, route in (("--app-product", a.app_product, "app-products"), ("--app", a.app, "apps")):
+        if value is None:
+            continue
+        if not APP_PRODUCT_ID.fullmatch(value):
+            raise Fail(USAGE, f"{option} é o código {phone_who(a)[1]} (26 letras e dígitos, no portal)")
+        if a.oidc_token_file is not None or a.oidc_audience is not None:
+            raise Fail(USAGE, f"{option} não aceita token OIDC: use a chave de publicação {phone_who(a)[1]}")
+        return f"{api_base(a.api)}/v1/{route}/{value}/phone"
+    return api_url(a.api, a.project_key, "phone")
+
+
+def phone_key(a):
+    """The product's key or the OIDC's credential; an application has only its key."""
+    if a.project_key is not None:
+        return credential(a, "phone")
+    return read_key(a.key_file, place=f"na aba Chaves {phone_who(a)[1]}")
+
+
+def phone_refusal(a, status, headers, raw):
+    """Fail for an answer of the phone's route that is not a success: what an application's has of its own, and the rest
+    as the tables' (the same codes)."""
+    v = body_json(raw)
+    err = v.get("error")
+    one, whose = phone_who(a)
+    product = a.project_key is not None
+    what = "recursos do celular recusados"
+    if status == 409 and err == "developer_terms_required":
+        # the acceptance is a person's, in the console: a key cannot give it
+        raise Fail(BUNDLE_REFUSED, f"{what} pela nuvem (409, developer_terms_required): o primeiro "
+                                   f"recurso de {one} pede o aceite dos termos de desenvolvedor (versão "
+                                   f"{v.get('version')} ou mais nova). Quem criou esta chave"
+                                   f"{', ou a confiança da CI,' if product else ''} aceita no console, na aba Recursos do "
+                                   f"celular {whose}, em Ler e aceitar; depois, repita o comando. Nada mudou na nuvem")
+    if not product and status == 409 and err == "conflict":
+        raise Fail(BUNDLE_REFUSED, f"{what} pela nuvem (409, conflict): a declaração {whose} mudou, e a que vale agora é a "
+                                   f"versão {v.get('version')}. Veja-a com phone get, acerte o arquivo e o \"version\" dele, "
+                                   "se houver, e repita o comando. Nada mudou na nuvem")
+    if not product and status == 409 and err == "app_from_product":
+        raise Fail(BUNDLE_REFUSED, f"{what} pela nuvem (409, app_from_product): esta aplicação vem de um Produto de Aplicação, "
+                                   "e é ele que declara; use --app-product com o código e a chave dele. Nada mudou na nuvem")
+    if not product and status == 401:
+        hint = "" if a.app is None else ". A aplicação que vem de um Produto de Aplicação não tem chave: use --app-product"
+        raise Fail(KEY_REFUSED, f"chave recusada (401): não é {whose} com este código, venceu, foi revogada, está errada ou a "
+                                f"conta está suspensa; nada mudou na nuvem{hint}")
+    if not product and status == 404:
+        raise Fail(UNEXPECTED, "rota não encontrada (404): o --api aponta para um servidor sem os recursos do celular das "
+                               "aplicações")
+    tables_refusal(status, headers, raw, what)
+
+
+def phone_push(a):
+    """PUT /v1/products/<pk>/phone (or an application's route, phone_url) with the declaration of the file, whole in place
+    of the one in force (checked by the cloud: 422 invalid_phone with the field; with a `version` in the file, 409 conflict
+    when it is no longer the one)."""
+    url = phone_url(a)
+    try:
+        with open(a.file, "rb") as f:
+            raw = f.read(MAX_PHONE_FILE + 1)
+    except OSError as e:
+        raise Fail(USAGE, f"não li {a.file}: {e}; nada foi enviado")
+    if len(raw) > MAX_PHONE_FILE:
+        raise Fail(USAGE, f"{a.file} passa de {MAX_PHONE_FILE} bytes; nada foi enviado")
+    try:
+        decl = json.loads(raw.decode("utf-8"))
+        # in UTF-8, not in \u escapes: six resources and 32 phrases in full fit the route's 32 KiB only so
+        body = json.dumps(decl, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    except ValueError as e:  # not UTF-8, not JSON, or half of a surrogate pair in a text
+        raise Fail(USAGE, f"{a.file} não é JSON: {e}; nada foi enviado")
+    # without `phone` the cloud refuses too: an empty object would take every resource out by mistake
+    if not isinstance(decl, dict) or not isinstance(decl.get("phone"), dict) \
+            or not isinstance(decl.get("kinds", {}), dict):
+        form = '{"phone": {"notice": {"pt", "en"}, ...}, "kinds"?: {...}}' if a.project_key is not None \
+            else '{"phone": {"alarm": {"pt", "en"}, ...}}'
+        raise Fail(USAGE, f"{a.file}: esperava {form}; nada foi enviado")
+    key = phone_key(a)
+    status, headers, raw = request(url, "PUT", {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }, body, a.timeout)
+    if status not in (200, 201):
+        phone_refusal(a, status, headers, raw)
+    version = body_json(raw).get("version")
+    if not isinstance(version, int) or isinstance(version, bool):
+        raise Fail(UNEXPECTED, "a nuvem aceitou, mas não respondeu a versão da declaração (o campo version): o --api "
+                               f"aponta para outro servidor? Confira na aba Recursos do celular {phone_who(a)[1]}")
+    print(f"devui phone: {a.file} gravado, com {phone_count(decl['phone'], decl.get('kinds', {}))}: versão {version} "
+          f"da declaração {phone_who(a)[1]}")
+    return OK
+
+
+def phone_get(a):
+    """GET /v1/products/<pk>/phone (or an application's route, phone_url): the declaration in force, as JSON on the
+    standard output, ready for a push."""
+    url = phone_url(a)
+    key = phone_key(a)
+    status, headers, raw = request(url, "GET", {"Authorization": f"Bearer {key}", "Accept": "application/json"},
+                                   None, a.timeout, MAX_TABLES_ANSWER)
+    if status != 200:
+        phone_refusal(a, status, headers, raw)
+    v = body_json(raw)
+    phone, kinds, version = v.get("phone"), v.get("kinds", {}), v.get("version")
+    if not isinstance(phone, dict) or not isinstance(kinds, dict):
+        raise Fail(UNEXPECTED, "a nuvem respondeu sem a declaração (o campo phone): o --api aponta para outro servidor?")
+    print(json.dumps({"phone": phone, **({"kinds": kinds} if a.project_key is not None else {})}, ensure_ascii=True,
+                     indent=2))
+    say(phone_count(phone, kinds) + (f", versão {version}" if isinstance(version, int) else ""), "phone")
+    return OK
+
+
 def refused_text(*sources):
     return ("esquema" if any(isinstance(x, dict) and x.get("format") == 2 for x in sources) else "contrato") + " recusado"
 
@@ -1333,8 +1487,7 @@ def app_call(a, key, method, path="", data=None, headers=None):
     """The JSON of one route of the Produto de Aplicação, or the Fail of its refusal."""
     if not APP_PRODUCT_ID.fullmatch(a.app_product):
         raise Fail(USAGE, "--app-product é o código do Produto de Aplicação (26 letras e dígitos, no portal)")
-    base = api_url(a.api, "x").rsplit("/v1/products/", 1)[0]
-    status, hs, raw = request(f"{base}/v1/app-products/{a.app_product}/versions{path}", method, {
+    status, hs, raw = request(f"{api_base(a.api)}/v1/app-products/{a.app_product}/versions{path}", method, {
         "Authorization": f"Bearer {key}", "Accept": "application/json", **(headers or {})}, data, a.timeout,
         limit=1024 * 1024)
     v = body_json(raw)
@@ -1375,7 +1528,7 @@ def app(a):
         requires = app_requires(a.requires)
         with contextlib.redirect_stdout(sys.stderr):  # the standard output is the cloud's JSON
             container, files = load_container(a.source)
-        key = read_key(a.key_file)
+        key = read_key(a.key_file, place="na aba Chaves do Produto de Aplicação")
         devices = {d["alias"]: d["product"] for d in app_call(a, key, "GET").get("devices") or []}
         for alias in a.use or []:
             if alias not in devices:
@@ -1395,7 +1548,7 @@ def app(a):
         if a.release:
             v = app_release(a, key, number, 100)
     else:
-        key = read_key(a.key_file)
+        key = read_key(a.key_file, place="na aba Chaves do Produto de Aplicação")
         if a.action == "versions":
             v = app_call(a, key, "GET")
         elif a.action == "release":
@@ -2438,8 +2591,14 @@ def main(argv=None):
     sub.add_parser("keygen", help="cria uma chave de assinatura Ed25519 num arquivo e mostra a pública")
     sub.add_parser("pubkey", help="mostra a chave pública de uma chave de assinatura")
 
-    def credentials(q):
-        q.add_argument("--project-key", required=True, help="o project_key do produto (pk_...)")
+    def credentials(q, apps=False):
+        # with apps, an application of several devices may take the product's place
+        who = q.add_mutually_exclusive_group(required=True) if apps else q
+        who.add_argument("--project-key", help="o project_key do produto (pk_...)", **({} if apps else {"required": True}))
+        if apps:
+            who.add_argument("--app-product", metavar="ID", help="no lugar do produto, o código do Produto de Aplicação")
+            who.add_argument("--app", metavar="ID", help="no lugar do produto, o código da aplicação que não vem de um "
+                                                         "Produto de Aplicação")
         q.add_argument("--key-file",
                        help=f"arquivo só com a chave (- lê da entrada padrão); sem ele, a variável {KEY_ENV}")
         q.add_argument("--api", default=DEFAULT_API, help=f"a API da nuvem (padrão: {DEFAULT_API})")
@@ -2465,6 +2624,18 @@ def main(argv=None):
                                  "max_bytes?, min_interval_s?}])")
     credentials(fp)
     credentials(fesub.add_parser("get", allow_abbrev=False, help="mostra a lista de destinos do produto, em JSON"))
+    ph = sub.add_parser("phone", allow_abbrev=False,
+                        help="os recursos do celular que o produto ou a aplicação declara: grava (push) ou mostra (get)")
+    phsub = ph.add_subparsers(dest="action", required=True)
+    pp = phsub.add_parser("push", allow_abbrev=False,
+                          help="grava a declaração inteira no produto ou na aplicação (uma versão nova); um recurso fora do "
+                               "arquivo para em todos os celulares")
+    pp.add_argument("file", help="o JSON da declaração ({phone: {notice|alarm|alert|location|sos|ble: {pt, en, "
+                                 "services? (só no ble)}}, kinds?: {tipo: {pt, en}}, version?}); na aplicação, só alarm, "
+                                 "location e ble, sem kinds")
+    credentials(pp, apps=True)
+    credentials(phsub.add_parser("get", allow_abbrev=False,
+                                 help="mostra a declaração do produto ou da aplicação em vigor, em JSON"), apps=True)
     for cmd in ("schema", "contract"):  # the same command by its two names, each with the help of its own file
         contract_parser(sub, cmd, credentials)
     credentials(sub.add_parser("unpublish", allow_abbrev=False,
@@ -2609,6 +2780,8 @@ def main(argv=None):
             return tables_push(a) if a.action == "push" else tables_get(a)
         if a.cmd == "fetch":
             return fetch_push(a) if a.action == "push" else fetch_get(a)
+        if a.cmd == "phone":
+            return phone_push(a) if a.action == "push" else phone_get(a)
         if a.cmd in ("contract", "schema"):
             return contract(a)
         if a.cmd == "unpublish":

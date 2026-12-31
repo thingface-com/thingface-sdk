@@ -15,6 +15,8 @@ import sys
 ENGINE = ("devui_contract_init", "devui_contract_publish", "devui_contract_next", "devui_conn_contract_init",
           "devui_conn_contract_publish")
 SCHEMA = ("devui_schema_state", "devui_schema_judge", "devui_schema_once_start")
+# nor the list of alarms on the phones (P96, devui_alarms.h) without a call of it
+ALARMS = ("devui_conn_alarms_set", "devui_conn_alarms_get")
 THING = ("devui_conn_thing_init", "devui_conn_thing_loop", "devui_schema_judge", "devui_contract_init_schema")
 THING_ONLY = ("devui_schema_", "devui_conn_thing_", "devui_thing_")
 
@@ -35,6 +37,7 @@ def main(nm, control, schema, thing, *programs):
         have = symbols(nm, p)
         if "devui_conn_tick" not in have:
             bad.append(f"{p}: não usa a conexão; não prova nada")
+        bad += [f"{p}: leva {s} sem usar a lista de alarmes" for s in ALARMS if s in have]
         bad += [f"{p}: leva {s} sem usar contrato" for s in sorted(have) if s in ENGINE or s.startswith("thermostat_contract")]
     print("\n".join(bad) or f"ok: o motor só está em {control} e {thing}, e o formato 2 só em {schema} e {thing}")
     return 1 if bad else 0

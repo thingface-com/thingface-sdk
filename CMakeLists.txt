@@ -46,6 +46,7 @@ add_library(devui_core
     core/src/devui_vault.c
     core/src/devui_contract.c
     core/src/devui_conn_contract.c
+    core/src/devui_alarms.c
     core/src/devui_schema.c
     core/src/devui_conn_thing.c
     # the firmware update (P87): only the component devui_ota builds them into a firmware

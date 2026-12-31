@@ -24,9 +24,11 @@ painel) and in Arduino (arduino/examples/Ola, Formulario, Painel), on the PC:
     copy of the examples with the line taken out of one, or turned off, is caught.
 """
 
+import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -445,6 +447,88 @@ class NoOpenPort(unittest.TestCase):
     def test_a_comment_is_no_call(self):
         self.assertEqual(self._planted(os.path.join("examples", "ola", "main", "main.c"),
                                        "/* never httpd_start() here */"), [])
+
+
+class PhoneFeatures(unittest.TestCase):
+    """The examples of the guide of the phone's features (docs/recursos-do-celular.md): what the product would declare
+    (examples/celular/celular.json, and each declaration written in the guide, in both languages) follows the cloud's rules,
+    the interface names no Bluetooth service out of it and passes the packer, and the guide has the three sketches."""
+
+    FEATURES = ("notice", "alert", "alarm", "location", "sos", "ble")
+    SKETCHES = ("AvisoNoCelular", "AlertaNoCelular", "AlarmesDaPlaca")
+    GUIDES = ("docs/recursos-do-celular.md", "docs/en/recursos-do-celular.md")
+
+    @staticmethod
+    def text(rel):
+        return read(os.path.join(ROOT, *rel.split("/"))).decode("utf-8")
+
+    def faults(self, decl):
+        """[text] of what the cloud would refuse in a declaration."""
+        out = []
+        if set(decl) - {"phone", "kinds"} or not decl.get("phone"):
+            out.append("campos")
+        for name, f in decl.get("phone", {}).items():
+            if name not in self.FEATURES or set(f) - {"services"} != {"pt", "en"}:
+                out.append(name)
+            elif not all(1 <= len(f[k]) <= 120 for k in ("pt", "en")):
+                out.append(f"{name}: tamanho")
+            services = f.get("services")
+            if (name == "ble") != (services is not None) or \
+                    services is not None and not (1 <= len(services) <= 4 and
+                                                  all(re.fullmatch(r"[0-9a-f]{4}", s) for s in services)):
+                out.append(f"{name}: services")
+        for kind, f in decl.get("kinds", {}).items():
+            if not (kind.isdigit() and int(kind) <= 255) or set(f) != {"pt", "en"} or \
+                    not all(1 <= len(v) <= 60 for v in f.values()):
+                out.append(f"kinds {kind}")
+        return out
+
+    def test_the_declarations_follow_the_rules(self):
+        whole = json.loads(self.text("examples/celular/celular.json"))
+        self.assertEqual((self.faults(whole), sorted(whole["phone"])), ([], sorted(self.FEATURES)))
+        for guide in self.GUIDES:
+            text = self.text(guide)
+            blocks = [json.loads(b) for b in re.findall(r"^```json\n(.*?)^```", text, re.S | re.M)]
+            blocks += [{"phone": blocks[0]["phone"], **json.loads("{%s}" % k)} for k in re.findall(r'`("kinds": .*?)`', text)]
+            self.assertEqual([self.faults(b) for b in blocks], [[], []], guide)
+        # controls
+        for bad in ({"phone": {}}, {"phone": {"notice": {"pt": "x"}}}, {"phone": {"ble": {"pt": "x", "en": "x"}}},
+                    {"phone": {"alarm": {"pt": "x" * 121, "en": "x"}}}, {"phone": {"push": {"pt": "x", "en": "x"}}}):
+            self.assertEqual(len(self.faults(bad)), 1, bad)
+
+    def test_the_interface_stays_in_the_declaration_and_packs(self):
+        web = os.path.join(ROOT, "examples", "celular", "web")
+        declared = json.loads(self.text("examples/celular/celular.json"))["phone"]["ble"]["services"]
+        used = re.findall(r"service: '([^']+)'", self.text("examples/celular/web/bluetooth.js"))
+        self.assertTrue(used and set(used) <= set(declared), used)
+        # each part of the page asks for a feature that is declared
+        parts = re.findall(r"mostrarSeHouver\('(\w+)', '(\w+)'\)",
+                           "".join(self.text(f"examples/celular/web/{f}") for f in sorted(os.listdir(web)) if f != "celular.js"))
+        self.assertEqual(sorted(f for _p, f in parts), ["alarm", "ble", "location", "sos"])
+        page = self.text("examples/celular/web/index.html")
+        for part, _f in parts:
+            self.assertIn(f'<section id="{part}" hidden>', page)
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "devui_pack.py"), web, os.path.join(tmp, "b.dvu")],
+                               capture_output=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_the_guide_has_the_sketches(self):
+        for name in self.SKETCHES:
+            sketch = self.text(f"arduino/examples/{name}/{name}.ino")
+            self.assertEqual(sketch.count(arduino_build.WIFI_LINE), 1, name)
+            for guide in self.GUIDES:
+                self.assertIn(f"(../arduino/examples/{name}/{name}.ino)", self.text(guide))
+
+    def test_the_limits_of_the_guide_are_the_clouds(self):
+        """The numbers of the cloud, row by row (recursos-1.md §2, §3 and §5.3): a person's notices and alerts are counted
+        apart, and what the product declares only reaches a board at its next connection."""
+        limits = [[5, 10, 50], [3, 10], [200], [50], [64], [60], [30], [20]]
+        for guide, title, again in zip(self.GUIDES, ("Limites", "Limits"), ("Desligue e ligue a placa", "Turn the board off and on")):
+            text = self.text(guide)
+            table = re.search(rf"^## {title}\n\n((?:\|.*\n)+)", text, re.M).group(1).splitlines()[2:]
+            self.assertEqual([[int(n) for n in re.findall(r"\d+", row.split("|")[2])] for row in table], limits, guide)
+            self.assertEqual(text.count(again), 2, guide)
 
 
 if __name__ == "__main__":

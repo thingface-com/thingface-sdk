@@ -91,6 +91,8 @@ class Conexao:
         self.fim = threading.Event()
         self.hello, self.device_id = {}, None
         self.mudo = False
+        self.le = threading.Event()  # cleared, it reads nothing more, and the network backs up
+        self.le.set()
         self.buf = b""
         self.pings = 0
 
@@ -122,6 +124,7 @@ class Conexao:
 
     def _exact(self, n):
         while len(self.buf) < n:
+            self.le.wait()
             d = self._um_por_vez(lambda: self.s.recv(65536))
             if not d:
                 raise ConnectionError
@@ -194,6 +197,8 @@ class Conexao:
         if n.dono:
             p += tlv(0x59, bytes([8])) + tlv(0x5D, struct.pack("<I", n.geracao)) + tlv(0x82, struct.pack("<HH", 10, 360))
             p += tlv(0xB0, struct.pack("<HH", 5, 10))
+            if n.avisos:
+                p += tlv(0xCE, struct.pack("<5H", *n.avisos))
             if 0x30 in self.hello:
                 p += tlv(0x34, bytes([n.bundle])) + (tlv(0x35, struct.pack("<I", 0)) if n.bundle == 2 else b"")
         if n.posse is not None:
@@ -403,6 +408,7 @@ class Nuvem:
         self.credito, self.recusa, self.aceite_errado, self.trava_no_ack = True, False, False, False
         self.posse = None  # the private key of a cloud that signs who owns the device, and that nobody does any more
         self.cota = None  # (messages a second, the largest payload): this cloud takes the binary contract (P95)
+        self.avisos = None  # NOTIFY_QUOTA, five numbers: this cloud takes the notices to the phones (P96)
         self.msgs = 0  # QUOTA_MSGS_PER_S, of the DATA and the answers; 0: none, as the cloud's own standard
         self.separado = False  # the CHALLENGE in a record of its own, after the 101
         self.antes = b""  # frames in the record of the 101, before the CHALLENGE
@@ -420,6 +426,15 @@ class Nuvem:
                 pass
         for s in self.socks:
             threading.Thread(target=self._aceita, args=(s,), daemon=True).start()
+
+    def pouca_janela(self):
+        """A small receive window, for the device's socket to fill, before the first connection. With segments of a real network:
+        the loopback's, of up to 64 KB, do not fit in it, and Linux then sends one at each turn of its persist timer (200 ms),
+        about 64 KB/s, for the rest of the connection."""
+        for s in self.socks:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16384)
+            if os.name == "posix":
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG, 1448)
 
     def _aceita(self, srv):
         while True:

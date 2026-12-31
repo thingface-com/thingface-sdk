@@ -534,6 +534,21 @@ devui_err_t DevUIClass::audit(const char *text)
     return devui_audit(text);
 }
 
+devui_err_t DevUIClass::notify(const char *text, uint8_t kind, uint8_t level, const char *route)
+{
+    return devui_notify(text, kind, level, route);
+}
+
+devui_err_t DevUIClass::alarmsSet(uint16_t n, const char *tag, AlarmCallback alarm, AlarmsCallback cb, void *ctx)
+{
+    return devui_alarms_set(n, tag, alarm, cb, ctx);
+}
+
+devui_err_t DevUIClass::alarmsGet(AlarmsCallback cb, void *ctx)
+{
+    return devui_alarms_get(cb, ctx);
+}
+
 devui_err_t DevUIClass::sessionClose(uint16_t session, uint16_t reason)
 {
     return devui_session_close(session, reason);

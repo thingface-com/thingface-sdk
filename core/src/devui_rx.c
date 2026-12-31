@@ -198,6 +198,7 @@ static bool direction_ok(devui_role_t role, uint8_t t)
     case DEVUI_T_BUNDLE_CHUNK:
     case DEVUI_T_UNPAIR: /* the reset (§6.4) only goes up */
     case DEVUI_T_AUDIT:  /* and so does the business event (F3, §13c) */
+    case DEVUI_T_NOTIFY: /* and the notice to the phones (P96); PHONE_EVENT only comes down */
     case DEVUI_T_CALL:   /* and the call of another device (F3 B18 stage 4, §13f); CALL_REPLY only comes down */
     case DEVUI_T_DB:     /* and the request to the simple database (§13k, P82); DB_REPLY only comes down */
     case DEVUI_T_FW_STATUS: /* and the firmware update's state and request (§13m, P87); FW_OFFER and FW_CHUNK */
@@ -231,6 +232,8 @@ static bool conn_only(uint8_t t)
     case DEVUI_T_OWNER_CHANGED: /* F2, 1.2 */
     case DEVUI_T_TRUST_ORDER:   /* F2, 1.2 */
     case DEVUI_T_AUDIT:         /* F3 */
+    case DEVUI_T_NOTIFY:        /* the phone's resources, P96 */
+    case DEVUI_T_PHONE_EVENT:
     case DEVUI_T_CALL:          /* F3 B18 stage 4 */
     case DEVUI_T_CALL_REPLY:
     case DEVUI_T_DB:            /* the simple database, P82 */
@@ -290,6 +293,7 @@ static const uint8_t *required_tlvs(uint8_t t, size_t *n)
     static const uint8_t owner_changed[] = {DEVUI_TLV_OWNER_GEN};
     static const uint8_t trust_order[] = {DEVUI_TLV_ORDER_OBJECT};
     static const uint8_t audit[] = {DEVUI_TLV_AUDIT_TEXT};
+    static const uint8_t phone_event[] = {DEVUI_TLV_PHONE_KIND};
     static const uint8_t call[] = {DEVUI_TLV_CALL_ALIAS};
     static const uint8_t call_reply[] = {DEVUI_TLV_CALL_ID, DEVUI_TLV_CALL_RESULT};
     static const uint8_t db[] = {DEVUI_TLV_DB_QUERY};
@@ -327,6 +331,7 @@ static const uint8_t *required_tlvs(uint8_t t, size_t *n)
     case DEVUI_T_OWNER_CHANGED: REQ(owner_changed);
     case DEVUI_T_TRUST_ORDER: REQ(trust_order);
     case DEVUI_T_AUDIT: REQ(audit);
+    case DEVUI_T_PHONE_EVENT: REQ(phone_event);
     case DEVUI_T_CALL: REQ(call);
     case DEVUI_T_CALL_REPLY: REQ(call_reply);
     case DEVUI_T_DB: REQ(db);
@@ -1217,6 +1222,34 @@ static void feed_frame(devui_rx_t *rx, const uint8_t *buf, size_t len, devui_rx_
         if (!find_tlv(payload, plen, DEVUI_TLV_AUDIT_TEXT, &t) || !devui_audit_text_ok(t.value, t.len)) {
             set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
             return;
+        }
+        set_out(out, DEVUI_RX_CONTROL, 0);
+        return;
+    }
+    case DEVUI_T_NOTIFY: {
+        /* the phone's notice (P96): a text by the AUDIT's rule, or a kind at least (the vault mode's form). An unknown
+         * level and a route out of the grammar pass: the gateway takes them as a notice and as the first screen */
+        devui_tlv_t t;
+        bool text = find_tlv(payload, plen, DEVUI_TLV_NOTIFY_TEXT, &t);
+        if (text ? !devui_line_ok(t.value, t.len, DEVUI_NOTIFY_TEXT_MAX, NULL)
+                 : !find_tlv(payload, plen, DEVUI_TLV_NOTIFY_KIND, &t)) {
+            set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
+            return;
+        }
+        set_out(out, DEVUI_RX_CONTROL, 0);
+        return;
+    }
+    case DEVUI_T_PHONE_EVENT: {
+        /* what happened on a phone (P96): the reference, when it comes, is printable ASCII (the app gets it as a text) */
+        devui_tlv_t t;
+        uint16_t i;
+        if (find_tlv(payload, plen, DEVUI_TLV_PHONE_REF, &t)) {
+            for (i = 0; i < t.len; i++) {
+                if (t.value[i] <= 0x20u || t.value[i] >= 0x7Fu) {
+                    set_out(out, DEVUI_RX_ERROR, DEVUI_CODE_BAD_FRAME);
+                    return;
+                }
+            }
         }
         set_out(out, DEVUI_RX_CONTROL, 0);
         return;

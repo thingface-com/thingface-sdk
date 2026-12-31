@@ -67,11 +67,11 @@ def crua():
 
 def main():
     print("semente", semente)
-    fim, abertos, mensagens, sessao = time.time() + segundos, 0, 0, 0
+    fim, abertos, mensagens, sessao = time.monotonic() + segundos, 0, 0, 0
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         t = D.T(d)
         _, p, c = t.liga()
-        while time.time() < fim:
+        while time.monotonic() < fim:
             assert p.p.poll() is None, f"o programa terminou com {p.p.returncode}: {p.tudo[-30:]}"
             sessao = sessao % 200 + 1
             g = Torta(c, sessao)

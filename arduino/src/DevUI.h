@@ -74,6 +74,8 @@ public:
     typedef void (*EventCallback)(const devui_event_t *ev, void *ctx);
     typedef void (*CallCallback)(const devui_call_result_t *r, void *ctx);
     typedef void (*DbCallback)(const devui_db_result_t *r, void *ctx);
+    typedef bool (*AlarmCallback)(uint16_t i, devui_alarm_t *out, void *ctx);
+    typedef void (*AlarmsCallback)(const devui_alarms_result_t *r, void *ctx);
     typedef void (*FetchCallback)(const devui_fetch_event_t *e, void *ctx);
 
     /* devui_start with DEVUI_CONFIG_DEFAULT() and this UI; the pairing code goes to the serial. */
@@ -119,6 +121,15 @@ public:
     devui_err_t trustOrderLocal(const uint8_t *order, size_t len);
     /* devui_audit: a business event for the device's log in the portal, "abriu o portão" (F3 T2.1) */
     devui_err_t audit(const char *text);
+    /* devui_notify: a notice (DEVUI_NOTICE) or an alert (DEVUI_ALERT) on the phones of who allowed it (P96); route: the
+     * screen the touch opens ("/cameras/3" or "cameras/3"), or nullptr */
+    devui_err_t notify(const char *text, uint8_t kind = 0, uint8_t level = DEVUI_NOTICE, const char *route = nullptr);
+    /* devui_alarms_set, devui_alarms_get: the board's list of alarms on the phones (P96). alarm gives the alarm i, one at a
+     * time, so the list never sits whole in the RAM; with tag, a list already in force is not sent again; cb once with what
+     * came, in the SDK's task (on the ESP8266, both in loop()) */
+    devui_err_t alarmsSet(uint16_t n, const char *tag, AlarmCallback alarm, AlarmsCallback cb = nullptr,
+                          void *ctx = nullptr);
+    devui_err_t alarmsGet(AlarmsCallback cb, void *ctx = nullptr);
     /* devui_session_close: the firmware closes a session, 4405 to refuse a machine (F3 B18) */
     devui_err_t sessionClose(uint16_t session, uint16_t reason);
     /* devui_call: another device, by the alias of a link its owner made; cb once with what came, in the SDK's task (on

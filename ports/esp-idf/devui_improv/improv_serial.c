@@ -43,6 +43,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "improv_core.h"
+#include "mbedtls/platform_util.h"
 #include "soc/soc_caps.h"
 #if CONFIG_ESP_CONSOLE_UART
 #include "driver/uart.h"
@@ -365,6 +366,7 @@ static void feed(uint8_t b)
         } else if (p[7] == T_RPC) {
             do_rpc(p + 9, p[8]);
         }
+        mbedtls_platform_zeroize(p, sizeof p); /* it may carry the Wi-Fi password */
     }
 }
 
@@ -385,6 +387,7 @@ static void reader(void *arg)
         for (int i = 0; i < got; i++) {
             feed(b[i]);
         }
+        mbedtls_platform_zeroize(b, sizeof b);
         improv_core_url_poll(&serial_link);
     }
 }

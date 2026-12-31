@@ -1,4 +1,4 @@
-<!-- pt-BR: c9566be1f7211405 -->
+<!-- pt-BR: a9c3055e79892582 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # CLI reference
 
@@ -14,6 +14,9 @@ python tools/devui.py publish <web folder | bundle.dvu> --project-key pk_... [op
 python tools/devui.py unpublish --project-key pk_... [options]
 python tools/devui.py tables push <tabelas.json> --project-key pk_... [options]
 python tools/devui.py tables get --project-key pk_... [options]
+python tools/devui.py phone push <celular.json> --project-key pk_... [options]
+python tools/devui.py phone get --project-key pk_... [options]
+python tools/devui.py phone push|get ... --app-product ID | --app ID [options]
 python tools/devui.py schema check|gen|next <schema.json> [options]
 python tools/devui.py schema push <schema.json> --project-key pk_... [options]
 python tools/devui.py schema get|set ... --project-key pk_... [options]
@@ -32,7 +35,7 @@ On Arduino and PlatformIO, the CLI comes inside the library, in `extras/devui/de
 
 ## The key and the address
 
-The commands that talk to the cloud (`publish`, `unpublish`, `tables`, `contract push`, `get` and `set`, and `firmware`) take the same options:
+The commands that talk to the cloud (`publish`, `unpublish`, `tables`, `phone`, `schema push`, `get` and `set`, and `firmware`) take the same options:
 
 | Option | What it is |
 |---|---|
@@ -190,6 +193,33 @@ table (and its records, in every account): check the list before sending.
 | 8 | network: no connection, a TLS error or a time out |
 | 9 | the cloud is unavailable now |
 | 10 | the cloud takes no OIDC token |
+
+## `devui phone`
+
+Writes (`push`) or shows (`get`) the phone features the product declares, with the same key (or OIDC) as `publish`. The file's format is in
+[Phone features](recursos-do-celular.md#declare-it-in-the-product).
+
+```
+python tools/devui.py phone push celular.json --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py phone get --project-key pk_... --key-file ~/.devui-chave > celular.json
+```
+
+The file counts as a whole: a feature left out of it stops on every phone, and `push` does not ask before. The cloud checks the rules, says the
+field that is wrong (code 5) and changes nothing. The first feature of a product may ask for the developer terms to be accepted: the cloud refuses
+with `developer_terms_required`, and whoever created the key accepts them in the console, in the product's Phone resources tab. With `"version": N`
+in the file, `push` only writes if the declaration in force is still N. The exit codes are those of `tables`.
+
+The interface of an application with several devices has its own declaration. Replace `--project-key` with one of these:
+
+```
+python tools/devui.py phone push celular.json --app-product ID --key-file ~/.devui-chave-da-aplicacao
+python tools/devui.py phone push celular.json --app ID --key-file ~/.devui-chave-da-aplicacao
+```
+
+- **`--app-product`** is the Application Product: it counts for every client's application. **`--app`** is the application you publish yourself,
+  with no Application Product. The code and the key (Keys tab) are its own, in the portal. The OIDC token does not work here.
+- **Only `alarm`, `location` and `ble`**, with no `kinds` ([why](recursos-do-celular.md#the-interface-of-several-devices)).
+- **An application that comes from an Application Product does not declare:** the Application Product does (`app_from_product`).
 
 ## `devui schema`
 

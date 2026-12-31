@@ -12,7 +12,7 @@ The C SDK is the SDK: this crate builds it as an extra component of the ESP-IDF 
 
 `sys` is generated from `devui.h` by `bindings/rust/gen` and carries a version mark. The build script fails when the headers changed after the generation, and `start` refuses to run a C library of another version than the one the binding was generated from (`Error::VersionMismatch`): the lesson of the "old C" (scope §17).
 
-The simple database (`devui_db_*`, P82) is the module `db`, since 1.5.0. A board by its schema (`devui schema`), with its state and its actions both ways, is the module `thing`.
+The simple database (`devui_db_*`, P82) is the module `db`, since 1.5.0, and the alarms on the phones (`devui_alarms_*`, P96) the module `alarms`. A board by its schema (`devui schema`), with its state and its actions both ways, is the module `thing`.
 
 What it does not wrap yet, of the C functions added after the first twelve: the local password (`devui_local_secret`, `devui_local_secret_renew`), the owner account's preferences (`devui_get_prefs`; the `DEVUI_EV_PREFS` event comes as `Event::Other`) and the vault mode (`devui_vault_psk_text`, `devui_vault_reset`, `devui_vault_enroll`). `start` passes `vault: false` (the vault off, as an app of before it), `manual_tz: false` (the SDK applies the account's time zone to `TZ`, as the C does by default) and no `provision_token` (the device pairs by its code). A firmware that needs them calls the C through `sys`.
 
@@ -58,6 +58,14 @@ pub const OPT_OWNER_EVENT: u32 = sys::DEVUI_OPT_OWNER_EVENT;
 
 `Config::options`: the app handles `Event::OwnerChanged` (it erases there what it keeps of the old owner), so the portal no longer recommends a factory reset before a transfer (F2, spec §13b.1, DP22).
 
+### `OPT_PHONE`
+
+```rust
+pub const OPT_PHONE: u32 = sys::DEVUI_OPT_PHONE;
+```
+
+`Config::options`: the app hears `Event::Phone`, what happened on the phones (P96).
+
 ### `AUDIT_MAX`
 
 ```rust
@@ -65,6 +73,14 @@ pub const AUDIT_MAX: usize = sys::DEVUI_AUDIT_MAX as usize;
 ```
 
 The longest text of `audit`, in bytes.
+
+### `NOTIFY_MAX`
+
+```rust
+pub const NOTIFY_MAX: usize = sys::DEVUI_NOTIFY_MAX as usize;
+```
+
+The longest text of `notify`, in bytes.
 
 ### `CALL_ALIAS_MAX`
 
@@ -325,6 +341,7 @@ An event (scope §6.3), valid during the callback only, its strings included.
 | `OwnerChanged { gen: u32 }` | The device went to another owner (F2, 1.2): erase what the app keeps of the old owner before the callback returns, and say so with `OPT_OWNER_EVENT`. It may come again for the same change after a fall inside the callback (`devui.h`). `gen` is the generation of the new ownership, never 0: a number only, compared by equality. |
 | `TrustOrder { event: u8, kind: u8, reason: u8, seq: u32 }` | A trust order (F2, 1.2, `devui.h`, spec §13b.6): `event` is what happened (1 applied, 2 pending: the 7 days start, 3 refused, 4 due, 5 confirmed by the destination, 6 returned: back to the endpoint before, or an accepted order the NVS could not keep, spent), `kind` the order's (1 MOVE, 2 ROOTS, 3 KEYS, 4 CANCEL, 5 LIFE; 0 when a refused one did not get through its form), `reason` a refusal's (1 format to 10 last-root, in the order the SDK checks them; else 0) and `seq` its SEQ. The SDK applies it by itself. |
 | `PairCodeAccepted { code: &'a str, url: Option<&'a str>, ttl_s: u16 }` | The current pairing code is registered in the cloud (F2, `devui.h`): the cloud's PAIR CODE_ACK of this code came on this connection (spec devui.1 §6.4, P63). The same fields as `Event::PairCode`, `ttl_s` being what it has left. Hand out the code or its URL from here when it must already pair; it comes again at a reconnection's resend, so forget it at `Event::Offline` and at a new `Event::PairCode`. Never from a cloud without CODE_ACK. |
+| `Phone { kind: u8, alarm: Option<&'a str>, at_ms: u64, user: Option<&'a [u8; 8]> }` | Something happened on a phone (P96), only with `OPT_PHONE`: `kind` (1 an alarm rang, 2 it was stopped, 3 snoozed, 4 an alert was stopped, 5 help was asked for, 6 it ended; ignore the ones you do not know), `alarm` the alarm's id, `at_ms` when, in ms since 1970 (snoozed: when it rings again; 0: not said), and `user` who, as in `Event::SessionOpen`. At most once. |
 | `Other(u32)` | A type a later SDK adds. |
 
 ### `SessionInfo`
@@ -355,6 +372,19 @@ Stopped, connecting or online.
 | `Connecting` | — |
 | `Online` | — |
 | `Other(u32)` | — |
+
+### `NotifyLevel`
+
+```rust
+pub enum NotifyLevel
+```
+
+The level of a `notify` (P96).
+
+| Variante | Descrição |
+|---|---|
+| `Notice` | It arrives on the phone as any app's notice. |
+| `Alert` | It rings until somebody stops it. |
 
 ### `CallStatus`
 
@@ -549,6 +579,14 @@ pub fn audit(text: &str) -> Result<()>
 ```
 
 A business event for the device's log in the portal, "abriu o portão" (`devui_audit`; F3 T2.1, spec §13c): 1 to `AUDIT_MAX` bytes of UTF-8 with no control character. The cloud writes it with its own time and who had the UI open. `Ok` sent; `Error::InvalidArg` empty, too long, with a control character, a NUL, U+2028, U+2029, a bidirectional control or the BOM; `Error::InvalidState` stopped, offline or with no owner; `Error::NotSupported` a cloud that takes no business event; `Error::OverQuota` above the cloud's bucket of events; `Error::NoMem` the way out is full, try again. Added in the F3.
+
+### `notify`
+
+```rust
+pub fn notify(text: &str, kind: u8, level: NotifyLevel, route: Option<&str>) -> Result<()>
+```
+
+A notice or an alert on the phones of the people who allowed it, with or without the UI open (`devui_notify`; P96, recursos-1.md §2): `text` of 1 to `NOTIFY_MAX` bytes by the rule of `audit`'s, `kind` which notice it is, as the product names them (a new one takes the place of the last of its kind), and `route` the screen the touch opens (`"/cameras/3"` or `"cameras/3"`; `None`: the first one). In the vault mode only the kind and the level leave the board. At most once. `Ok` sent; `Error::InvalidArg` a text or a route out of the rules; `Error::InvalidState` stopped, offline or with no owner; `Error::NotSupported` the cloud does not take it from this device, or its product does not declare it; `Error::OverQuota` above the cloud's limit of this level; `Error::NoMem` no room now, try again.
 
 ### `call`
 

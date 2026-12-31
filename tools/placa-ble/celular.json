@@ -1,0 +1,9 @@
+{
+  "phone": {
+    "ble": {
+      "pt": "Conferir a placa de prova do Bluetooth.",
+      "en": "Check the Bluetooth proof board.",
+      "services": ["7f0a0001-5b1d-4c0e-9a53-2f6d1c7e8b10"]
+    }
+  }
+}

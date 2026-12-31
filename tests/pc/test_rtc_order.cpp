@@ -1,5 +1,5 @@
-// The messages of a DataChannel reach the callback in their order, also while it opens: the library gives them from the thread that
-// opens the channels and from the one that receives (CHANGES of tools/third_party_rtc.py). Here the first is held with a message in
+// The messages of a DataChannel reach the callback in their order, also while it opens: up to 0.25.0 the library gave them, with no order, from the thread that
+// opens the channels and from the one that receives. Here the first is held with a message in
 // hand while the second brings another one.
 #include "impl/channel.hpp"
 

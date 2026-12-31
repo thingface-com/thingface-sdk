@@ -2,6 +2,8 @@
 """How the ESP-IDF port lets go of a connection (ports/esp-idf/devui/devui_esp.c): one that went silent cost ~6 KB each time
 until 1.32.2, and one dropped with no memory for its closer task left the fragments of a message behind.
 
+And what stays of a message in the WebSocket client's buffer, with a schema: nothing, served or not (Data).
+
 The port does not run on the PC, so its own functions are taken out of the source, as they are, and compiled with an
 ESP-IDF of the test, where a client counts what was freed and a task is run when the test says: alive (its destroy returns),
 or stuck (its destroy never does, and in the SDK's task that is the end of the product). The controls are the same source
@@ -389,6 +391,149 @@ def ask_program(src):
     asked = re.search(r"case EV_PAIR_ASK:[^\n]*\n(.*?)        break;", src, re.S)[1]
     begin = re.search(r"\n(    if \(s_pair_asked\) \{.*?)\n\}\n", src, re.S)[1]
     return ASK.replace("ONLINE }", online + "}").replace("ASKED }", asked + "}").replace("BEGIN }", begin + "}")
+
+
+DATA = r"""
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "%s, linha %d: %s\n", now_in, __LINE__, #x); exit(1); } } while (0)
+#define DEVUI_ESP_MAX_FRAME 64
+enum { EV_TEXT = 1, EV_OVERSIZE, EV_MSG };
+typedef struct { int kind; uint32_t gen; uint8_t *buf; size_t len; } ev_t;
+typedef struct { uint8_t op_code; bool fin; const char *data_ptr; int data_len, payload_len, payload_offset; } esp_websocket_event_data_t;
+typedef void *TaskHandle_t;
+typedef int mbedtls_x509_crt;
+typedef int *esp_websocket_client_handle_t;
+typedef int *esp_transport_handle_t;
+static const char *now_in = "";
+static struct { uint32_t lost_gen; } s;
+static int no_memory, last;
+static void (*s_wipe)(const uint8_t *data, size_t len);
+static void wipe(const uint8_t *p, size_t n) { memset((void *)(uintptr_t)p, 0, n); }
+static void *app_alloc(size_t n) { return no_memory ? NULL : malloc(n); }
+static void *app_realloc(void *p, size_t n) { return no_memory ? NULL : realloc(p, n); }
+static void post(const ev_t *e);
+"""
+
+DATA_AFTER = r"""
+static void post(const ev_t *e) { last = e->kind; devui_esp_msg_free(e->buf, e->len); }
+
+static client_t c;
+static char room[80]; /* the client's buffer, filled again by each event */
+static void event(uint8_t op, bool fin, int at, int n, int whole)
+{
+    esp_websocket_event_data_t d = {.op_code = op, .fin = fin, .data_ptr = room, .data_len = n, .payload_len = whole, .payload_offset = at};
+    memset(room, 'S', sizeof room);
+    last = 0;
+    ws_data(&c, &d);
+}
+static int left(void)
+{
+    int k, n = 0;
+    for (k = 0; k < (int)sizeof room; k++) {
+        n += room[k] != 0;
+    }
+    return n;
+}
+#define REST(n) ((int)sizeof room - (n)) /* past the event's bytes, nothing is touched */
+
+int main(void)
+{
+    esp_websocket_event_data_t none = {.op_code = 2, .fin = true};
+    c.gen = 7;
+    now_in = "sem esquema";
+    event(2, true, 0, 20, 20);
+    CHECK(last == EV_MSG && left() == REST(0));
+    s_wipe = wipe;
+    now_in = "atendida";
+    event(2, true, 0, 20, 20);
+    CHECK(last == EV_MSG && left() == REST(20));
+    now_in = "em pedacos";
+    event(2, true, 0, 20, 30);
+    CHECK(last == 0 && left() == REST(20));
+    event(2, true, 20, 10, 30);
+    CHECK(last == EV_MSG && left() == REST(10));
+    event(2, false, 0, 20, 20);
+    CHECK(last == 0 && left() == REST(20));
+    event(0, true, 0, 5, 5);
+    CHECK(last == EV_MSG && left() == REST(5));
+    now_in = "de texto";
+    event(1, true, 0, 20, 20);
+    CHECK(last == EV_TEXT && left() == REST(20));
+    now_in = "grande demais";
+    event(2, true, 0, 20, DEVUI_ESP_MAX_FRAME + 1);
+    CHECK(last == EV_OVERSIZE && left() == REST(20));
+    event(2, true, 20, 20, DEVUI_ESP_MAX_FRAME + 1); /* and the rest of it, which finds no buffer */
+    CHECK(last == 0 && left() == REST(20));
+    event(2, false, 0, 40, 40);
+    event(0, true, 0, 40, 40);
+    CHECK(last == EV_OVERSIZE && left() == REST(40));
+    now_in = "sem memoria";
+    no_memory = 1;
+    event(2, true, 0, 20, 20);
+    CHECK(last == 0 && s.lost_gen == 7 && left() == REST(20));
+    no_memory = 0;
+    s.lost_gen = 0;
+    event(2, false, 0, 20, 30);
+    no_memory = 1; /* now for the fragments' own buffer */
+    event(2, false, 20, 10, 30);
+    CHECK(last == 0 && s.lost_gen == 7 && left() == REST(10));
+    now_in = "do cliente";
+    event(8, true, 0, 20, 20); /* its code is read after the event */
+    CHECK(last == 0 && left() == REST(0));
+    event(9, true, 0, 20, 20);
+    CHECK(last == 0 && left() == REST(0));
+    now_in = "vazia";
+    no_memory = 0;
+    ws_data(&c, &none);
+    CHECK(last == EV_MSG);
+    return 0;
+}
+"""
+
+
+@unittest.skipUnless(CC, "no GCC nor Clang")
+class Data(unittest.TestCase):
+    """With a schema, the WebSocket client's buffer keeps nothing of a message, whatever became of it: it may be a password."""
+
+    said = Drop.said
+    program = staticmethod(lambda src: data_program(src))
+
+    def test_the_port_and_controls(self):
+        with open(PORT, encoding="utf-8") as f:
+            src = f.read()
+        self.assertEqual(self.said(src), "")
+        call = "    ws_take(c, d);\n    if (s_wipe != NULL && "
+        copy = "        memcpy(c->rx + d->payload_offset, d->data_ptr, (size_t)d->data_len);\n"
+        early = "        s_wipe((const uint8_t *)d->data_ptr, (size_t)d->data_len);\n"
+        for old, new, where in ((call, "    ws_take(c, d);\n    if (0 && ", "atendida"),
+                                (call, "    ws_take(c, d);\n    if (", None),  # called with no schema: the program falls
+                                (call, "    ws_take(c, d);\n    if (last != EV_TEXT && s_wipe != NULL && ", "de texto"),
+                                (call, "    ws_take(c, d);\n    if (last != EV_OVERSIZE && s_wipe != NULL && ", "grande demais"),
+                                (call, "    ws_take(c, d);\n    if (s.lost_gen == 0 && s_wipe != NULL && ", "sem memoria"),
+                                (" && d->op_code <= 0x2 && d->data_ptr", " && d->data_ptr", "do cliente")):
+            with self.subTest(new):
+                self.assertEqual(src.count(old), 1, old)
+                if where is None:
+                    with self.assertRaises(AssertionError):
+                        self.said(src.replace(old, new))
+                else:
+                    self.assertIn(where, self.said(src.replace(old, new)))
+        with self.subTest("1.34.0"):  # zeroed only after the copy
+            old = src.replace(call, "    ws_take(c, d);\n    if (0 && ").replace(copy, copy + "        if (s_wipe != NULL)\n    " + early)
+            self.assertIn("de texto", self.said(old))
+
+
+def data_program(src):
+    m = re.search(r"typedef struct client \{.*?\} client_t;\n", src, re.S)
+    parts = [m[0]]
+    for name in ("devui_esp_msg_free", "ws_take", "ws_data"):
+        f = re.search(r"^(?:static )?void %s\([^;{]*\)\s*\{" % name, src, re.M)
+        parts.append(src[f.start():block(src, f.start())[1] + 1] + "\n")
+    return DATA + "".join(parts) + DATA_AFTER
 
 
 if __name__ == "__main__":

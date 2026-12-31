@@ -112,6 +112,13 @@ static struct {
     const uint8_t *order;
     size_t order_len;
     const char *audit_text;
+    const char *notify_text, *notify_route;
+    uint8_t notify_kind, notify_level;
+    uint16_t alarms_n;
+    const char *alarms_tag;
+    bool (*alarms_one)(uint16_t i, devui_alarm_t *out, void *ctx);
+    void (*alarms_cb)(const devui_alarms_result_t *r, void *ctx);
+    void *alarms_ctx;
     uint16_t close_session, close_reason;
     /* devui_call (F3 B18 stage 4) */
     const char *call_alias;
@@ -278,6 +285,31 @@ devui_err_t devui_local_secret_renew(void)
 devui_err_t devui_audit(const char *text)
 {
     f.audit_text = text;
+    return f.rc;
+}
+devui_err_t devui_notify(const char *text, uint8_t kind, uint8_t level, const char *route)
+{
+    f.notify_text = text;
+    f.notify_kind = kind;
+    f.notify_level = level;
+    f.notify_route = route;
+    return f.rc;
+}
+devui_err_t devui_alarms_set(uint16_t n, const char *tag, bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx),
+                             void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx)
+{
+    f.alarms_n = n;
+    f.alarms_tag = tag;
+    f.alarms_one = alarm;
+    f.alarms_cb = cb;
+    f.alarms_ctx = ctx;
+    return f.rc;
+}
+devui_err_t devui_alarms_get(void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx)
+{
+    f.alarms_n = 0xFFFF;
+    f.alarms_cb = cb;
+    f.alarms_ctx = ctx;
     return f.rc;
 }
 devui_err_t devui_session_close(uint16_t session, uint16_t reason)
@@ -709,6 +741,18 @@ static void test_thin()
         CHECK(DevUI.trustOrderLocal(ordem, sizeof ordem) == f.rc && f.order == ordem && f.order_len == 3);
         static const char portao[] = "abriu o portão";
         CHECK(DevUI.audit(portao) == f.rc && f.audit_text == portao);
+        static const char tela[] = "/cameras/3";
+        CHECK(DevUI.notify(portao, 2, DEVUI_ALERT, tela) == f.rc && f.notify_text == portao && f.notify_kind == 2 &&
+              f.notify_level == DEVUI_ALERT && f.notify_route == tela);
+        CHECK(DevUI.notify(portao) == f.rc && f.notify_kind == 0 && f.notify_level == DEVUI_NOTICE &&
+              f.notify_route == nullptr);
+        int alarms_mark = 0;
+        DevUIClass::AlarmCallback one = [](uint16_t, devui_alarm_t *, void *) { return false; };
+        DevUIClass::AlarmsCallback end = [](const devui_alarms_result_t *, void *) {};
+        CHECK(DevUI.alarmsSet(3, "v-1", one, end, &alarms_mark) == f.rc && f.alarms_n == 3 &&
+              strcmp(f.alarms_tag, "v-1") == 0 && f.alarms_one == one && f.alarms_cb == end &&
+              f.alarms_ctx == &alarms_mark);
+        CHECK(DevUI.alarmsGet(end) == f.rc && f.alarms_n == 0xFFFF && f.alarms_cb == end && f.alarms_ctx == nullptr);
         CHECK(DevUI.sessionClose(7, 4405) == f.rc && f.close_session == 7 && f.close_reason == 4405);
         static const char abrir[] = "{\"acao\":\"abrir\"}";
         int ctx_mark = 0;

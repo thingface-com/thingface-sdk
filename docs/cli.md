@@ -11,6 +11,9 @@ python tools/devui.py publish <pasta web | bundle.dvu> --project-key pk_... [op�
 python tools/devui.py unpublish --project-key pk_... [opções]
 python tools/devui.py tables push <tabelas.json> --project-key pk_... [opções]
 python tools/devui.py tables get --project-key pk_... [opções]
+python tools/devui.py phone push <celular.json> --project-key pk_... [opções]
+python tools/devui.py phone get --project-key pk_... [opções]
+python tools/devui.py phone push|get ... --app-product ID | --app ID [opções]
 python tools/devui.py schema check|gen|next <esquema.json> [opções]
 python tools/devui.py schema push <esquema.json> --project-key pk_... [opções]
 python tools/devui.py schema get|set ... --project-key pk_... [opções]
@@ -29,7 +32,7 @@ No Arduino e no PlatformIO, a CLI vem dentro da biblioteca, em `extras/devui/dev
 
 ## A chave e o endereço
 
-Os comandos que falam com a nuvem (`publish`, `unpublish`, `tables`, `schema push`, `get` e `set`, e `firmware`) levam as mesmas opções:
+Os comandos que falam com a nuvem (`publish`, `unpublish`, `tables`, `phone`, `schema push`, `get` e `set`, e `firmware`) levam as mesmas opções:
 
 | Opção | O que é |
 |---|---|
@@ -183,6 +186,33 @@ as contas): confira a lista antes de mandar.
 | 8 | rede: sem conexão, erro de TLS ou tempo esgotado |
 | 9 | nuvem indisponível agora |
 | 10 | a nuvem não aceita token OIDC |
+
+## `devui phone`
+
+Grava (`push`) ou mostra (`get`) os recursos do celular que o produto declara, com a mesma chave (ou o OIDC) do `publish`. O formato do
+arquivo está em [Recursos do celular](recursos-do-celular.md#declare-no-produto).
+
+```
+python tools/devui.py phone push celular.json --project-key pk_... --key-file ~/.devui-chave
+python tools/devui.py phone get --project-key pk_... --key-file ~/.devui-chave > celular.json
+```
+
+O arquivo vale inteiro: um recurso que ficou fora dele para em todos os celulares, e o `push` não pergunta antes. Quem confere as regras é a nuvem,
+que diz o campo errado (código 5) e não muda nada. O primeiro recurso de um produto pode pedir o aceite dos termos de desenvolvedor: a nuvem recusa
+com `developer_terms_required`, e quem criou a chave os aceita no console, na aba Recursos do celular do produto. Com `"version": N` no arquivo, o
+`push` só grava se a declaração em vigor ainda for a N. Os códigos de saída são os do `tables`.
+
+A interface de uma aplicação com vários dispositivos tem a própria declaração. Troque o `--project-key` por um destes:
+
+```
+python tools/devui.py phone push celular.json --app-product ID --key-file ~/.devui-chave-da-aplicacao
+python tools/devui.py phone push celular.json --app ID --key-file ~/.devui-chave-da-aplicacao
+```
+
+- **`--app-product`** é o Produto de Aplicação: vale para as aplicações de todos os clientes. **`--app`** é a aplicação que você mesmo publica, sem
+  Produto de Aplicação. O código e a chave (aba Chaves) são os dele ou os dela, no portal. O token OIDC não vale aqui.
+- **Só `alarm`, `location` e `ble`**, sem `kinds` ([por quê](recursos-do-celular.md#a-interface-de-vários-dispositivos)).
+- **A aplicação que vem de um Produto de Aplicação não declara:** quem declara é ele (`app_from_product`).
 
 ## `devui schema`
 

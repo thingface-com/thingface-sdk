@@ -7,13 +7,55 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
-## Ainda sem versão
+## 1.35.0 (31/12/2026), protocolo 1.2
+
+- **Canal direto: fechar uma conexão com dados por mandar não arrisca mais derrubar o programa.** Se a conexão fechava enquanto a biblioteca do WebRTC ainda contava o que faltava
+  sair, como numa rede lenta, numa transferência cancelada ou quando a página se conectava de novo, um pedaço de memória já liberado podia ser usado, e o programa podia cair. É raro, e
+  nada muda no seu código. Vale para programas em C, C++ e Rust que usam o canal direto, no Linux e no Windows, desde a primeira versão com ele. As placas não eram afetadas.
+- **SDK de computador, para quem roda os testes do repositório:** a duração dos testes com dados aleatórios não muda mais quando o relógio do computador é acertado no meio.
+- **A senha de uma mensagem não atendida também é apagada, nas placas e no computador.** A 1.34.0 apagava a senha que uma action do [esquema](esquema.md) recebia e atendia. Mas, se o SDK
+  descartava a mensagem, uma cópia podia ficar na memória da conexão. Agora ela também é apagada. Nada muda no seu código. Onde ela podia ficar:
+  - **No computador:** a sessão da página já tinha fechado, a mensagem veio como texto, que o SDK recusa, ou a conexão caiu no meio dela.
+  - **No ESP8266:** a sessão da página já tinha fechado.
+  - **Na família ESP32, no ESP-IDF, no Arduino e em Rust:** a mensagem veio como texto, passou do tamanho máximo, ou faltou memória para recebê-la.
+  - **O que o SDK apaga, e o que não:** ele apaga as cópias que ele mesmo faz da senha que chega numa action. Não apaga a cópia que o seu programa guardar, nem as mensagens que o
+    seu programa lê por conta própria. E a chave do dispositivo continua na memória enquanto o SDK roda, porque ele a usa para se conectar.
+- **ESP32-C3: a senha do Wi-Fi não fica mais na pilha depois do uso.** O [Wi-Fi pelo celular](wifi-pelo-celular.md) e o Improv pela serial já mandavam apagar essas cópias, mas o compilador tirava parte
+  das limpezas, por achar que ninguém leria mais aquela memória. Agora o compilador as mantém. Os outros chips RISC-V, como o ESP32-C6, usam o mesmo código e recebem o mesmo conserto; no ESP32-S3
+  as limpezas já estavam no programa. No Improv pela serial, em todos os chips, o último pacote recebido também passa a ser apagado. O Wi-Fi do chip guarda a senha dele, para se reconectar.
+- **Computador, no Linux: uma rede lenta não derruba mais a conexão de quem manda muito.** O sistema deixava até 4 MB esperando no socket e só voltava a aceitar dados depois de escoar um
+  terço disso. Numa rede lenta isso podia passar de 10 s, e o SDK encerrava com "envio parado", com a conexão andando. Agora esperam ali cerca de 16 KB, e numa queda se perde
+  menos do que já tinha sido aceito. A nuvem do ThingFace já limita a 16 KB as mensagens a caminho, e com ela o caso é raro. As placas não mudam. O envio de
+  arquivos usa o mesmo limite. Numa rede de poucos KB/s, a conexão ainda pode ser encerrada assim.
+- **A placa usa os recursos do celular:** manda avisos e alertas, e programa alarmes que tocam mesmo com ela desligada. Vale para o ESP32, o ESP8266, o computador e
+  Rust. O produto precisa declarar o recurso, e a pessoa precisa permitir no aplicativo. Enquanto a nuvem não tiver os recursos, `devui_notify`
+  responde `ESP_ERR_NOT_SUPPORTED`, e a lista de alarmes volta com `DEVUI_DB_INVALID`. O guia é [Recursos do celular](recursos-do-celular.md).
+  Eles ainda não estão no aplicativo da Google Play: chegam aos celulares numa próxima versão dele.
+  - **`devui_notify(texto, tipo, nível, rota)`** manda um aviso (`DEVUI_NOTICE`) ou um alerta (`DEVUI_ALERT`), mesmo sem ninguém com a
+    interface aberta. Vai no máximo uma vez, e nada fica guardado para depois. Acima do limite da nuvem, responde `DEVUI_ERR_OVER_QUOTA`
+    até a espera acabar; o alerta não espera pelo limite dos avisos. No modo cofre, só o tipo e o nível saem da placa.
+  - **`devui_alarms_set(n, etiqueta, alarme, cb, ctx)`** troca a lista de alarmes da placa, de até 64. O SDK pede um alarme de cada vez ao
+    seu código, e a lista nunca fica inteira na RAM. Com uma etiqueta, a placa que reinicia não manda de novo a lista que já está em vigor.
+    `devui_alarms_get` diz a versão, o número de alarmes e a etiqueta da lista em vigor. No modo cofre, responde `ESP_ERR_NOT_SUPPORTED`.
+  - **A tela que o toque abre** vai com ou sem a barra na frente, `"/remedios"` ou `"remedios"`, no aviso, no alerta e no alarme. É a mesma
+    [rota](rota.md) da sua página.
+  - **`DEVUI_EV_PHONE`** conta o que aconteceu no celular: o alarme tocou, parou ou foi adiado, o alerta parou, alguém pediu socorro ou o
+    socorro terminou. Só chega ao programa que liga `DEVUI_OPT_PHONE` nas `options`.
+  - **No Arduino:** `DevUI.notify`, `DevUI.alarmsSet` e `DevUI.alarmsGet`. **Em Rust:** `notify`, o módulo `alarms` e `Event::Phone`.
+  - **Quem não usa** não muda nada no código e não gasta RAM a mais. No ESP8266, a flash cresce 1,1 KB.
+- **CLI:** `devui phone push` e `phone get` gravam e mostram os recursos do celular que o produto declara. Para a interface de vários
+  dispositivos, use `--app-product ID` (Produto de Aplicação) ou `--app ID` (aplicação sem ele) no lugar de `--project-key`; só `alarm`,
+  `location` e `ble` ([Recursos do celular](recursos-do-celular.md#a-interface-de-vários-dispositivos)).
 
 ### Documentação
 
 - **Prove uma action sem escrever a página:** os guias do [LED](quickstart.md#6-acender-o-led-pelo-celular) e do [esquema](esquema.md#responder) mostram a aba **Testar** do portal, que mostra o estado ao vivo e
   chama as actions numa placa sua.
 - **[Depois de uma action](api-de-dispositivos.md#depois-de-uma-action), na API:** se a placa cair antes de mandar o estado, a nuvem o pede quando ela volta. O guia diz até quando e com quais limites.
+- **Um guia e quatro exemplos dos recursos do celular:** [o guia](recursos-do-celular.md) vai da declaração no produto aos problemas comuns. Três exemplos são de placa, no Arduino:
+  [um aviso](../arduino/examples/AvisoNoCelular/AvisoNoCelular.ino), [um alerta](../arduino/examples/AlertaNoCelular/AlertaNoCelular.ino) e
+  [os alarmes](../arduino/examples/AlarmesDaPlaca/AlarmesDaPlaca.ino). O quarto é [uma interface](../examples/celular/README.md) com alarme, localização, socorro e
+  Bluetooth, que roda no computador, sem placa nem celular.
 
 ## 1.34.0 (30/12/2026), protocolo 1.2
 

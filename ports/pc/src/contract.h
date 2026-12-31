@@ -17,11 +17,9 @@ devui_conn_contract_t *contract_used(void); /* the one in use; NULL: none yet */
 
 /* For thing.c. contract_reply: in the SDK's thread, into the core at once, in the room and in the quota of the program's own
  * answers (devui_conn_thing.h, `reply`). contract_send: to the pages of the cloud and of the machine itself, or only to
- * these. contract_wake: the SDK's thread takes its turn.
- * contract_wipe: in the SDK's thread, inside a message that had a secret: no copy of it stays in the reading buffers. */
+ * these. contract_wake: the SDK's thread takes its turn. */
 int contract_reply(void *ctx, uint32_t conn, uint16_t session, uint32_t id, uint8_t flags, const uint8_t *data, size_t len);
 bool contract_send(bool cloud, const uint8_t *data, size_t len);
 void contract_wake(void);
-void contract_wipe(void);
 
 #endif /* DEVUI_PC_CONTRACT_H */

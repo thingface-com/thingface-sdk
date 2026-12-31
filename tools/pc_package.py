@@ -51,7 +51,7 @@ def common(system, openssl_license):
                   b" (https://www.openssl.org/), Copyright (c) The OpenSSL Project Authors,\nlicensed under the Apache License 2.0 "
                   b"(see OpenSSL-LICENSE.txt).\n",
         "OpenSSL-LICENSE.txt": openssl_license,
-        # libdatachannel and libjuice are MPL-2.0: NOTICE says where the source is, with the two files we changed
+        # libdatachannel and libjuice are MPL-2.0: what the package carries of them is as published, and ORIGIN.txt says where from
         **{f"third_party/{n}-LICENSE.txt": read("third_party", "rtc", n, "LICENSE.md" if n == "usrsctp" else "LICENSE")
            for n in ("libdatachannel", "libjuice", "usrsctp", "plog")},
         "LEIA.md": leia.replace("@OPENSSL@", OPENSSL[0]).encode(),

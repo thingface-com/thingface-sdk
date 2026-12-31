@@ -24,6 +24,15 @@ add_executable(test_db_8266 test_db.c sha256.c)
 target_link_libraries(test_db_8266 PRIVATE devui_core_8266)
 target_compile_options(test_db_8266 PRIVATE ${DEVUI_WARNINGS})
 add_test(NAME db_8266 COMMAND test_db_8266)
+# The phone's resources (recursos-1.md, P96), with the two cores
+add_executable(test_phone test_phone.c sha256.c)
+target_link_libraries(test_phone PRIVATE devui_core)
+target_compile_options(test_phone PRIVATE ${DEVUI_WARNINGS})
+add_test(NAME phone COMMAND test_phone)
+add_executable(test_phone_8266 test_phone.c sha256.c)
+target_link_libraries(test_phone_8266 PRIVATE devui_core_8266)
+target_compile_options(test_phone_8266 PRIVATE ${DEVUI_WARNINGS})
+add_test(NAME phone_8266 COMMAND test_phone_8266)
 
 # The core built as on the ESP8266 (F2, decision of 18/10): the "8266" profile and its constants in the flash
 # (core/include/devui/devui_config.h), with tests/pgm/pgmspace.h in place of the ESP8266 core's; test_pgm.c keeps the
@@ -705,4 +714,8 @@ if(NODE_EXECUTABLE AND Python3_FOUND)
              COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_espui_bridge.mjs ${Python3_EXECUTABLE})
 else()
     message(STATUS "devui: no node or no Python, so no test of the ESPUI adapter's bridge (tests/test_espui_bridge.mjs)")
+endif()
+# the steps of the Bluetooth proof (tools/placa-ble) against a pretend board, each defect seen failing
+if(NODE_EXECUTABLE)
+    add_test(NAME placa_ble COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_placa_ble.mjs)
 endif()

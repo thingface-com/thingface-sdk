@@ -578,7 +578,7 @@ def examples(root):
 def examples_md(root):
     out = [GENERATED.format(src="`examples/*/README.md` e `arduino/examples/`"), "", "# Exemplos", "",
            "Cada exemplo compila no ESP-IDF 5.5.5 (`idf.py`, a partir da pasta dele) ou no Arduino (a biblioteca "
-           "`ThingFace`, core 3.3); o do computador, no Linux e no Windows; o das rotas é só a página, e roda no simulador. O que cada um faz, como compilar e o que olhar na placa estão no `README.md` "
+           "`ThingFace`, core 3.3); o do computador, no Linux e no Windows; os das rotas e dos recursos do celular são só a página, e rodam no simulador. O que cada um faz, como compilar e o que olhar na placa estão no `README.md` "
            "dele. O exemplo do [esquema](esquema.md) é a Casa, que existe também em Rust. Os exemplos da F2 (Olá, Formulário e Painel ao vivo) existem nos dois, com a mesma página e as "
            "mesmas mensagens.", "", "| Exemplo | ESP-IDF | Arduino | O que mostra |", "|---|---|---|---|"]
     for _n, title, summary, idf, ard in examples(root):
@@ -806,6 +806,7 @@ def pages(root):
            ("docs/ui-na-csp.md", "ui-na-csp.html", "A interface dentro da CSP"),
            ("docs/aparencia.md", "aparencia.html", "Aparência: as cores do ThingFace na sua interface"),
            ("docs/rota.md", "rota.html", "Rota: o voltar, o endereço e o atalho dentro da sua interface"),
+           ("docs/recursos-do-celular.md", "recursos-do-celular.html", "Recursos do celular: avisos, alarmes, localização e Bluetooth"),
            ("docs/compatibilidade.md", "compatibilidade.html", "Compatibilidade: SDK, protocolo e lib"),
            ("docs/limites.md", "limites.html", "Limites e números medidos"),
            ("docs/esp8266.md", "esp8266.html", "O SDK no ESP8266"),
@@ -928,6 +929,7 @@ EN_TITLES = {"docs/quickstart.md": "From zero to the LED on your phone",
              "docs/ui-na-csp.md": "The interface inside the CSP",
              "docs/aparencia.md": "Appearance: ThingFace's colors in your interface",
              "docs/rota.md": "Route: the back, the address and the shortcut inside your interface",
+             "docs/recursos-do-celular.md": "Phone features: notices, alarms, location and Bluetooth",
              "docs/compatibilidade.md": "Compatibility: SDK, protocol and lib",
              "docs/limites.md": "Limits and measured numbers",
              "docs/esp32-sem-psram.md": "ESP32 without PSRAM on Arduino",

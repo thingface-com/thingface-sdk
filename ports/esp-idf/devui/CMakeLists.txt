@@ -15,6 +15,7 @@ idf_component_register(
          "devui_esp.c" "devui_esp_local.c" "devui_esp_x25519.c"
          "${core}/src/devui_noise.c" "${core}/src/devui_vault.c" "${core}/src/devui_contract.c"
          "${core}/src/devui_conn_contract.c" "${core}/src/devui_schema.c" "${core}/src/devui_conn_thing.c"
+         "${core}/src/devui_alarms.c"
     INCLUDE_DIRS "include" "${core}/include"
     REQUIRES esp_common
     PRIV_REQUIRES esp_timer esp_event esp_netif esp_wifi nvs_flash mbedtls bootloader_support esp_system efuse esp_app_format

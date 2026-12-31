@@ -375,6 +375,7 @@ então a página só o mostra.
 - [O esquema](esquema.md): números, textos, listas, botões que disparam uma ação, gráficos e versões.
 - [Wi-Fi pelo celular](wifi-pelo-celular.md): quem compra a sua placa escolhe a rede sem mexer no programa (família ESP32).
 - [Aparência](aparencia.md): os componentes prontos para a sua página.
+- [Recursos do celular](recursos-do-celular.md): avisos, alarmes, localização e Bluetooth no celular de quem usa.
 - [Atualização remota](ota.md): gravar uma versão nova pela internet.
 - [A CLI](cli.md): trocar a página de todas as placas de um produto sem gravá-las de novo.
 </content>

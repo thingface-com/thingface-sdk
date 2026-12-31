@@ -1,4 +1,4 @@
-<!-- pt-BR: 658d711f93762b33 -->
+<!-- pt-BR: d5e15297965daacc -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # From zero to the LED on your phone
 
@@ -378,5 +378,6 @@ The messages of the build come in Portuguese, and are quoted here as they appear
 - [The schema](esquema.md): numbers, texts, lists, buttons that trigger an action, charts and versions.
 - [Wi-Fi from the phone](wifi-pelo-celular.md): whoever buys your board chooses the network without touching the program (ESP32 family).
 - [Appearance](aparencia.md): the ready-made components for your page.
+- [Phone features](recursos-do-celular.md): notices, alarms, location and Bluetooth on the phone of who uses it.
 - [Remote update](ota.md): flashing a new version over the internet.
 - [The CLI](cli.md): changing the page of all the boards of a product without flashing them again.

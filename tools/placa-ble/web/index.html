@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prova do Bluetooth</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.25rem; }
+  button { font: inherit; padding: .75rem 1rem; margin: 0 .5rem .5rem 0; }
+  ol { padding-left: 1.5rem; }
+  li { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Prova do Bluetooth</h1>
+<p id="estado" role="status">Conectando…</p>
+<button id="escolher" type="button" disabled>Escolher a placa</button>
+<button id="conferir" type="button" disabled>Conferir tudo</button>
+<button id="ouvir" type="button" disabled>Conectar e ouvir</button>
+<p id="contador"></p>
+<ol id="linhas"></ol>
+<script type="module" src="pagina.js"></script>
+</body>
+</html>

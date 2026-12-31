@@ -16,6 +16,7 @@
 #include "devui.h"
 #include "devui/devui_cb.h"
 #include "devui/devui_conn.h"
+#include "devui/devui_alarms.h"
 #include "devui/devui_conn_contract.h"
 #include "devui/devui_conn_thing.h"
 #include "devui/devui_local.h"
@@ -225,6 +226,8 @@ typedef enum {
     EV_PAIR_ASK,    /* online with a schema: the pairing code nobody has to ask for */
     EV_TRUST_LOCAL, /* devui_trust_order_local: the object in call_obj/call_len */
     EV_AUDIT,       /* devui_audit: the text in call_obj/call_len (F3 T2.1) */
+    EV_JOB,         /* call_obj a job_call_t: a call only its own function names, so the linker drops both of an app that
+                     * never makes it (devui_notify) */
     EV_SESSION_CLOSE, /* devui_session_close: code the session, gen the reason, conn its connection (F3 B18, B9) */
     EV_CALL,         /* devui_call: buf a call_req_t (F3 B18 stage 4) */
     EV_DB,           /* devui_db_*: call_obj a db_call_t (P82, T17.3) */
@@ -351,6 +354,11 @@ typedef struct {
     uint32_t len;
     uint32_t *used;
 } give_call_t;
+
+/* A call run in the SDK's task by the function it brings (EV_JOB's call_obj, the caller's: it waits for the answer) */
+typedef struct job_call_s {
+    devui_err_t (*run)(const struct job_call_s *job);
+} job_call_t;
 
 /* devui_db_queue on its way to the SDK's task (EV_DB_QUEUE's call_obj) */
 typedef struct {
@@ -759,7 +767,7 @@ static void nodelay(const client_t *c)
  * another one would wait a minute for the cloud to take it. */
 static bool s_pair_asked;
 
-static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
+static void ws_take(client_t *c, const esp_websocket_event_data_t *d)
 {
     ev_t e = {.gen = c->gen};
     if (d->op_code == 0x1) { /* text: devui.1 is binary only */
@@ -791,9 +799,6 @@ static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
     }
     if (d->data_len > 0) {
         memcpy(c->rx + d->payload_offset, d->data_ptr, (size_t)d->data_len);
-        if (s_wipe != NULL) { /* the client's own buffer, which it only fills again */
-            s_wipe((const uint8_t *)d->data_ptr, (size_t)d->data_len);
-        }
     }
     if (d->payload_offset + d->data_len != d->payload_len) {
         return; /* more of this WebSocket frame comes in the next event */
@@ -836,6 +841,16 @@ static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
         c->frag = NULL;
         c->frag_len = 0;
         post(&e);
+    }
+}
+
+/* The client's own buffer, which it only fills again, is zeroed whatever became of the message: taken, refused (text, too large)
+ * or lost for want of memory. A ping, a pong and a close are the client's, still to be read by it. */
+static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
+{
+    ws_take(c, d);
+    if (s_wipe != NULL && d->op_code <= 0x2 && d->data_ptr != NULL && d->data_len > 0) {
+        s_wipe((const uint8_t *)d->data_ptr, (size_t)d->data_len);
     }
 }
 
@@ -2711,6 +2726,20 @@ static void e_prefs(void *ctx, const devui_prefs_frame_t *p)
     emit_ev(&ev);
 }
 
+/* What happened on a phone (P96): the core gives it only to an app with DEVUI_OPT_PHONE */
+static void e_phone(void *ctx, const devui_conn_phone_t *e)
+{
+    devui_event_t ev = {.type = DEVUI_EV_PHONE};
+    devui_phone_t p = {0};
+    (void)ctx;
+    p.kind = e->kind;
+    p.alarm = e->ref[0] != '\0' ? e->ref : NULL;
+    p.at_ms = e->at_ms;
+    p.user = e->user;
+    ev.phone = &p;
+    emit_ev(&ev);
+}
+
 devui_err_t devui_get_prefs(devui_prefs_t *out)
 {
     bool has;
@@ -3334,7 +3363,7 @@ static devui_err_t give_in_task(const give_call_t *g)
     }
 }
 
-static devui_err_t run_call(uint8_t kind)
+static devui_err_t run_call(uint8_t kind, const uint8_t *obj, size_t len)
 {
     int rc;
     if (kind == EV_RESET) {
@@ -3361,20 +3390,20 @@ static devui_err_t run_call(uint8_t kind)
     }
 #if CONFIG_DEVUI_VAULT
     if (kind == EV_VAULT_TEXT) {
-        return devui_conn_vault_psk_text(s.conn, (char *)(uintptr_t)s.call_obj) == DEVUI_OK ? ESP_OK
+        return devui_conn_vault_psk_text(s.conn, (char *)(uintptr_t)obj) == DEVUI_OK ? ESP_OK
                                                                                            : ESP_ERR_INVALID_STATE;
     }
     if (kind == EV_VAULT_ENROLL) {
-        return devui_conn_vault_enroll(s.conn, s.call_len != 0) == DEVUI_OK ? ESP_OK : ESP_ERR_INVALID_STATE;
+        return devui_conn_vault_enroll(s.conn, len != 0) == DEVUI_OK ? ESP_OK : ESP_ERR_INVALID_STATE;
     }
     if (kind == EV_VAULT_RESET) {
-        rc = devui_conn_vault_reset(s.conn, s.call_len != 0);
+        rc = devui_conn_vault_reset(s.conn, len != 0);
         return rc == DEVUI_OK ? ESP_OK : rc == DEVUI_ERR_STATE || rc == DEVUI_ERR_NO_ENTROPY ? ESP_ERR_INVALID_STATE
                                                                                              : ESP_FAIL;
     }
 #endif
     if (kind == EV_TRUST_LOCAL) {
-        rc = devui_conn_trust_order(s.conn, s.call_obj, s.call_len);
+        rc = devui_conn_trust_order(s.conn, obj, len);
         if (rc < 0) {
             return ESP_ERR_INVALID_STATE; /* a build with no order keys */
         }
@@ -3386,23 +3415,27 @@ static devui_err_t run_call(uint8_t kind)
         return ESP_OK;
     }
     if (kind == EV_DB) {
-        return db_in_task((const db_call_t *)(const void *)s.call_obj);
+        return db_in_task((const db_call_t *)(const void *)obj);
     }
     if (kind == EV_FETCH) {
-        return fetch_in_task((const fetch_call_t *)(const void *)s.call_obj);
+        return fetch_in_task((const fetch_call_t *)(const void *)obj);
     }
     if (kind == EV_HISTORY_GIVE) {
-        return give_in_task((const give_call_t *)(const void *)s.call_obj);
+        return give_in_task((const give_call_t *)(const void *)obj);
     }
     if (kind == EV_TEST_PREFS) { /* queued only by the test hook */
 #if CONFIG_DEVUI_TEST_HOOKS
-        return devui_conn_prefs_take(s.conn, s.call_obj, s.call_len) == DEVUI_OK ? ESP_OK : ESP_ERR_INVALID_ARG;
+        return devui_conn_prefs_take(s.conn, obj, len) == DEVUI_OK ? ESP_OK : ESP_ERR_INVALID_ARG;
 #else
         return ESP_ERR_NOT_SUPPORTED;
 #endif
     }
     if (kind == EV_DB_QUEUE) {
-        return db_queue_in_task((const db_queue_call_t *)(const void *)s.call_obj);
+        return db_queue_in_task((const db_queue_call_t *)(const void *)obj);
+    }
+    if (kind == EV_JOB) {
+        const job_call_t *job = (const job_call_t *)(const void *)obj;
+        return job->run(job);
     }
     if (kind == EV_AUDIT) {
         /* the device's own clock goes with the event only when it is valid: at or above the floor (scope §6.5); the
@@ -3413,7 +3446,7 @@ static devui_err_t run_call(uint8_t kind)
         if ((int64_t)tv.tv_sec >= s.clock_floor && tv.tv_sec > 0) {
             device_ms = (uint64_t)tv.tv_sec * 1000u + (uint64_t)(tv.tv_usec / 1000);
         }
-        rc = devui_conn_audit(s.conn, (const char *)s.call_obj, s.call_len, device_ms);
+        rc = devui_conn_audit(s.conn, (const char *)obj, len, device_ms);
         switch (rc) {
         case DEVUI_OK: return ESP_OK;
         case DEVUI_ERR_INVALID: return ESP_ERR_INVALID_ARG;
@@ -3757,6 +3790,7 @@ static void handle(ev_t *e, uint32_t conn)
 #endif
     case EV_TRUST_LOCAL:
     case EV_AUDIT:
+    case EV_JOB:
     case EV_DB:
     case EV_DB_QUEUE:
     case EV_FETCH:
@@ -3765,7 +3799,7 @@ static void handle(ev_t *e, uint32_t conn)
     case EV_VAULT_RESET:
     case EV_VAULT_ENROLL:
     case EV_TEST_PREFS:
-        s.call_rc = run_call(e->kind);
+        s.call_rc = run_call(e->kind, s.call_obj, s.call_len);
         xSemaphoreGive(s.call_done);
         break;
     case EV_STOP:
@@ -4256,7 +4290,7 @@ devui_err_t devui_start(const devui_config_t *cfg)
     esp_chip_info_t chip;
     esp_err_t r;
     if (cfg == NULL || cfg->host == NULL ||
-        (cfg->options & ~(uint32_t)(DEVUI_OPT_READER_DATA | DEVUI_OPT_OWNER_EVENT)) != 0) {
+        (cfg->options & ~(uint32_t)(DEVUI_OPT_READER_DATA | DEVUI_OPT_OWNER_EVENT | DEVUI_OPT_PHONE)) != 0) {
         return ESP_ERR_INVALID_ARG;
     }
     if (cfg->provision_token != NULL && strlen(cfg->provision_token) > DEVUI_PROVISION_TOKEN_MAX) {
@@ -4409,6 +4443,7 @@ devui_err_t devui_start(const devui_config_t *cfg)
     s.ev.server_time = e_server_time;
     s.ev.trust_order = e_trust_order;
     s.ev.prefs = e_prefs;
+    s.ev.phone = e_phone;
     esp_chip_info(&chip);
     memset(&s.cc, 0, sizeof s.cc);
     s.cc.host = s.cfg.host;
@@ -4776,9 +4811,8 @@ static devui_err_t call_task_with(uint8_t kind, const uint8_t *obj, size_t len)
         return ESP_ERR_INVALID_STATE;
     }
     if (xTaskGetCurrentTaskHandle() == s.task) {
-        s.call_obj = obj;
-        s.call_len = len;
-        return run_call(kind);
+        /* never through call_obj: another task's call may be waiting in the queue with its own there */
+        return run_call(kind, obj, len);
     }
     (void)xSemaphoreTake(s.call_lock, portMAX_DELAY);
     s.call_obj = obj;
@@ -4788,7 +4822,7 @@ static devui_err_t call_task_with(uint8_t kind, const uint8_t *obj, size_t len)
         rc = ESP_ERR_TIMEOUT; /* never queued: the task never reads the object */
     } else if (xSemaphoreTake(s.call_done, pdMS_TO_TICKS(wait_ms)) == pdTRUE) {
         rc = s.call_rc;
-    } else if (kind == EV_TRUST_LOCAL || kind == EV_AUDIT || kind == EV_VAULT_TEXT || kind == EV_DB ||
+    } else if (kind == EV_TRUST_LOCAL || kind == EV_AUDIT || kind == EV_JOB || kind == EV_VAULT_TEXT || kind == EV_DB ||
                kind == EV_DB_QUEUE || kind == EV_FETCH || kind == EV_HISTORY_GIVE || kind == EV_TEST_PREFS) {
         /* queued and not answered yet: the task will read the object (an order, an event's text, a request to the
          * database), which is the caller's buffer, so the caller waits for the answer instead of giving up (an order's
@@ -4837,6 +4871,152 @@ devui_err_t devui_audit(const char *text)
         return ESP_ERR_INVALID_ARG; /* refused here, with no trip to the SDK's task */
     }
     return call_task_with(EV_AUDIT, (const uint8_t *)text, n);
+}
+
+/* --- the notices and the alerts to the phones (P96) --------------------------------------------------------------- */
+
+typedef struct {
+    job_call_t job; /* first: the job is this */
+    const char *text, *route;
+    uint8_t kind, level;
+} notify_call_t;
+
+static devui_err_t notify_in_task(const job_call_t *job)
+{
+    const notify_call_t *n = (const notify_call_t *)(const void *)job;
+    int rc = devui_conn_notify(s.conn, n->text, n->text != NULL ? strnlen(n->text, DEVUI_NOTIFY_MAX + 1u) : 0u, n->kind,
+                               n->level, n->route, n->route != NULL ? strnlen(n->route, DEVUI_ROUTE_MAX + 1u) : 0u);
+    switch (rc) {
+    case DEVUI_OK: return ESP_OK;
+    case DEVUI_ERR_INVALID: return ESP_ERR_INVALID_ARG;
+    case DEVUI_ERR_UNSUPPORTED: return ESP_ERR_NOT_SUPPORTED;
+    case DEVUI_ERR_QUOTA: return DEVUI_ERR_OVER_QUOTA;
+    case DEVUI_ERR_QUEUE_FULL: return ESP_ERR_NO_MEM;
+    default: return ESP_ERR_INVALID_STATE; /* offline, in the limbo, or the transport failed (the core closes) */
+    }
+}
+
+devui_err_t devui_notify(const char *text, uint8_t kind, uint8_t level, const char *route)
+{
+    notify_call_t n = {.job = {.run = notify_in_task}, .text = text, .route = route, .kind = kind, .level = level};
+    return call_task_with(EV_JOB, (const uint8_t *)&n, sizeof n);
+}
+
+/* --- the board's alarms on the phones (P96; devui_alarms.h) -------------------------------------------------------- *
+ * Only reached from devui_alarms_set and devui_alarms_get, so the linker drops all of it from an app without them; a list on its
+ * way is in the heap, and the core's stop ends it with its callback, as a request to the database. */
+
+typedef struct {
+    devui_conn_alarms_t a; /* first: the core gives its ctx, this */
+    bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx);
+    void (*cb)(const devui_alarms_result_t *r, void *ctx);
+    void *ctx;
+} alarms_rec_t;
+
+typedef struct {
+    job_call_t job; /* first: the job is this */
+    uint16_t n;
+    bool get;
+    const char *tag;
+    bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx);
+    void (*cb)(const devui_alarms_result_t *r, void *ctx);
+    void *ctx;
+} alarms_call_t;
+
+static bool alarms_one(void *ctx, uint16_t i, devui_conn_alarm_t *out)
+{
+    const alarms_rec_t *rec = (const alarms_rec_t *)ctx;
+    devui_alarm_t one = {0};
+    if (!rec->alarm(i, &one, rec->ctx)) {
+        return false;
+    }
+    out->id = one.id;
+    out->text = one.text;
+    out->note = one.note;
+    out->route = one.route;
+    out->at = one.at;
+    out->hour = one.hour;
+    out->minute = one.minute;
+    out->days = one.days;
+    return true;
+}
+
+static void alarms_done(void *ctx, const devui_conn_alarms_result_t *c)
+{
+    alarms_rec_t *rec = (alarms_rec_t *)ctx;
+    devui_alarms_result_t r = {0};
+    r.status = c->status;
+    r.result = c->result;
+    r.sent = c->sent;
+    r.bad = c->bad;
+    r.n = c->n;
+    r.version = c->version;
+    r.phones = c->phones;
+    r.tag = c->tag;
+    r.answer = c->answer;
+    r.len = c->len;
+    r.retry_after_ms = c->retry_after_ms;
+    r.error_code = c->error_code;
+    if (rec->cb != NULL) {
+        rec->cb(&r, rec->ctx);
+    }
+    free(rec); /* after the callback: the tag is in it */
+}
+
+/* what the app's sends queued before it were promised stays theirs, as in db_in_task */
+static bool alarms_room(void *ctx, size_t need)
+{
+    bool fits;
+    (void)ctx;
+    taskENTER_CRITICAL(&s_lock);
+    fits = s.tx_pending + s.conn->txq_len + need <= DEVUI_CONN_TXQ;
+    taskEXIT_CRITICAL(&s_lock);
+    return fits;
+}
+
+static devui_err_t alarms_in_task(const job_call_t *job)
+{
+    const alarms_call_t *d = (const alarms_call_t *)(const void *)job;
+    alarms_rec_t *rec = (alarms_rec_t *)calloc(1, sizeof *rec);
+    int rc;
+    if (rec == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    rec->a.alarm = alarms_one;
+    rec->a.done = alarms_done;
+    rec->a.room = alarms_room;
+    rec->a.ctx = rec;
+    rec->alarm = d->alarm;
+    rec->cb = d->cb;
+    rec->ctx = d->ctx;
+    rc = d->get ? devui_conn_alarms_get(s.conn, &rec->a) : devui_conn_alarms_set(s.conn, &rec->a, d->n, d->tag);
+    if (rc != DEVUI_OK) {
+        free(rec);
+    }
+    switch (rc) {
+    case DEVUI_OK: return ESP_OK;
+    case DEVUI_ERR_INVALID: return ESP_ERR_INVALID_ARG;
+    case DEVUI_ERR_UNSUPPORTED: return ESP_ERR_NOT_SUPPORTED;
+    case DEVUI_ERR_DB_SLOTS: return DEVUI_ERR_DB_LIMIT;
+    case DEVUI_ERR_QUEUE_FULL: return ESP_ERR_NO_MEM;
+    default: return ESP_ERR_INVALID_STATE;
+    }
+}
+
+devui_err_t devui_alarms_set(uint16_t n, const char *tag, bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx),
+                             void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx)
+{
+    alarms_call_t d = {.job = {.run = alarms_in_task}, .n = n, .tag = tag, .alarm = alarm, .cb = cb, .ctx = ctx};
+    if (n > 0u && alarm == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return call_task_with(EV_JOB, (const uint8_t *)&d, sizeof d);
+}
+
+devui_err_t devui_alarms_get(void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx)
+{
+    alarms_call_t d = {.job = {.run = alarms_in_task}, .get = true, .cb = cb, .ctx = ctx};
+    return call_task_with(EV_JOB, (const uint8_t *)&d, sizeof d);
 }
 
 /* devui_db_*: the request checked here (devui_db_compose measures it), then into the core in the SDK's task. */

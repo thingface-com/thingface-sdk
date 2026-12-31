@@ -4,6 +4,15 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Zeros through a volatile pointer: a memset of what is not read again is dropped by the compiler (seen on the ESP32-C3). */
+static void wipe(void *p, size_t n)
+{
+    volatile uint8_t *v = (volatile uint8_t *)p;
+    while (n-- > 0u) {
+        *v++ = 0;
+    }
+}
+
 /* ---- the board's network ---- */
 
 /* `len` characters of a 31-symbol alphabet into out, NUL-terminated; only the bytes below 248 = 8 * 31 */
@@ -24,7 +33,7 @@ static void draw(char *out, size_t len, const char *alphabet, void (*fill)(uint8
         }
     }
     out[len] = 0;
-    memset(r, 0, sizeof r);
+    wipe(r, sizeof r);
 }
 
 void ws_password(char *out, size_t len, void (*fill)(uint8_t *buf, size_t n, void *ctx), void *ctx)
@@ -514,7 +523,7 @@ bool ws_parse_join(const char *body, size_t len, uint8_t ssid[33], size_t *ssid_
         i = end + 1;
     }
     /* what was decoded (a password among it) never stays on the stack, on any path */
-    memset(buf, 0, sizeof buf);
+    wipe(buf, sizeof buf);
     if (!ok || !have_name || memchr(ssid, 0, *ssid_len) != NULL) {
         memset(pass, 0, 65);
         memset(ssid, 0, 33);

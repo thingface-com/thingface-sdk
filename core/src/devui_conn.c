@@ -396,7 +396,8 @@ static bool hello_tlvs(devui_conn_t *c, uint8_t *p, size_t cap, size_t *used, bo
         if (c->rx.cfg.contract) { /* a contract is in use (contract_speaks) */
             sdk |= DEVUI_OPT_CONTRACT;
         }
-        options = (k->proto_1_0 ? k->options & ~(uint32_t)DEVUI_OPT_FORGET_WIFI : k->options | sdk); /* P88: not in 1.0 */
+        options = k->proto_1_0 ? k->options & ~(uint32_t)(DEVUI_OPT_FORGET_WIFI | DEVUI_OPT_PHONE) /* P88, P96: not in 1.0 */
+                               : k->options | sdk;
         ok = options == 0 || put_u32(p, cap, used, DEVUI_TLV_OPTIONS, options);
     }
 #if DEVUI_TRUST_ORDERS
@@ -1260,6 +1261,17 @@ static void params_default(devui_conn_t *c)
     p->update_advised = false;
     p->audit_burst = 0; /* no AUDIT until a HELLO_ACK says this cloud takes it (§13c) */
     p->audit_per_h = 0;
+    p->notify = 0; /* nor NOTIFY (P96) */
+}
+
+/* NOTIFY_QUOTA (P96, recursos-1.md §2): burst, per hour and per day of the notices, per hour and per day of the alerts;
+ * what the product does not declare comes as 0. How much of it is left is the cloud's to count (by device, across its
+ * connections and restarts): the SDK only keeps whether it takes each level. */
+static uint8_t notify_can(const uint8_t *quota)
+{
+    bool notice = devui_get_u16(quota) != 0u && devui_get_u16(quota + 2) != 0u && devui_get_u16(quota + 4) != 0u;
+    bool alert = devui_get_u16(quota + 6) != 0u && devui_get_u16(quota + 8) != 0u;
+    return (uint8_t)((notice ? DEVUI_NOTIFY_CAN_NOTICE : 0u) | (alert ? DEVUI_NOTIFY_CAN_ALERT : 0u));
 }
 
 /* Only the TLVs allowed in this frame type have had their sizes checked by the receiver; the others may be any size
@@ -1290,6 +1302,7 @@ static void apply_params(devui_conn_t *c, uint8_t frame_type, const uint8_t *pay
             p->audit_burst = devui_get_u16(t.value);
             p->audit_per_h = devui_get_u16(t.value + 2);
             break;
+        case DEVUI_TLV_NOTIFY_QUOTA: p->notify = notify_can(t.value); break; /* allowed only in the HELLO_ACK (P96) */
         case DEVUI_TLV_FETCH_QUOTA: /* allowed only in the HELLO_ACK (§13o.1) */
             p->fetch_burst = devui_get_u16(t.value);
             p->fetch_per_min = devui_get_u16(t.value + 2);
@@ -1391,6 +1404,109 @@ int devui_conn_audit(devui_conn_t *c, const char *text, size_t len, uint64_t dev
         return DEVUI_ERR_QUOTA;
     }
     return send_ctl(c, DEVUI_T_AUDIT, 0, DEVUI_SESSION_CONN, ++c->tx_id, used);
+}
+
+/* --- the notices and the alerts to the phones (recursos-1.md §2, P96) ------------------------------------------------- */
+
+int devui_conn_notify(devui_conn_t *c, const char *text, size_t len, uint8_t kind, uint8_t level, const char *route,
+                      size_t route_len)
+{
+    uint8_t *p = c->txbuf + DEVUI_HDR_SIZE;
+    size_t cap = DEVUI_CONN_CTLBUF - DEVUI_HDR_SIZE, used = 0;
+    bool slash = false;
+    int rc;
+    if (level > DEVUI_NOTIFY_LEVEL_ALERT) {
+        return DEVUI_ERR_INVALID;
+    }
+    if (!c->cfg.vault && (!devui_line_ok((const uint8_t *)text, len, DEVUI_NOTIFY_TEXT_MAX, NULL) ||
+                          (route_len != 0u && !devui_route_app_ok((const uint8_t *)route, route_len, &slash)))) {
+        return DEVUI_ERR_INVALID;
+    }
+    if (c->state != DEVUI_CONN_READY || c->closing || !c->params.owned) {
+        return DEVUI_ERR_STATE;
+    }
+    if ((c->params.notify & (level == DEVUI_NOTIFY_LEVEL_ALERT ? DEVUI_NOTIFY_CAN_ALERT : DEVUI_NOTIFY_CAN_NOTICE)) ==
+        0u) {
+        return DEVUI_ERR_UNSUPPORTED;
+    }
+    if (now_ms(c) / 1000u < c->notify_until[level]) {
+        return DEVUI_ERR_QUOTA;
+    }
+    if (tx_held(c)) {
+        return DEVUI_ERR_QUEUE_FULL; /* never into the backlog, where a long text and route do not fit (the ESP8266's) */
+    }
+    if (!c->cfg.vault) {
+        (void)devui_tlv_put(p, cap, &used, DEVUI_TLV_NOTIFY_TEXT, text, (uint16_t)len);
+    }
+    (void)put_u8(p, cap, &used, DEVUI_TLV_NOTIFY_KIND, kind);
+    if (level != DEVUI_NOTIFY_LEVEL_NOTICE) {
+        (void)put_u8(p, cap, &used, DEVUI_TLV_NOTIFY_LEVEL, level);
+    }
+    if (!c->cfg.vault && route_len != 0u) {
+        uint8_t *t = p + used;
+        if (devui_tlv_put(p, cap - 1u, &used, DEVUI_TLV_NOTIFY_ROUTE, route, (uint16_t)route_len) && slash) {
+            memmove(t + 4, t + 3, route_len);
+            t[3] = '/';
+            devui_put_u16(t + 1, (uint16_t)(route_len + 1u));
+            used++;
+        }
+    }
+    if (DEVUI_HDR_SIZE + used > c->params.max_tx_frame) {
+        return DEVUI_ERR_TOO_LARGE; /* 398 B at most: a cloud whose MAX_TX_FRAME is below it, which none is */
+    }
+    rc = send_built(c, DEVUI_T_NOTIFY, 0, DEVUI_SESSION_CONN, c->tx_id + 1u, used);
+    if (rc == DEVUI_ERR_AGAIN) {
+        return DEVUI_ERR_QUEUE_FULL; /* nothing went, and the id is not spent */
+    }
+    c->tx_id++;
+    c->notify_ids[level][2] = c->notify_ids[level][1];
+    c->notify_ids[level][1] = c->notify_ids[level][0];
+    c->notify_ids[level][0] = (uint16_t)c->tx_id;
+    return rc;
+}
+
+/* A PHONE_EVENT (§4): the receiver required the kind and checked the sizes and the reference's bytes. */
+static void phone_on_frame(devui_conn_t *c, const uint8_t *payload, size_t len)
+{
+    devui_conn_phone_t e;
+    devui_tlv_t t;
+    if ((c->cfg.options & DEVUI_OPT_PHONE) == 0u || c->cfg.proto_1_0 || !c->params.owned || c->ev.phone == NULL) {
+        log_msg(c, DEVUI_LOG_INFO, DEVUI_STR("PHONE_EVENT dropped: not asked for, or no owner"));
+        return;
+    }
+    memset(&e, 0, sizeof e);
+    if (tlv_get_in(DEVUI_T_PHONE_EVENT, payload, len, DEVUI_TLV_PHONE_KIND, &t)) {
+        e.kind = t.value[0];
+    }
+    if (tlv_get_in(DEVUI_T_PHONE_EVENT, payload, len, DEVUI_TLV_PHONE_REF, &t)) {
+        memcpy(e.ref, t.value, t.len); /* 1 to 16 B, and the NUL of the memset */
+    }
+    if (tlv_get_in(DEVUI_T_PHONE_EVENT, payload, len, DEVUI_TLV_PHONE_AT_MS, &t)) {
+        e.at_ms = devui_get_u64(t.value);
+    }
+    if (tlv_get_in(DEVUI_T_PHONE_EVENT, payload, len, DEVUI_TLV_USER_PSEUDONYM, &t)) {
+        e.user = t.value;
+    }
+    c->ev.phone(c->ev.ctx, &e);
+}
+
+/* The 4429 of a NOTIFY: its level waits what the cloud says, and the other one goes on (an alert never waits for the
+ * notices' limit). retry: RETRY_AFTER_MS as it came, for the limits of a day are longer than §6.9's ceiling. */
+static void notify_refused(devui_conn_t *c, uint32_t id, uint32_t retry)
+{
+    uint16_t low = (uint16_t)id;
+    size_t i;
+    if (retry == 0u) {
+        retry = DEVUI_NOTIFY_WAIT_MS;
+    } else if (retry > DEVUI_NOTIFY_WAIT_MAX_MS) {
+        retry = DEVUI_NOTIFY_WAIT_MAX_MS;
+    }
+    for (i = 0; i < 2u; i++) {
+        const uint16_t *ids = c->notify_ids[i];
+        if (low != 0u && (ids[0] == low || ids[1] == low || ids[2] == low)) {
+            c->notify_until[i] = (uint32_t)((now_ms(c) + retry + 999u) / 1000u);
+        }
+    }
 }
 
 /* --- the firmware update (P87, spec §13m): what devui_ota sends ----------------------------------------------------- */
@@ -1944,7 +2060,7 @@ static void db_sent(devui_conn_t *c, uint32_t slot, uint32_t id)
 static devui_db_slot_t *db_by_id(devui_conn_t *c, uint32_t id)
 {
     size_t i;
-    for (i = 0; i < DEVUI_DB_MAX; i++) {
+    for (i = 0; i < DEVUI_DB_MAX && id != 0u; i++) { /* 0: a slot that only waits (devui_conn_db_wait) */
         if (c->db[i].used && c->db[i].sent && c->db[i].id == id) {
             return &c->db[i];
         }
@@ -2224,7 +2340,9 @@ static void db_tick(devui_conn_t *c, uint64_t now)
     size_t i;
     for (i = 0; i < DEVUI_DB_MAX; i++) {
         if (c->db[i].used && c->db[i].sent && now >= c->db[i].deadline) {
-            log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("db: no DB_REPLY in time (indisponivel)"));
+            if (c->db[i].id != 0u) {
+                log_msg(c, DEVUI_LOG_WARN, DEVUI_STR("db: no DB_REPLY in time (indisponivel)"));
+            }
             db_unavailable(c, &c->db[i], false);
         }
     }
@@ -2291,6 +2409,25 @@ static int dbq_add(devui_conn_t *c, const devui_db_req_t *q, size_t n, devui_con
         return DEVUI_ERR;
     }
     dbq_pump(c);
+    return DEVUI_OK;
+}
+
+int devui_conn_db_wait(devui_conn_t *c, uint32_t ms, devui_conn_db_cb_t cb, void *ctx)
+{
+    int slot;
+    if (c->state != DEVUI_CONN_READY || c->db_ending || c->closing) {
+        return DEVUI_ERR_STATE;
+    }
+    slot = db_free_slot(c);
+    if (slot < 0) {
+        return DEVUI_ERR_DB_SLOTS;
+    }
+    c->db[slot].used = true;
+    c->db[slot].sent = true; /* with the id 0, which no answer names */
+    c->db[slot].id = 0;
+    c->db[slot].cb = cb;
+    c->db[slot].ctx = ctx;
+    c->db[slot].deadline = now_ms(c) + ms;
     return DEVUI_OK;
 }
 
@@ -4370,6 +4507,11 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
 #if DEVUI_FETCH_MAX > 0
             fetch_refused(c, h->id, code, retry); /* and a FETCH's (§13o.2) */
 #endif
+            if (code == DEVUI_CODE_QUOTA) {
+                notify_refused(c, h->id,
+                               tlv_get_in(h->type, o->data, o->len, DEVUI_TLV_RETRY_AFTER_MS, &t) ? devui_get_u32(t.value)
+                                                                                                  : 0u);
+            }
             /* one of the contract above the quota per second (contrato-1.md §7). The month's allowance (QUOTA_KIND 2) is
              * the screen's alone: the samples have a quota of their own, and sending again would only be refused */
             if (code == DEVUI_CODE_QUOTA && contract_is_id(c, h->id) &&
@@ -4489,6 +4631,9 @@ static void on_control(devui_conn_t *c, const devui_rx_out_t *o)
             return;
         }
         (void)devui_conn_prefs_take(c, o->data, o->len);
+        return;
+    case DEVUI_T_PHONE_EVENT:
+        phone_on_frame(c, o->data, o->len);
         return;
     case DEVUI_T_FW_OFFER:
     case DEVUI_T_FW_CHUNK:
@@ -5285,6 +5430,7 @@ void devui_conn_on_open(devui_conn_t *c)
     c->clock_seen = false; /* each connection has its own gateway clock */
     c->pair_sent = false;  /* the active code goes again with this connection's HELLO_ACK */
     c->pair_code_id = 0;   /* the ids start again: an ERROR of this connection never names a CODE of the last one */
+    memset(c->notify_ids, 0, sizeof c->notify_ids); /* nor a NOTIFY; what its 4429 made wait still does */
     c->pair_retry_at = 0;  /* a 4429 waiting: the HELLO_ACK's resend takes its place */
     c->pair_line_wait = false; /* a line waiting for a CODE of the last connection: this one's resend sets it again */
     c->txq_len = 0; /* what waited for the old connection is gone with it (D8: at most once) */

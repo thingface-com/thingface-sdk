@@ -44,6 +44,9 @@ WEB = os.path.join(ROOT, "examples", "led", "web")
 KEY = "bwk_" + "abcdefghijklmnopqrstuvwxyz"[:26] + "_" + "Ab0-_" * 8 + "xyz"
 OTHER_KEY = "bwk_" + "2" * 26 + "_" + "Q" * 43
 PKEY = "pk_teste"
+APP_PRODUCT = "matriz" + "a" * 20
+APP = "avulsa" + "a" * 20
+APP_KEY = "bwk_" + "3" * 26 + "_" + "A" * 43
 # The OIDC (T4.5): the GitHub's request token, the OIDC token (a JWT) and the credential the exchange gives
 GH_REQ = "ghreq-segredo-do-runner-0123456789"
 JWT = "eyJhbGciOiJSUzI1NiJ9.eyJyZXBvc2l0b3J5IjoiZG4zMi9sdXoifQ.c2lnbmF0dXJhLWZhbHNhLWRvLXRlc3Rl"
@@ -658,7 +661,8 @@ class CliTest(CliBase):
                          rf"bwk_[a-z2-7]{{{nums['IdLen']}}}_[A-Za-z0-9_-]{{{nums['SecretLen']}}}")
         # POST /v1/products/<project_key>/bundle (and DELETE, the unpublishing of the P84), and the key as
         # Authorization: Bearer; the tables of the product (P84) on the same prefix
-        self.assertIn('s is ["", "v1", "products", { Length: > 0 } pk, "bundle" or "oidc" or "tables" or "fetch"]', v1)
+        self.assertIn('s is ["", "v1", "products", { Length: > 0 } pk, "bundle" or "oidc" or "tables" or "fetch" '
+                      'or "phone"]', v1)
         self.assertIn('"bundle" => Publish.HandleAsync(h, pk)', v1)
         self.assertIn('"bundle" when h.Request.Method == "DELETE" => Interface.UnpublishV1Async(h, pk)', v1)
         self.assertIn('"bundle" => "POST,DELETE"', v1)
@@ -799,6 +803,214 @@ class FetchTest(CliBase):
             self.assertEqual(rc, devui.USAGE, err)
             self.assertIn("nada foi enviado", err)
         self.assertEqual(self.srv.requests, [])
+
+
+class PhoneApi(TablesApi):
+    """The fake route of the phone's resources (recursos-1 §1): PUT keeps the declaration and answers the new version, GET
+    the one in force; a text missing in a language is refused as the cloud does (422 invalid_phone), and so is an old
+    version (409 conflict) and, with `terms`, the first resource (409 developer_terms_required)."""
+
+    def handle_any(self, method):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        srv = self.server
+        srv.requests.append({"method": method, "path": self.path, "headers": dict(self.headers.items()),
+                             "body": body})
+        if self.path == f"/v1/products/{PKEY}/phone":
+            key, app = KEY, False
+        elif self.path in (f"/v1/app-products/{APP_PRODUCT}/phone", f"/v1/apps/{APP}/phone"):
+            key, app = APP_KEY, True
+        else:
+            return self.answer(404, {"error": "not_found"})
+        if self.headers.get("Authorization") != f"Bearer {key}":
+            return self.answer(401, {"error": "unauthorized"})
+        if srv.reply is not None:
+            return self.answer(*srv.reply)
+        if method == "PUT":
+            v = json.loads(body)
+            if app and v.get("kinds"):
+                return self.answer(422, {"error": "invalid_phone", "why": "kinds: as frases são dos avisos da placa"})
+            if app and "notice" in v["phone"]:
+                return self.answer(422, {"error": "invalid_phone", "why": "phone.notice: é a placa que manda"})
+            if len(body) > 32 * 1024:
+                return self.answer(413, {"error": "too_large", "max": 32 * 1024})
+            if v.get("version", srv.version) != srv.version:
+                return self.answer(409, {"error": "conflict", "version": srv.version})
+            if srv.terms and v["phone"] and not srv.tables["phone"]:
+                return self.answer(409, {"error": "developer_terms_required", "version": srv.terms})
+            for name, r in v["phone"].items():
+                if not r.get("en"):
+                    return self.answer(422, {"error": "invalid_phone",
+                                             "why": f"phone.{name}.en: de 1 a 120 caracteres, numa linha"})
+            srv.tables, srv.version = {"phone": v["phone"], "kinds": v.get("kinds", {})}, srv.version + 1
+        now = {"phone": srv.tables["phone"]} if app else srv.tables  # an application's answer has no kinds
+        return self.answer(200, {"version": srv.version, **now, "at": 1})
+
+
+class PhoneTest(CliBase):
+    """`devui phone push <celular.json>` sends the declaration to PUT /v1/products/<pk>/phone with the publication's key;
+    the cloud checks it (422 with the field, nothing changed); `devui phone get` prints the one in force."""
+
+    OK = {"phone": {"notice": {"pt": "Portão aberto.", "en": "Gate open."},
+                    "ble": {"pt": "Ler a balança.", "en": "Read the scale.", "services": ["181d"]}},
+          "kinds": {"1": {"pt": "O portão abriu", "en": "The gate opened"}}}
+
+    def setUp(self):
+        super().setUp()
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PhoneApi)
+        self.srv.requests, self.srv.reply, self.srv.version = [], None, 0
+        self.srv.tables, self.srv.terms = {"phone": {}, "kinds": {}}, None
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.api = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def write(self, value):
+        path = os.path.join(self.tmp, "celular.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(value if isinstance(value, str) else json.dumps(value))
+        return path
+
+    def push(self, value):
+        return self.run_cli("phone", "push", self.write(value), "--project-key", PKEY)
+
+    def test_push_and_get(self):
+        rc, out, err = self.push(self.OK)
+        self.assertEqual(rc, devui.OK, err)
+        req = self.srv.requests[0]
+        self.assertEqual((req["method"], req["path"]), ("PUT", f"/v1/products/{PKEY}/phone"))
+        self.assertEqual(json.loads(req["body"]), self.OK)
+        self.assertIn("2 recursos do celular e 1 frase: versão 1", out)
+        self.assertNotIn(KEY, out + err)
+        rc, out, err = self.run_cli("phone", "get", "--project-key", PKEY)
+        self.assertEqual(rc, devui.OK, err)
+        self.assertEqual(json.loads(out), self.OK)
+        # what get prints goes back in a push
+        rc, _, err = self.push(out)
+        self.assertEqual(rc, devui.OK, err)
+
+    def test_the_biggest_declaration_fits_the_route(self):
+        name = {"pt": "ã" * 120, "en": "ã" * 120}
+        big = {"phone": {k: name for k in ("notice", "alarm", "alert", "location", "sos")},
+               "kinds": {str(k): {"pt": "ã" * 60, "en": "ã" * 60} for k in range(32)}}
+        big["phone"]["ble"] = {**name, "services": [f"0000181{i}-0000-1000-8000-00805f9b34fb" for i in range(4)]}
+        rc, _, err = self.push(big)
+        self.assertEqual(rc, devui.OK, err)
+
+    def test_the_clouds_refusal_says_the_field(self):
+        rc, _, err = self.push({"phone": {"notice": {"pt": "Portão aberto."}}})
+        self.assertEqual(rc, devui.BUNDLE_REFUSED, err)
+        self.assertIn("phone.notice.en", err)
+
+    def test_an_old_version_in_the_file_is_a_conflict(self):
+        self.srv.version = 4
+        rc, _, err = self.push({**self.OK, "version": 3})
+        self.assertEqual(rc, devui.BUNDLE_REFUSED, err)
+        self.assertIn("409, conflict", err)
+
+    def test_the_first_resource_asks_for_the_developer_terms_and_says_where(self):
+        self.srv.terms = "2027-01-15"
+        rc, out, err = self.push(self.OK)
+        self.assertEqual(rc, devui.BUNDLE_REFUSED, err)
+        for piece in ("409, developer_terms_required", "2027-01-15", "Quem criou esta chave", "Recursos do celular",
+                      "Ler e aceitar", "Nada mudou na nuvem"):
+            self.assertIn(piece, err)
+        self.assertNotIn(KEY, out + err)
+        self.assertEqual(self.srv.version, 0)
+        # who already declares one is not asked
+        self.srv.tables = {"phone": self.OK["phone"], "kinds": {}}
+        rc, _, err = self.push(self.OK)
+        self.assertEqual(rc, devui.OK, err)
+
+    def test_not_a_declaration_or_not_json_is_refused_here(self):
+        for value in ["[]", "{}", '{"notice":{"pt":"a","en":"b"}}', '{"phone":[]}', '{"phone":{},"kinds":[]}',
+                      '{"phone":', '{"phone":{"notice":{"pt":"\\ud800","en":"b"}}}']:
+            rc, _, err = self.push(value)
+            self.assertEqual(rc, devui.USAGE, (value, err))
+            self.assertIn("nada foi enviado", err)
+        self.assertEqual(self.srv.requests, [])
+
+    # --- an application of several devices (recursos-1 §6.7) ------------------------------------------------------
+
+    OF_AN_APP = {"phone": {"alarm": {"pt": "Lembrar a ronda.", "en": "Remind you of the round."},
+                           "ble": {"pt": "Ler a balança.", "en": "Read the scale.", "services": ["181d"]}}}
+
+    def app_push(self, value, *who, key=None):
+        return self.run_cli("phone", "push", self.write(value), *who, key=key or APP_KEY)
+
+    def test_an_application_declares_in_its_own_route_with_its_own_key(self):
+        for who, path, whose in ((("--app-product", APP_PRODUCT), f"/v1/app-products/{APP_PRODUCT}/phone",
+                                  "do Produto de Aplicação"), (("--app", APP), f"/v1/apps/{APP}/phone", "da aplicação")):
+            self.srv.requests.clear()
+            self.srv.tables, self.srv.version = {"phone": {}, "kinds": {}}, 0
+            rc, out, err = self.app_push(self.OF_AN_APP, *who)
+            self.assertEqual(rc, devui.OK, err)
+            self.assertEqual([(r["method"], r["path"]) for r in self.srv.requests], [("PUT", path)])
+            self.assertEqual(json.loads(self.srv.requests[0]["body"]), self.OF_AN_APP)
+            self.assertIn(f"2 recursos do celular: versão 1 da declaração {whose}", out)
+            self.assertNotIn(APP_KEY, out + err)
+            rc, out, err = self.run_cli("phone", "get", *who, key=APP_KEY)
+            self.assertEqual(rc, devui.OK, err)
+            self.assertEqual(self.srv.requests[-1]["path"], path)
+            self.assertEqual(json.loads(out), self.OF_AN_APP)  # no kinds: an application has none
+            self.assertEqual(self.app_push(out, *who)[0], devui.OK)
+
+    def test_an_applications_refusals_say_what_to_do(self):
+        conflict = {"error": "conflict", "version": 4}
+        terms = {"error": "developer_terms_required", "version": "2027-01-15"}
+        for who, whose in ((("--app-product", APP_PRODUCT), "do Produto de Aplicação"), (("--app", APP), "da aplicação")):
+            for reply, pieces in (
+                    ((409, conflict), ("409, conflict", f"declaração {whose} mudou", "versão 4", "phone get")),
+                    ((409, terms), ("409, developer_terms_required", "2027-01-15", "Quem criou esta chave aceita",
+                                    f"Recursos do celular {whose}", "Ler e aceitar")),
+                    ((409, {"error": "app_from_product"}), ("409, app_from_product", "é ele que declara", "--app-product"))):
+                self.srv.reply = reply
+                rc, out, err = self.app_push(self.OF_AN_APP, *who)
+                self.assertEqual(rc, devui.BUNDLE_REFUSED, err)
+                for piece in (*pieces, "Nada mudou na nuvem"):
+                    self.assertIn(piece, err)
+                self.assertNotIn(APP_KEY, out + err)
+            self.srv.reply = None
+            # what an application does not have: the cloud's reason goes to the person
+            for value, why in ((self.OK, "kinds: as frases"), ({"phone": self.OK["phone"]}, "phone.notice: é a placa")):
+                rc, _, err = self.app_push(value, *who)
+                self.assertEqual(rc, devui.BUNDLE_REFUSED, err)
+                self.assertIn(why, err)
+            for args in (("phone", "get"), ("phone", "push", self.write(self.OF_AN_APP))):
+                rc, _, err = self.run_cli(*args, *who, key=KEY)  # another's key
+                self.assertEqual(rc, devui.KEY_REFUSED, err)
+                self.assertIn(f"não é {whose}", err)
+        # a cloud of before: the route is not there
+        self.srv.reply = (404, {"error": "not_found"})
+        rc, _, err = self.app_push(self.OF_AN_APP, "--app", APP)
+        self.assertEqual(rc, devui.UNEXPECTED, err)
+        self.assertIn("recursos do celular das aplicações", err)
+
+    def test_an_application_is_named_right_or_nothing_leaves(self):
+        ok = self.write(self.OF_AN_APP)
+        for who in ((), ("--app", "curto"), ("--app-product", ""), ("--app", APP, "--app-product", APP_PRODUCT),
+                    ("--app", APP, "--project-key", PKEY), ("--app", APP, "--oidc-audience", "x")):
+            rc, _, err = self.run_cli("phone", "push", ok, *who, key=APP_KEY)
+            self.assertEqual(rc, devui.USAGE, (who, err))
+        # the CI's OIDC is a product's: without the key, an application asks for it and exchanges nothing
+        for args, whose in ((("push", ok, "--app", APP), "da aplicação"),
+                            (("get", "--app-product", APP_PRODUCT), "do Produto de Aplicação")):
+            rc, _, err = self.run_cli("phone", *args, key=None, env_extra={devui.OIDC_TOKEN_ENV: JWT})
+            self.assertEqual(rc, devui.NO_KEY, err)
+            self.assertIn(f"na aba Chaves {whose}", err)  # where this key is created, and not the product's place
+        rc, _, err = self.app_push("{}", "--app", APP)
+        self.assertEqual(rc, devui.USAGE, err)
+        self.assertNotIn("kinds", err)
+        self.assertEqual(self.srv.requests, [])
+
+    def test_the_applications_routes_match_the_server(self):
+        routes = cs_file("src/ThingFace.Desenvolvedor/Aplicacoes/RecursosDaAplicacaoRotas.cs")
+        if routes is None:
+            self.skipTest("thingface-server-cs não encontrado (THINGFACE_SERVER_CS_DIR ou pasta irmã)")
+        self.assertIn('["", "v1", "app-products", { Length: > 0 } id, "phone"] => (true, id)', routes)
+        self.assertIn('["", "v1", "apps", { Length: > 0 } id, "phone"] => (false, id)', routes)
+        self.assertIn('V1.GuardAsync(h, "GET,HEAD,PUT"', routes)
+        for error in ("conflict", "developer_terms_required", "app_from_product"):
+            self.assertIn(f'new ApiException(409, "{error}"', routes)
 
 
 class TablesTest(CliBase):
@@ -2013,9 +2225,6 @@ class AppApi(TablesApi):
             else self.answer(404, {"error": "not_found"})
 
 
-APP_PRODUCT = "matriz" + "a" * 20
-
-
 class AppTest(CliBase):
     """The Produto de Aplicação by the CLI: the manifest made from the cloud's devices, nothing reaching the clients
     without the release, and the JSON alone on the standard output."""
@@ -2082,6 +2291,13 @@ class AppTest(CliBase):
             self.assertIn(text, err)
         self.srv.reply = None
         self.assertEqual(self.app("versions", key=OTHER_KEY)[0], devui.KEY_REFUSED)
+
+    def test_without_a_key_it_says_where_the_application_creates_one(self):
+        rc, _, err = self.app("versions", key=None)
+        self.assertEqual(rc, devui.NO_KEY, err)
+        self.assertIn("na aba Chaves do Produto de Aplicação", err)
+        self.assertNotIn("o produto > Chaves", err)
+        self.assertEqual(self.srv.requests, [])
 
 
 class MinFirmwareTest(CliBase):

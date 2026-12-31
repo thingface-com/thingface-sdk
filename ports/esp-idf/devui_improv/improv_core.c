@@ -17,6 +17,7 @@
 #include "freertos/task.h"
 #include "devui/devui_conn.h" /* devui_pair_code_trusted: the SDK's own rule for the code's line */
 #include "improv_proto.h"
+#include "mbedtls/platform_util.h"
 
 #define WIFI_WAIT_MS 20000 /* the Wi-Fi given by Improv has this long to give an IP */
 /* the URL's waits (IMPROV_URL_WAIT_MS and the others) are in improv_proto.h, with the decision they feed */
@@ -218,7 +219,7 @@ uint8_t improv_core_join(const uint8_t *d, uint8_t len, bool ble, void (*on_prov
     xSemaphoreTake(join_lock, portMAX_DELAY);
     if (ble && !ble_authorized()) {
         xSemaphoreGive(join_lock);
-        memset(&c, 0, sizeof c); /* the password off the stack */
+        mbedtls_platform_zeroize(&c, sizeof c); /* the password off the stack: the compiler may drop a memset */
         return IMPROV_ERR_NOT_AUTHORIZED;
     }
     if (on_provisioning != NULL) {
@@ -236,7 +237,7 @@ uint8_t improv_core_join(const uint8_t *d, uint8_t len, bool ble, void (*on_prov
         }
     }
     xSemaphoreGive(join_lock);
-    memset(&c, 0, sizeof c); /* the password off the stack */
+    mbedtls_platform_zeroize(&c, sizeof c); /* the password off the stack: the compiler may drop a memset */
     return r;
 }
 

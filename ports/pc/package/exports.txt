@@ -1,3 +1,5 @@
+devui_alarms_get
+devui_alarms_set
 devui_audit
 devui_call
 devui_db_aggregate
@@ -26,6 +28,7 @@ devui_history_status
 devui_local
 devui_local_secret
 devui_local_secret_renew
+devui_notify
 devui_on_direct
 devui_on_event
 devui_on_message

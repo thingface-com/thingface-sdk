@@ -329,9 +329,22 @@ typedef enum {
     DEVUI_CONN_READY
 } devui_conn_state_t;
 
+/* devui_params_t.notify: what the product of this device declares, and this cloud takes */
+#define DEVUI_NOTIFY_CAN_NOTICE 0x01u
+#define DEVUI_NOTIFY_CAN_ALERT 0x02u
+/* devui_conn_notify's level (NOTIFY_LEVEL) */
+#define DEVUI_NOTIFY_LEVEL_NOTICE 0u
+#define DEVUI_NOTIFY_LEVEL_ALERT 1u
+/* After a 4429 of a NOTIFY: the longest wait the SDK takes from the cloud (the limits of a day start again within it), and
+ * the one when it says none */
+#define DEVUI_NOTIFY_WAIT_MAX_MS 86400000u
+#define DEVUI_NOTIFY_WAIT_MS 60000u
+
 /* Parameters from HELLO_ACK and PARAMS, with the defaults of spec §6.3. */
 typedef struct {
     bool owned;
+    uint8_t notify; /* NOTIFY_QUOTA of the HELLO_ACK (P96): DEVUI_NOTIFY_CAN_*; 0: this cloud takes no NOTIFY. In the room
+                     * of a padding */
     uint16_t ping_interval_s;
     uint16_t pong_timeout_s;
     uint32_t backoff_ceil_ms;
@@ -382,6 +395,15 @@ typedef struct {
      * options, and only on the HELLO_ACK that took it to the limbo. false on a 4410 or a reset */
     bool forget_wifi;
 } devui_pair_event_t;
+
+/* A PHONE_EVENT (recursos-1.md §4, P96): kind as it came, one this version does not know too; ref the alarm's id, printable
+ * ASCII, "" when none came; at_ms 0 when none; user 8 bytes, or NULL. */
+typedef struct {
+    uint8_t kind;
+    char ref[DEVUI_PHONE_REF_MAX + 1u];
+    uint64_t at_ms;
+    const uint8_t *user;
+} devui_conn_phone_t;
 
 typedef struct {
     void (*state)(void *ctx, devui_conn_state_t st);
@@ -434,6 +456,9 @@ typedef struct {
      * NULL: the device went to the limbo (unlinked, or an OWNED = 0) and the preferences kept were erased. The pointer
      * is valid during the call only. NULL callback: nothing told. */
     void (*prefs)(void *ctx, const devui_prefs_frame_t *p);
+    /* What happened on a phone (P96), only with DEVUI_OPT_PHONE in the options, and with an owner; the pointers are valid
+     * during the call only. NULL: nothing told. */
+    void (*phone)(void *ctx, const devui_conn_phone_t *p);
     void *ctx;
 } devui_conn_events_t;
 
@@ -578,10 +603,12 @@ typedef struct devui_conn_s {
     devui_hal_t hal;
     devui_conn_config_t cfg;
     devui_conn_events_t ev;
+    uint32_t reconnects;
     devui_rx_t rx;
     devui_backoff_t backoff;
     devui_params_t params;
     devui_conn_state_t state;
+    uint32_t retry_after_ms; /* from the last ERROR, for the next close; here, as reconnects, in the room of a padding */
     uint64_t deadline; /* WAIT_RETRY: when to connect; handshake states: timeout */
     uint64_t goaway_at; /* 0 = no GOAWAY pending */
     bool closing;       /* close() already called on this connection (until devui_conn_on_closed) */
@@ -594,8 +621,6 @@ typedef struct devui_conn_s {
     uint8_t prev_conn_id[8];
     uint32_t tx_id;
     uint32_t uplink_in_flight;
-    uint32_t retry_after_ms; /* from the last ERROR, for the next close */
-    uint32_t reconnects;
     /* devui_conn_contract_attach; NULL: no contract, and nothing of it is linked. Here it takes the room of a padding on the
      * 32-bit chips: the structure has the size it had before the contract */
     struct devui_conn_contract_s *contract;
@@ -625,15 +650,23 @@ typedef struct devui_conn_s {
      * its own, and its slot holds the callback */
     devui_call_slot_t calls[DEVUI_CALL_MAX];
     bool calls_ending; /* calls_end runs: a call made from its callbacks is refused (the transport closed) */
+    bool db_ending;    /* db_end runs: a request made from its callbacks is not sent (the transport closed) */
+#if DEVUI_FETCH_MAX > 0
+    bool fetch_ending;
+#endif
+    /* the notices to the phones (P96), by NOTIFY_LEVEL: the second of hal.clock before which no other goes, by the
+     * cloud's 4429 (0: none), kept across connections, as the cloud counts by device; and the low 16 bits of the ids of
+     * the last three on this connection, the newest first (0: none), for a 4429 that arrives after others went. In the
+     * room of the paddings the three flags above had apart: the structure did not grow */
+    uint32_t notify_until[2];
+    uint16_t notify_ids[2][3];
     /* the requests to the database waiting for their DB_REPLY (P82, spec §13k), as the calls; and the queue of inserts
      * (devui_conn_db_queue): its records in the app's room, in order, the head in flight at most (dbq_busy) */
     devui_db_slot_t db[DEVUI_DB_MAX];
-    bool db_ending; /* db_end runs: a request made from its callbacks is not sent (the transport closed) */
 #if DEVUI_FETCH_MAX > 0
     /* the requests through the cloud (spec §13o) and the bucket of FETCH_QUOTA, in 1/60,000 of a request, kept across
      * connections as the AUDIT's */
     devui_fetch_slot_t fetch[DEVUI_FETCH_MAX];
-    bool fetch_ending;
     uint64_t fetch_tokens;
     uint64_t fetch_last;
     uint16_t fetch_burst;
@@ -843,6 +876,18 @@ int devui_conn_reply(devui_conn_t *c, uint32_t conn, uint16_t session, uint32_t 
  * for a later connection (D8: at most once). */
 int devui_conn_audit(devui_conn_t *c, const char *text, size_t len, uint64_t device_ms);
 
+/* A notice (level DEVUI_NOTIFY_LEVEL_NOTICE) or an alert (_ALERT) for the phones of who allowed it (recursos-1.md §2,
+ * P96): NOTIFY with text (len bytes, no NUL needed; 1 to DEVUI_NOTIFY_TEXT_MAX by the AUDIT's rule), kind (what the
+ * product names; the new one takes the place of the last of its kind) and, when route_len is not 0, the screen the touch
+ * opens (devui_route_app_ok: the '/' first is put here when it is not there). In the vault mode only the kind and the level go: the cloud shows the product's sentence, and
+ * text and route, which may be NULL, never leave the device. A frame of its own, out at once and at most once: DEVUI_OK
+ * when it went; DEVUI_ERR_INVALID for a level, a text or a route out of the rules; DEVUI_ERR_STATE when not ready or in
+ * the limbo; DEVUI_ERR_UNSUPPORTED when the HELLO_ACK of this connection brought no NOTIFY_QUOTA, or a 0 for this level
+ * (the product does not declare it); DEVUI_ERR_QUEUE_FULL when the transport has no room now: nothing was kept, try
+ * again; DEVUI_ERR_QUOTA before the end of the wait of the cloud's last 4429 to this level. */
+int devui_conn_notify(devui_conn_t *c, const char *text, size_t len, uint8_t kind, uint8_t level, const char *route,
+                      size_t route_len);
+
 /* The firmware update (P87, spec §13m), for devui_ota (devui_ota_engine.h). devui_conn_fw_status sends a FW_STATUS
  * (the payload of devui_fw_status_payload), which counts as one message in the quota per second (§13m.3), in the bucket
  * of the app's DATA (the core's; with quota_in_port, the port's quota_take when it has one): DEVUI_OK when it went,
@@ -917,6 +962,10 @@ int devui_db_compose(char *out, size_t cap, const devui_db_req_t *q);
  * the storage did not keep a queued insert (persist). An object of the app (value, more) must be one JSON object and
  * nothing after it, and more must not name op, table, scope, id, record, set nor op_id. cb may call this again. */
 int devui_conn_db(devui_conn_t *c, const devui_db_req_t *q, devui_conn_db_cb_t cb, void *ctx);
+/* Nothing to the cloud: cb once with indisponivel after ms, or when the connection ends, in one of the DEVUI_DB_MAX places
+ * of the requests. For a sequence of them that must wait before the next one (devui_alarms.h), with no clock of its own.
+ * DEVUI_OK, DEVUI_ERR_STATE or DEVUI_ERR_DB_SLOTS, as devui_conn_db. */
+int devui_conn_db_wait(devui_conn_t *c, uint32_t ms, devui_conn_db_cb_t cb, void *ctx);
 
 /* A request through the cloud (spec §13o): a FETCH, and cb with what comes, from the core (devui_conn_on_message,
  * devui_conn_tick, devui_conn_on_closed): HEAD when the FETCH_REPLY came, then DATA with the body in order, then END,

@@ -1558,10 +1558,10 @@ static void test_regression_params_foreign_tlv(void)
     free(c);
 }
 
-/* F1 T1.2 (P7): frames of the reserved types (0x61-0x62: STATE and NOTIFY, D21; OWNER_CHANGED, 0x63, and TRUST_ORDER,
- * 0x64, are the 1.2's since F2 T6.2 and T10.3, and AUDIT, 0x60, goes only up since F3 T2.1) reach a connected device in
- * the middle of the traffic: each is ignored, with no ERROR and no close, and the session goes on. A device in the
- * field must survive the types a later version adds. */
+/* F1 T1.2 (P7): a frame of the reserved type (0x61, STATE, D21) and one of a type nobody named (0x6F) reach a connected
+ * device in the middle of the traffic: each is ignored, with no ERROR and no close, and the session goes on. A device in
+ * the field must survive the types a later version adds. (AUDIT, 0x60, goes only up since F3 T2.1, and NOTIFY, 0x62, since
+ * the P96.) */
 static void test_reserved_types_ignored(void)
 {
     devui_conn_t *c = (devui_conn_t *)malloc(sizeof *c);
@@ -1573,7 +1573,7 @@ static void test_reserved_types_ignored(void)
     to_ready(c, 4096, 16384);
     open_session(c, 1, 3);
     f.n_sent = 0;
-    for (t = 0x61u; t <= 0x62u; t++) {
+    for (t = 0x61u; t <= 0x6Fu; t += 0x0Eu) {
         feed(c, (uint8_t)t, 0, (uint16_t)(t == 0x61u ? 1u : 0u), id++, hi, 2);
     }
     CHECK(f.n_sent == 0); /* no ERROR */
@@ -3352,8 +3352,8 @@ static void test_unknown_logged_and_1_0_mode(void)
     connect_with(c, false, BASE);
     f.log[0] = '\0';
     f.n_sent = 0;
-    feed(c, 0x62, 0, 0, 3, NULL, 0); /* NOTIFY, still reserved (0x60, AUDIT, goes only up since F3 T2.1) */
-    CHECK(strstr(f.log, "unknown frame type 0x62 ignored") != NULL && f.n_sent == 0);
+    feed(c, 0x61, 0, 0, 3, NULL, 0); /* STATE, still reserved */
+    CHECK(strstr(f.log, "unknown frame type 0x61 ignored") != NULL && f.n_sent == 0);
     feed_pair(c, 4, 9, 0, NULL, 0);
     CHECK(strstr(f.log, "unknown PAIR operation 0x09 ignored") != NULL && f.n_sent == 0);
     feed_pair_button(c, 5, 60); /* control: in 1.1 the same PAIR is handled */

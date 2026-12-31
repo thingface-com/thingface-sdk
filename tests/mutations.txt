@@ -784,3 +784,13 @@ ports/pc/src/devui.c :: s.tx_pending += fits ? need : 0u; ==> (void)0;
 ports/pc/src/page.c :: devui_local_on_want(&p.l, k->want); ==> (void)0;
 ports/pc/src/page.c :: "\"%.64s\"", devui_local_contract_sha256); ==> "\"-\"");
 ports/pc/src/devui.c :: s.conn->contract->per_s != 0 && s.conn->contract->result == 0 ==> 0
+# What waits in the socket of a computer, killed by pc_sdk (rede_parada).
+ports/pc/src/os_posix.c :: (void)setsockopt(fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &notsent, sizeof notsent); ==> (void)notsent;
+# A password that came from a page and was served, refused or never finished: on a computer, killed by pc_sdk (senha_nao_fica_*);
+# on the ESP-IDF, by port_drop.
+ports/pc/src/wire.c :: OPENSSL_cleanse(p, n); ==> (void)n;
+ports/pc/src/wire.c :: memset(w->msg, 0, w->mlen); ==> (void)0;
+ports/pc/src/wire.c :: memset(w->rbuf + w->rlen, 0, RBUF - w->rlen); ==> (void)0;
+ports/pc/src/page.c :: memset(c->in, 0, sizeof c->in); ==> (void)0;
+ports/pc/src/page.c :: memset(c->in + c->in_len, 0, sizeof c->in - c->in_len); ==> (void)0;
+ports/esp-idf/devui/devui_esp.c :: if (s_wipe != NULL && d->op_code <= 0x2 && d->data_ptr != NULL && d->data_len > 0) { ==> if (0) {

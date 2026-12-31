@@ -30,7 +30,7 @@ class ANuvem(unittest.TestCase):
         self.addCleanup(self.placa.close)
         self.addCleanup(s.close)
         self.nuvem = types.SimpleNamespace(dono=True, geracao=7, ping=30, pong=75, janela=65535, bundle=0, msgs=0, cota=None,
-                                           posse=None)
+                                           posse=None, avisos=None)
         self.c = Conexao(self.nuvem, s)
 
     def test_a_message_in_pieces(self):

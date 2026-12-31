@@ -80,14 +80,14 @@ def main():
         c = n.conexao()
         assert p.cmd("local") == "0" and p.cmd("senha") == "0"
         b = T.Local(porta, T.ultima(p, "senha ")[6:])
-        fim = time.time() + segundos
+        fim = time.monotonic() + segundos
         feitos = [0, 0, 0]
         pedido = (f"GET /_devui/ws HTTP/1.1\r\nHost: 127.0.0.1:{porta}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                   f"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nOrigin: http://127.0.0.1:{porta}\r\n"
                   f"Sec-WebSocket-Protocol: devui-web.1\r\nCookie: {b.cookie}\r\n\r\n").encode()
 
         def http():
-            while time.time() < fim:
+            while time.monotonic() < fim:
                 try:
                     with socket.create_connection(("127.0.0.1", porta), 5) as s:
                         s.settimeout(0.05)
@@ -101,7 +101,7 @@ def main():
                     pass
 
         def abas():
-            while time.time() < fim:
+            while time.monotonic() < fim:
                 try:
                     a = b.aba()
                     if a.status != 101:
@@ -122,7 +122,7 @@ def main():
         fios = [threading.Thread(target=f, daemon=True) for f in (http, http, abas, abas)]
         for f in fios:
             f.start()
-        while time.time() < fim:
+        while time.monotonic() < fim:
             assert p.p.poll() is None, f"o programa terminou com {p.p.returncode}: {p.tudo[-30:]}"
             try:
                 for _ in range(R.randrange(1, 30)):
@@ -151,8 +151,8 @@ def main():
         p.cmd("parar")
         assert p.cmd("iniciar") == "0" and p.cmd("local") == "0"
         T.atual(p, n)
-        t0 = time.time()
-        while b.entra(T.ultima(p, "senha ")[6:]) == 429 and time.time() - t0 < 5:
+        t0 = time.monotonic()
+        while b.entra(T.ultima(p, "senha ")[6:]) == 429 and time.monotonic() - t0 < 5:
             time.sleep(0.5)
         n.erros.clear()
         t.fim()

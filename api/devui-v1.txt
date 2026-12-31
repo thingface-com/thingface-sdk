@@ -20,6 +20,7 @@ macro DEVUI_STATE | #define DEVUI_STATE 0x10u
 macro DEVUI_REQUEST | #define DEVUI_REQUEST 0x20u
 macro DEVUI_OPT_READER_DATA | #define DEVUI_OPT_READER_DATA 0x01u
 macro DEVUI_OPT_OWNER_EVENT | #define DEVUI_OPT_OWNER_EVENT 0x02u
+macro DEVUI_OPT_PHONE | #define DEVUI_OPT_PHONE 0x800u
 macro DEVUI_SESSION_BROWSER | #define DEVUI_SESSION_BROWSER 0u
 macro DEVUI_SESSION_API | #define DEVUI_SESSION_API 2u
 macro DEVUI_SESSION_DEVICE | #define DEVUI_SESSION_DEVICE 3u
@@ -53,6 +54,7 @@ enumerator devui_event_type_t.DEVUI_EV_PREFS | DEVUI_EV_PREFS = 17
 enumerator devui_event_type_t.DEVUI_EV_HISTORY_SAMPLE | DEVUI_EV_HISTORY_SAMPLE = 18
 enumerator devui_event_type_t.DEVUI_EV_HISTORY_WANT | DEVUI_EV_HISTORY_WANT = 19
 enumerator devui_event_type_t.DEVUI_EV_HISTORY_STORED | DEVUI_EV_HISTORY_STORED = 20
+enumerator devui_event_type_t.DEVUI_EV_PHONE | DEVUI_EV_PHONE = 21
 macro DEVUI_ORDER_APPLIED | #define DEVUI_ORDER_APPLIED 1u
 macro DEVUI_ORDER_PENDING | #define DEVUI_ORDER_PENDING 2u
 macro DEVUI_ORDER_REFUSED | #define DEVUI_ORDER_REFUSED 3u
@@ -87,6 +89,18 @@ field devui_event_t.session_kind | uint8_t session_kind
 field devui_event_t.prefs | const struct devui_prefs *prefs
 field devui_event_t.forget_wifi | bool forget_wifi
 field devui_event_t.history | const struct devui_history *history
+field devui_event_t.phone | const struct devui_phone *phone
+macro DEVUI_PHONE_ALARM_RANG | #define DEVUI_PHONE_ALARM_RANG 1u
+macro DEVUI_PHONE_ALARM_STOPPED | #define DEVUI_PHONE_ALARM_STOPPED 2u
+macro DEVUI_PHONE_ALARM_SNOOZED | #define DEVUI_PHONE_ALARM_SNOOZED 3u
+macro DEVUI_PHONE_ALERT_STOPPED | #define DEVUI_PHONE_ALERT_STOPPED 4u
+macro DEVUI_PHONE_HELP_ASKED | #define DEVUI_PHONE_HELP_ASKED 5u
+macro DEVUI_PHONE_HELP_ENDED | #define DEVUI_PHONE_HELP_ENDED 6u
+struct devui_phone_t | typedef struct devui_phone devui_phone_t
+field devui_phone_t.kind | uint8_t kind
+field devui_phone_t.alarm | const char *alarm
+field devui_phone_t.at_ms | uint64_t at_ms
+field devui_phone_t.user | const uint8_t *user
 struct devui_history_t | typedef struct devui_history devui_history_t
 field devui_history_t.record | const uint8_t *record
 field devui_history_t.len | size_t len
@@ -152,6 +166,10 @@ function devui_local_secret_renew | devui_err_t devui_local_secret_renew(void);
 function devui_trust_order_local | devui_err_t devui_trust_order_local(const uint8_t *order, size_t len);
 macro DEVUI_AUDIT_MAX | #define DEVUI_AUDIT_MAX 128u
 function devui_audit | devui_err_t devui_audit(const char *text);
+macro DEVUI_NOTICE | #define DEVUI_NOTICE 0u
+macro DEVUI_ALERT | #define DEVUI_ALERT 1u
+macro DEVUI_NOTIFY_MAX | #define DEVUI_NOTIFY_MAX 120u
+function devui_notify | devui_err_t devui_notify(const char *text, uint8_t kind, uint8_t level, const char *route);
 function devui_session_close | devui_err_t devui_session_close(uint16_t session, uint16_t reason);
 macro DEVUI_CALL_OK | #define DEVUI_CALL_OK 0u
 macro DEVUI_CALL_OFFLINE | #define DEVUI_CALL_OFFLINE 1u
@@ -206,6 +224,32 @@ function devui_db_delete | devui_err_t devui_db_delete(uint8_t scope, const char
 function devui_db_find | devui_err_t devui_db_find(uint8_t scope, const char *table, const char *query, void (*cb)(const devui_db_result_t *r, void *ctx), void *ctx);
 function devui_db_aggregate | devui_err_t devui_db_aggregate(uint8_t scope, const char *table, const char *query, void (*cb)(const devui_db_result_t *r, void *ctx), void *ctx);
 function devui_db_queue | devui_err_t devui_db_queue(uint8_t where, uint16_t max_records, size_t max_bytes);
+macro DEVUI_ALARMS_MAX | #define DEVUI_ALARMS_MAX 64u
+macro DEVUI_ALARMS_NONE | #define DEVUI_ALARMS_NONE 0xFFFFu
+struct devui_alarm_t | typedef struct devui_alarm_t
+field devui_alarm_t.id | const char *id
+field devui_alarm_t.text | const char *text
+field devui_alarm_t.note | const char *note
+field devui_alarm_t.route | const char *route
+field devui_alarm_t.at | int64_t at
+field devui_alarm_t.hour | uint8_t hour
+field devui_alarm_t.minute | uint8_t minute
+field devui_alarm_t.days | uint8_t days
+struct devui_alarms_result_t | typedef struct devui_alarms_result_t
+field devui_alarms_result_t.status | uint8_t status
+field devui_alarms_result_t.result | uint8_t result
+field devui_alarms_result_t.sent | bool sent
+field devui_alarms_result_t.bad | uint16_t bad
+field devui_alarms_result_t.n | uint16_t n
+field devui_alarms_result_t.version | uint32_t version
+field devui_alarms_result_t.phones | uint32_t phones
+field devui_alarms_result_t.tag | const char *tag
+field devui_alarms_result_t.answer | const char *answer
+field devui_alarms_result_t.len | size_t len
+field devui_alarms_result_t.retry_after_ms | uint32_t retry_after_ms
+field devui_alarms_result_t.error_code | uint16_t error_code
+function devui_alarms_set | devui_err_t devui_alarms_set(uint16_t n, const char *tag, bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx), void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx);
+function devui_alarms_get | devui_err_t devui_alarms_get(void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx);
 macro DEVUI_FETCH_GET | #define DEVUI_FETCH_GET 1u
 macro DEVUI_FETCH_POST | #define DEVUI_FETCH_POST 2u
 macro DEVUI_FETCH_HEAD | #define DEVUI_FETCH_HEAD 1u

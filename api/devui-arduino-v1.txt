@@ -19,6 +19,8 @@ typedef DevUIClass::MessageCallback | typedef void (*MessageCallback)(const devu
 typedef DevUIClass::EventCallback | typedef void (*EventCallback)(const devui_event_t *ev, void *ctx);
 typedef DevUIClass::CallCallback | typedef void (*CallCallback)(const devui_call_result_t *r, void *ctx);
 typedef DevUIClass::DbCallback | typedef void (*DbCallback)(const devui_db_result_t *r, void *ctx);
+typedef DevUIClass::AlarmCallback | typedef bool (*AlarmCallback)(uint16_t i, devui_alarm_t *out, void *ctx);
+typedef DevUIClass::AlarmsCallback | typedef void (*AlarmsCallback)(const devui_alarms_result_t *r, void *ctx);
 typedef DevUIClass::FetchCallback | typedef void (*FetchCallback)(const devui_fetch_event_t *e, void *ctx);
 method DevUIClass::begin(const DevUIBundle &) | devui_err_t begin(const DevUIBundle &ui);
 method DevUIClass::begin(const DevUIBundle &, const char *) | devui_err_t begin(const DevUIBundle &ui, const char *fw_version);
@@ -39,6 +41,9 @@ method DevUIClass::localSecret(char *, size_t) | devui_err_t localSecret(char *o
 method DevUIClass::localSecretRenew() | devui_err_t localSecretRenew();
 method DevUIClass::trustOrderLocal(const uint8_t *, size_t) | devui_err_t trustOrderLocal(const uint8_t *order, size_t len);
 method DevUIClass::audit(const char *) | devui_err_t audit(const char *text);
+method DevUIClass::notify(const char *, uint8_t, uint8_t, const char *) | devui_err_t notify(const char *text, uint8_t kind = 0, uint8_t level = DEVUI_NOTICE, const char *route = nullptr);
+method DevUIClass::alarmsSet(uint16_t, const char *, AlarmCallback, AlarmsCallback, void *) | devui_err_t alarmsSet(uint16_t n, const char *tag, AlarmCallback alarm, AlarmsCallback cb = nullptr, void *ctx = nullptr);
+method DevUIClass::alarmsGet(AlarmsCallback, void *) | devui_err_t alarmsGet(AlarmsCallback cb, void *ctx = nullptr);
 method DevUIClass::sessionClose(uint16_t, uint16_t) | devui_err_t sessionClose(uint16_t session, uint16_t reason);
 method DevUIClass::call(const char *, const void *, size_t, CallCallback, void *, uint32_t) | devui_err_t call(const char *alias, const void *data, size_t len, CallCallback cb, void *ctx = nullptr, uint32_t timeout_ms = 0);
 method DevUIClass::dbRequest(uint8_t, const char *, const char *, const char *, DbCallback, void *) | devui_err_t dbRequest(uint8_t scope, const char *op, const char *table, const char *query, DbCallback cb, void *ctx = nullptr);

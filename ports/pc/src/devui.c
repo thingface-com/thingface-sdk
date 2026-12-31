@@ -5,6 +5,7 @@
 
 #include "contract.h"
 #include "crypto.h"
+#include "devui/devui_alarms.h"
 #include "devui/devui_cb.h"
 #include "devui/devui_conn.h"
 #include "devui/devui_conn_thing.h"
@@ -619,6 +620,22 @@ static void e_prefs(void *ctx, const devui_prefs_frame_t *p)
     emit_ev(&ev);
 }
 
+static void e_phone(void *ctx, const devui_conn_phone_t *e)
+{
+    devui_event_t ev;
+    devui_phone_t p;
+    (void)ctx;
+    memset(&ev, 0, sizeof ev);
+    memset(&p, 0, sizeof p);
+    ev.type = DEVUI_EV_PHONE;
+    p.kind = e->kind;
+    p.alarm = e->ref[0] != '\0' ? e->ref : NULL;
+    p.at_ms = e->at_ms;
+    p.user = e->user;
+    ev.phone = &p;
+    emit_ev(&ev);
+}
+
 static void e_trust_order(void *ctx, const devui_trust_event_t *e)
 {
     devui_event_t ev;
@@ -1141,14 +1158,6 @@ void contract_wake(void)
     os_wake(&s.wake);
 }
 
-void contract_wipe(void)
-{
-    if (s.wire != NULL) {
-        wire_wipe(s.wire);
-    }
-    page_wipe();
-}
-
 static size_t k_tx_pending(void *ctx)
 {
     size_t n;
@@ -1478,6 +1487,101 @@ static devui_err_t j_db(void *arg)
     }
 }
 
+/* The machine's alarms on the phones (P96; devui_alarms.h): a list on its way is in the heap, and the core's stop ends it
+ * with its callback, as a request to the database. */
+typedef struct {
+    devui_conn_alarms_t a; /* first: the core gives its ctx, this */
+    bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx);
+    void (*cb)(const devui_alarms_result_t *r, void *ctx);
+    void *ctx;
+} alarms_rec_t;
+
+typedef struct {
+    uint16_t n;
+    bool get;
+    const char *tag;
+    bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx);
+    void (*cb)(const devui_alarms_result_t *r, void *ctx);
+    void *ctx;
+} alarms_arg_t;
+
+static bool alarms_one(void *ctx, uint16_t i, devui_conn_alarm_t *out)
+{
+    const alarms_rec_t *rec = (const alarms_rec_t *)ctx;
+    devui_alarm_t one;
+    memset(&one, 0, sizeof one);
+    if (!rec->alarm(i, &one, rec->ctx)) {
+        return false;
+    }
+    out->id = one.id;
+    out->text = one.text;
+    out->note = one.note;
+    out->route = one.route;
+    out->at = one.at;
+    out->hour = one.hour;
+    out->minute = one.minute;
+    out->days = one.days;
+    return true;
+}
+
+static void alarms_done(void *ctx, const devui_conn_alarms_result_t *c)
+{
+    alarms_rec_t *rec = (alarms_rec_t *)ctx;
+    devui_alarms_result_t r;
+    memset(&r, 0, sizeof r);
+    r.status = c->status;
+    r.result = c->result;
+    r.sent = c->sent;
+    r.bad = c->bad;
+    r.n = c->n;
+    r.version = c->version;
+    r.phones = c->phones;
+    r.tag = c->tag;
+    r.answer = c->answer;
+    r.len = c->len;
+    r.retry_after_ms = c->retry_after_ms;
+    r.error_code = c->error_code;
+    if (rec->cb != NULL) {
+        rec->cb(&r, rec->ctx);
+    }
+    free(rec); /* after the callback: the tag is in it */
+}
+
+static bool alarms_room(void *ctx, size_t need)
+{
+    (void)ctx;
+    return room_for(need);
+}
+
+static devui_err_t j_alarms(void *arg)
+{
+    const alarms_arg_t *d = (const alarms_arg_t *)arg;
+    alarms_rec_t *rec = (alarms_rec_t *)calloc(1, sizeof *rec);
+    int rc;
+    if (rec == NULL) {
+        return DEVUI_E_NO_MEM;
+    }
+    rec->a.alarm = alarms_one;
+    rec->a.done = alarms_done;
+    rec->a.room = alarms_room;
+    rec->a.ctx = rec;
+    rec->alarm = d->alarm;
+    rec->cb = d->cb;
+    rec->ctx = d->ctx;
+    rc = d->get ? devui_conn_alarms_get(s.conn, &rec->a) : devui_conn_alarms_set(s.conn, &rec->a, d->n, d->tag);
+    if (rc != DEVUI_OK) {
+        free(rec);
+    }
+    switch (rc) {
+    case DEVUI_OK: return DEVUI_OK;
+    case DEVUI_ERR_INVALID: return DEVUI_E_INVALID_ARG;
+    case DEVUI_ERR_UNSUPPORTED: return DEVUI_E_NOT_SUPPORTED;
+    case DEVUI_ERR_DB_SLOTS: return DEVUI_ERR_DB_LIMIT;
+    case DEVUI_ERR_QUEUE_FULL: return DEVUI_E_NO_MEM;
+    default: return DEVUI_E_INVALID_STATE;
+    }
+}
+
 typedef struct {
     uint8_t where;
     uint16_t max_records;
@@ -1642,6 +1746,25 @@ static devui_err_t j_audit(void *arg)
     /* the machine's own clock goes with it only when it is valid; the event's time is the cloud's (spec §13c) */
     int rc = devui_conn_audit(s.conn, (const char *)b->p, b->len, (int64_t)(now / 1000u) >= s.floor ? now : 0u);
     switch (rc) {
+    case DEVUI_OK: return DEVUI_OK;
+    case DEVUI_ERR_INVALID: return DEVUI_E_INVALID_ARG;
+    case DEVUI_ERR_UNSUPPORTED: return DEVUI_E_NOT_SUPPORTED;
+    case DEVUI_ERR_QUOTA: return DEVUI_ERR_OVER_QUOTA;
+    case DEVUI_ERR_QUEUE_FULL: return DEVUI_E_NO_MEM;
+    default: return DEVUI_E_INVALID_STATE;
+    }
+}
+
+typedef struct {
+    const char *text, *route;
+    size_t text_len, route_len;
+    uint8_t kind, level;
+} notify_t;
+
+static devui_err_t j_notify(void *arg)
+{
+    const notify_t *n = (const notify_t *)arg;
+    switch (devui_conn_notify(s.conn, n->text, n->text_len, n->kind, n->level, n->route, n->route_len)) {
     case DEVUI_OK: return DEVUI_OK;
     case DEVUI_ERR_INVALID: return DEVUI_E_INVALID_ARG;
     case DEVUI_ERR_UNSUPPORTED: return DEVUI_E_NOT_SUPPORTED;
@@ -2096,7 +2219,7 @@ static devui_err_t cfg_take(const devui_config_t *in)
     }
     if (c.data_dir == NULL || c.data_dir[0] == '\0' || c.fw_version == NULL || c.fw_version[0] == '\0' ||
         strlen(c.fw_version) > 32u || strlen(c.host) > 253u ||
-        (c.options & ~(uint32_t)(DEVUI_OPT_READER_DATA | DEVUI_OPT_OWNER_EVENT)) != 0 ||
+        (c.options & ~(uint32_t)(DEVUI_OPT_READER_DATA | DEVUI_OPT_OWNER_EVENT | DEVUI_OPT_PHONE)) != 0 ||
         (c.provision_token != NULL && strlen(c.provision_token) > DEVUI_PROVISION_TOKEN_MAX) ||
         (c.bundle_sig != NULL) != (c.bundle_sig_size != 0) ||
         (c.bundle_sig != NULL && c.bundle_sig_size != DEVUI_BUNDLE_SIG_LEN) || (c.bundle != NULL) != (c.manifest != NULL)) {
@@ -2266,6 +2389,7 @@ static devui_err_t conn_open(bool own_trust)
     ev.trust_order = e_trust_order;
     ev.replaced = e_replaced;
     ev.prefs = e_prefs;
+    ev.phone = e_phone;
     memset(&cc, 0, sizeof cc);
     cc.host = s.cfg.host;
     cc.sdk_version = devui_version();
@@ -2878,6 +3002,23 @@ devui_err_t devui_audit(const char *text)
     return devui_audit_text_ok(b.p, b.len) ? run_there(j_audit, &b, 0) : DEVUI_E_INVALID_ARG;
 }
 
+devui_err_t devui_notify(const char *text, uint8_t kind, uint8_t level, const char *route)
+{
+    notify_t n;
+    memset(&n, 0, sizeof n);
+    n.text = text;
+    n.route = route;
+    n.kind = kind;
+    n.level = level;
+    while (text != NULL && n.text_len <= DEVUI_NOTIFY_MAX && text[n.text_len] != '\0') {
+        n.text_len++;
+    }
+    while (route != NULL && n.route_len <= DEVUI_ROUTE_MAX && route[n.route_len] != '\0') {
+        n.route_len++;
+    }
+    return run_there(j_notify, &n, 0);
+}
+
 devui_err_t devui_call(const char *alias, const void *data, size_t len, uint32_t timeout_ms,
                        void (*cb)(const devui_call_result_t *r, void *ctx), void *ctx)
 {
@@ -2976,6 +3117,29 @@ devui_err_t devui_db_aggregate(uint8_t scope, const char *table, const char *que
                                void (*cb)(const devui_db_result_t *r, void *ctx), void *ctx)
 {
     return db_call(scope, "aggregate", table, NULL, NULL, NULL, query, cb, ctx);
+}
+
+devui_err_t devui_alarms_set(uint16_t n, const char *tag, bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx),
+                             void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx)
+{
+    alarms_arg_t d;
+    memset(&d, 0, sizeof d);
+    d.n = n;
+    d.tag = tag;
+    d.alarm = alarm;
+    d.cb = cb;
+    d.ctx = ctx;
+    return n > 0u && alarm == NULL ? DEVUI_E_INVALID_ARG : run_there(j_alarms, &d, 0);
+}
+
+devui_err_t devui_alarms_get(void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx)
+{
+    alarms_arg_t d;
+    memset(&d, 0, sizeof d);
+    d.get = true;
+    d.cb = cb;
+    d.ctx = ctx;
+    return run_there(j_alarms, &d, 0);
 }
 
 int64_t devui_time_ms(void)

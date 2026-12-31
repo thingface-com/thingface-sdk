@@ -32,7 +32,6 @@ struct wire {
     uint8_t *rbuf, *msg;
     size_t rlen, mlen;
     bool in_msg, text;
-    bool wipe;  /* wire_wipe */
     bool first; /* rbuf has what came with the opening, not looked at yet */
     bool more;  /* the last read found something: there may be another record in the socket */
 };
@@ -45,6 +44,15 @@ void wire_settle(uint32_t ms)
     while (os_count_add(&openings, 0) > 0 && os_mono_ms() < end) {
         os_sleep_ms(2);
     }
+}
+
+/* What was read may have a password, in a message served, refused or never finished: it does not go back to the heap as it was. */
+static void wipe_free(uint8_t *p, size_t n)
+{
+    if (p != NULL) {
+        OPENSSL_cleanse(p, n);
+    }
+    free(p);
 }
 
 static void unref(wire_t *w)
@@ -62,11 +70,8 @@ static void unref(wire_t *w)
     sk_X509_pop_free(w->roots, X509_free);
     os_waker_close(&w->cancel_wk);
     os_mutex_free(w->mu);
-    if (w->wipe) {
-        OPENSSL_cleanse(w->rbuf, RBUF);
-    }
-    free(w->rbuf);
-    free(w->msg);
+    wipe_free(w->rbuf, RBUF);
+    wipe_free(w->msg, WIRE_MSG_MAX);
     free(w);
 }
 
@@ -484,8 +489,11 @@ static int take(wire_t *w, bool (*msg)(void *ctx, const uint8_t *data, size_t le
             if (fin && w->text) {
                 *code = DEVUI_CODE_UNSUPPORTED_DATA;
                 rc = WIRE_REFUSED;
-            } else if (fin && !msg(ctx, w->msg, w->mlen)) {
-                return WIRE_GONE;
+            } else if (fin) {
+                if (!msg(ctx, w->msg, w->mlen)) {
+                    return WIRE_GONE;
+                }
+                memset(w->msg, 0, w->mlen);
             }
             break;
         case 0x8:
@@ -505,16 +513,8 @@ static int take(wire_t *w, bool (*msg)(void *ctx, const uint8_t *data, size_t le
     }
     memmove(w->rbuf, w->rbuf + at, w->rlen - at);
     w->rlen -= at;
-    if (w->wipe) { /* where the messages were, and where the memmove left a copy of what comes after them */
-        memset(w->rbuf + w->rlen, 0, RBUF - w->rlen);
-        w->wipe = false;
-    }
+    memset(w->rbuf + w->rlen, 0, RBUF - w->rlen); /* where the messages were, and the copy the memmove left of what comes after */
     return rc;
-}
-
-void wire_wipe(wire_t *w)
-{
-    w->wipe = true;
 }
 
 int wire_read(wire_t *w, bool (*msg)(void *ctx, const uint8_t *data, size_t len), void *ctx, uint16_t *code)

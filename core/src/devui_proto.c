@@ -118,6 +118,8 @@ bool devui_type_is_known(uint8_t type)
     case DEVUI_T_PARAMS:
     case DEVUI_T_GOAWAY:
     case DEVUI_T_AUDIT:         /* F3 (§13c): sent only; from the cloud, 4400 */
+    case DEVUI_T_NOTIFY:        /* the phone's resources (P96): sent only; from the cloud, 4400 */
+    case DEVUI_T_PHONE_EVENT:
     case DEVUI_T_OWNER_CHANGED: /* F2, 1.2 */
     case DEVUI_T_TRUST_ORDER:   /* F2, 1.2 */
     case DEVUI_T_CALL:          /* F3 B18 stage 4 (§13f): sent only; from the cloud, 4400 */
@@ -232,6 +234,15 @@ static const tlv_rule_t tlv_rules[] DEVUI_RODATA = {
     {DEVUI_TLV_AUDIT_TEXT, 0, DEVUI_AUDIT_TEXT_MAX}, /* empty, invalid UTF-8 or a control: the type's rule (rx) */
     {DEVUI_TLV_AUDIT_DEVICE_MS, 8, 0},
     {DEVUI_TLV_AUDIT_QUOTA, 4, 0},
+    /* the phone's resources (P96): the text's rule is the type's (rx); the floors of 1 B are devui_tlv_size_ok's */
+    {DEVUI_TLV_NOTIFY_TEXT, 0, DEVUI_NOTIFY_TEXT_MAX},
+    {DEVUI_TLV_NOTIFY_KIND, 1, 0},
+    {DEVUI_TLV_NOTIFY_LEVEL, 1, 0},
+    {DEVUI_TLV_NOTIFY_ROUTE, 0, DEVUI_ROUTE_MAX},
+    {DEVUI_TLV_NOTIFY_QUOTA, DEVUI_NOTIFY_QUOTA_LEN, 0},
+    {DEVUI_TLV_PHONE_KIND, 1, 0},
+    {DEVUI_TLV_PHONE_REF, 0, DEVUI_PHONE_REF_MAX},
+    {DEVUI_TLV_PHONE_AT_MS, 8, 0},
     /* the binary contract (P95): the floors and the multiples are devui_tlv_size_ok's */
     {DEVUI_TLV_PUBLISH_QUOTA, 4, 0},
     {DEVUI_TLV_CONTRACT_ID, 0, DEVUI_CONTRACT_ID_MAX},
@@ -338,6 +349,8 @@ bool devui_tlv_size_ok(uint8_t frame_type, uint8_t tlv_type, uint16_t len)
     case DEVUI_TLV_FETCH_BODY:
     case DEVUI_TLV_FETCH_TYPE:
     case DEVUI_TLV_FETCH_LOCATION:
+    case DEVUI_TLV_NOTIFY_ROUTE:
+    case DEVUI_TLV_PHONE_REF:
         return len >= 1u;
     default:
         return true;
@@ -385,7 +398,7 @@ bool devui_tlv_allowed(uint8_t frame_type, uint8_t t)
                in_range(t, DEVUI_TLV_OWNED, DEVUI_TLV_UPDATE_ADVISED) || t == DEVUI_TLV_PAIR_BASE_URL ||
                t == DEVUI_TLV_REFUSAL || t == DEVUI_TLV_OWNER_GEN || t == DEVUI_TLV_OWNER_SIG ||
                t == DEVUI_TLV_AUDIT_QUOTA || t == DEVUI_TLV_UNOWN_SIG || t == DEVUI_TLV_UNOWN_WIFI ||
-               t == DEVUI_TLV_FETCH_QUOTA || t == DEVUI_TLV_PUBLISH_QUOTA;
+               t == DEVUI_TLV_FETCH_QUOTA || t == DEVUI_TLV_PUBLISH_QUOTA || t == DEVUI_TLV_NOTIFY_QUOTA;
     case DEVUI_T_PAIR:
         return in_range(t, DEVUI_TLV_PAIR_OP, DEVUI_TLV_PAIR_RESULT);
     case DEVUI_T_SESSION_OPEN:
@@ -414,6 +427,10 @@ bool devui_tlv_allowed(uint8_t frame_type, uint8_t t)
         return t == DEVUI_TLV_OWNER_KEY_POINT || t == DEVUI_TLV_OWNER_KEY_SEQ || t == DEVUI_TLV_OWNER_SIG;
     case DEVUI_T_AUDIT:
         return t == DEVUI_TLV_AUDIT_TEXT || t == DEVUI_TLV_AUDIT_DEVICE_MS;
+    case DEVUI_T_NOTIFY: /* recursos-1.md §2 */
+        return in_range(t, DEVUI_TLV_NOTIFY_TEXT, DEVUI_TLV_NOTIFY_ROUTE);
+    case DEVUI_T_PHONE_EVENT: /* §4 */
+        return in_range(t, DEVUI_TLV_PHONE_KIND, DEVUI_TLV_PHONE_AT_MS) || t == DEVUI_TLV_USER_PSEUDONYM;
     case DEVUI_T_CALL:
         return in_range(t, DEVUI_TLV_CALL_ALIAS, DEVUI_TLV_CALL_DATA);
     case DEVUI_T_CALL_REPLY:
@@ -476,8 +493,13 @@ bool devui_call_alias_ok(const uint8_t *s, size_t len)
 
 bool devui_audit_text_ok(const uint8_t *s, size_t len)
 {
-    size_t i = 0;
-    if (s == NULL || len == 0u || len > DEVUI_AUDIT_TEXT_MAX) {
+    return devui_line_ok(s, len, DEVUI_AUDIT_TEXT_MAX, NULL);
+}
+
+bool devui_line_ok(const uint8_t *s, size_t len, size_t max, size_t *chars)
+{
+    size_t i = 0, count = 0;
+    if (s == NULL || len == 0u || len > max) {
         return false;
     }
     while (i < len) {
@@ -522,8 +544,51 @@ bool devui_audit_text_ok(const uint8_t *s, size_t len)
             return false;
         }
         i += n;
+        count++;
+    }
+    if (chars != NULL) {
+        *chars = count;
     }
     return true;
+}
+
+static bool hex_digit(uint8_t b)
+{
+    return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F');
+}
+
+/* what comes after a route's first '/' */
+static bool route_rest_ok(const uint8_t *s, size_t len)
+{
+    size_t i;
+    if (len > DEVUI_ROUTE_MAX - 1u || (len != 0u && s[0] == '/')) {
+        return false;
+    }
+    for (i = 0; i < len; i++) {
+        uint8_t b = s[i];
+        if (b <= 0x20u || b >= 0x7Fu || b == '"' || b == '\'' || b == '`' || b == '#' || b == '&' || b == '<' ||
+            b == '>' || b == '?' || b == '\\') {
+            return false;
+        }
+        if (b == '%') {
+            if (len - i < 3u || !hex_digit(s[i + 1u]) || !hex_digit(s[i + 2u])) {
+                return false;
+            }
+            i += 2u;
+        }
+    }
+    return true;
+}
+
+bool devui_route_ok(const uint8_t *s, size_t len)
+{
+    return s != NULL && len != 0u && s[0] == '/' && route_rest_ok(s + 1, len - 1u);
+}
+
+bool devui_route_app_ok(const uint8_t *s, size_t len, bool *slash)
+{
+    *slash = s != NULL && len != 0u && s[0] != '/';
+    return *slash ? route_rest_ok(s, len) : devui_route_ok(s, len);
 }
 
 /* --- the account's preferences (T20.1 of the time zone, spec §13l, P83) ------------------------------------------ */

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recursos do celular</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; }
+  section { border-top: 1px solid #8886; padding: .75rem 0; }
+  h1 { font-size: 1.25rem; }
+  h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  button, input { font: inherit; padding: .5rem .75rem; }
+  output { display: block; margin-top: .5rem; min-height: 1.5rem; }
+</style>
+</head>
+<body>
+<h1>Recursos do celular</h1>
+<p>Cada parte só aparece no aplicativo, quando o produto declara o recurso.</p>
+
+<section id="alarme" hidden>
+  <h2>Alarme do remédio</h2>
+  <input id="alarme-hora" type="time" value="08:00" required aria-label="Hora do alarme">
+  <button id="alarme-ligar" type="button">Ligar</button>
+  <button id="alarme-desligar" type="button">Desligar</button>
+  <output></output>
+</section>
+
+<section id="localizacao" hidden>
+  <h2>Onde o aparelho está</h2>
+  <button id="localizacao-ler" type="button">Usar a posição do celular</button>
+  <output></output>
+</section>
+
+<section id="socorro" hidden>
+  <h2>Pedir ajuda</h2>
+  <button id="socorro-abrir" type="button">Abrir o pedido de socorro</button>
+  <output></output>
+</section>
+
+<section id="bluetooth" hidden>
+  <h2>Balança</h2>
+  <button id="bluetooth-conectar" type="button">Conectar</button>
+  <output></output>
+</section>
+
+<script type="module" src="alarme.js"></script>
+<script type="module" src="localizacao.js"></script>
+<script type="module" src="socorro.js"></script>
+<script type="module" src="bluetooth.js"></script>
+</body>
+</html>

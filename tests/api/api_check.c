@@ -24,6 +24,11 @@ devui_err_t (*const api_factory_reset)(void) = devui_factory_reset;
 devui_err_t (*const api_local)(void) = devui_local;
 devui_err_t (*const api_trust_order_local)(const uint8_t *order, size_t len) = devui_trust_order_local;
 devui_err_t (*const api_audit)(const char *text) = devui_audit; /* F3 T2.1, an addition (spec §13c) */
+/* the phone's resources (P96): additions */
+devui_err_t (*const api_notify)(const char *text, uint8_t kind, uint8_t level, const char *route) = devui_notify;
+devui_err_t (*const api_alarms_set)(uint16_t n, const char *tag, bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx),
+                                    void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx) = devui_alarms_set;
+devui_err_t (*const api_alarms_get)(void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx) = devui_alarms_get;
 devui_err_t (*const api_session_close)(uint16_t session, uint16_t reason) = devui_session_close; /* F3 B18, B9 */
 devui_err_t (*const api_call)(const char *alias, const void *data, size_t len, uint32_t timeout_ms,
                               void (*cb)(const devui_call_result_t *r, void *ctx), void *ctx) = devui_call; /* F3 B18,
@@ -65,6 +70,7 @@ API_ASSERT(state, DEVUI_STATE == 0x10u);
 API_ASSERT(request, DEVUI_REQUEST == 0x20u);
 API_ASSERT(all, DEVUI_ALL == 0u);
 API_ASSERT(audit_max, DEVUI_AUDIT_MAX == 128u); /* the AUDIT_TEXT's ceiling (spec §13c) */
+API_ASSERT(notify, DEVUI_NOTIFY_MAX == 120u && DEVUI_NOTICE == 0u && DEVUI_ALERT == 1u); /* the wire's (P96) */
 API_ASSERT(reader_data, DEVUI_OPT_READER_DATA == 0x01u);
 API_ASSERT(owner_event, DEVUI_OPT_OWNER_EVENT == 0x02u); /* bit 1 of OPTIONS (F2, spec §13b.1, DP22) */
 /* the kinds of a session are the SESSION_KIND of the wire (spec §7.1): a browser's tab, a call of the API (F3 B18) */
@@ -88,6 +94,10 @@ API_ASSERT(ev_trust, DEVUI_EV_TRUST_ORDER == 15); /* the trust orders (F2 T10.3)
 API_ASSERT(ev_accepted, DEVUI_EV_PAIR_CODE_ACCEPTED == 16); /* the code valid in the cloud (F2 ble-pos), at the end */
 API_ASSERT(ev_history, DEVUI_EV_PREFS == 17 && DEVUI_EV_HISTORY_SAMPLE == 18 && DEVUI_EV_HISTORY_WANT == 19 &&
                            DEVUI_EV_HISTORY_STORED == 20); /* the contract's history (P95), at the end */
+API_ASSERT(ev_phone, DEVUI_EV_PHONE == 21 && DEVUI_OPT_PHONE == 0x800u); /* bit 11 of OPTIONS (P96) */
+API_ASSERT(phone_kinds, DEVUI_PHONE_ALARM_RANG == 1u && DEVUI_PHONE_ALARM_STOPPED == 2u &&
+                            DEVUI_PHONE_ALARM_SNOOZED == 3u && DEVUI_PHONE_ALERT_STOPPED == 4u &&
+                            DEVUI_PHONE_HELP_ASKED == 5u && DEVUI_PHONE_HELP_ENDED == 6u);
 API_ASSERT(history_state, DEVUI_HISTORY_OFFLINE == 0u && DEVUI_HISTORY_WAITING == 1u && DEVUI_HISTORY_ON == 2u);
 API_ASSERT(history_record, DEVUI_HISTORY_RECORD_HEADER == DEVUI_CONTRACT_RECORD_HEADER);
 API_ASSERT(order_ev, DEVUI_ORDER_APPLIED == 1u && DEVUI_ORDER_PENDING == 2u && DEVUI_ORDER_REFUSED == 3u &&

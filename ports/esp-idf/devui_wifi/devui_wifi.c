@@ -25,7 +25,8 @@
  * The page and its API answer only on the access point: the request's local address is the access point's and its
  * peer is on the access point's subnet (a packet sent from the home network to the access point's address, which lwIP
  * takes on any interface, is refused). A POST must carry the page's own header (X-Devui-Wifi), so no other site's page
- * can post a form to it. The passwords never reach the log. */
+ * can post a form to it. The passwords never reach the log, and each copy of one is zeroed after its use with
+ * mbedtls_platform_zeroize: a memset of what is not read again is dropped by the compiler (seen on the ESP32-C3). */
 #include "devui_wifi.h"
 #include "devui_esp_net.h"
 
@@ -45,6 +46,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "mbedtls/platform_util.h"
 #include "nvs.h"
 #include "sdkconfig.h"
 #include "wifi_setup_core.h"
@@ -260,7 +262,7 @@ static esp_err_t sta_apply(const wifi_config_t *c)
 {
     wifi_config_t copy = *c;
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &copy);
-    memset(&copy, 0, sizeof copy);
+    mbedtls_platform_zeroize(&copy, sizeof copy);
     return err;
 }
 
@@ -281,7 +283,7 @@ static esp_err_t sta_save(const wifi_config_t *c)
         err = esp_wifi_set_config(WIFI_IF_STA, &other);
     }
     esp_wifi_set_storage(WIFI_STORAGE_RAM);
-    memset(&other, 0, sizeof other);
+    mbedtls_platform_zeroize(&other, sizeof other);
     return err;
 }
 
@@ -294,7 +296,7 @@ static void home_restore(void)
     unlock();
     esp_wifi_disconnect();
     sta_apply(&home);
-    memset(&home, 0, sizeof home);
+    mbedtls_platform_zeroize(&home, sizeof home);
 }
 
 /* the network that worked goes to the driver's NVS: it is the home network from now on */
@@ -311,7 +313,7 @@ static void keep(void)
     lock();
     g->home = c;
     unlock();
-    memset(&c, 0, sizeof c);
+    mbedtls_platform_zeroize(&c, sizeof c);
 }
 
 /* ---- the fixed password (DEVUI_WIFI_PASS_FIXED) ---- */
@@ -337,7 +339,7 @@ static esp_err_t fixed_pass(char pass[WS_PASS_MAX + 1])
     }
     xSemaphoreGive(g->pass_lock);
     if (err != ESP_OK) {
-        memset(pass, 0, WS_PASS_MAX + 1);
+        mbedtls_platform_zeroize(pass, WS_PASS_MAX + 1);
     }
     return err;
 }
@@ -485,7 +487,7 @@ static esp_err_t join(httpd_req_t *req, open_t *o)
     while (got < req->content_len) {
         int r = httpd_req_recv(req, body + got, req->content_len - got);
         if (r <= 0) {
-            memset(body, 0, sizeof body);
+            mbedtls_platform_zeroize(body, sizeof body);
             return ESP_FAIL;
         }
         got += (size_t)r;
@@ -494,14 +496,14 @@ static esp_err_t join(httpd_req_t *req, open_t *o)
     size_t sl = 0;
     char pass[65];
     bool ok = ws_parse_join(body, got, ssid, &sl, pass); /* zeroes pass when it refuses */
-    memset(body, 0, sizeof body);
+    mbedtls_platform_zeroize(body, sizeof body);
     if (!ok) {
         return send_json(req, "400 Bad Request", refused, sizeof refused - 1);
     }
     lock();
     join_wanted_locked(o, ssid, sl, pass);
     unlock();
-    memset(pass, 0, sizeof pass);
+    mbedtls_platform_zeroize(pass, sizeof pass);
     return send_json(req, "202 Accepted", "{\"ok\":1}", 8);
 }
 
@@ -628,7 +630,7 @@ static esp_err_t ap_config(open_t *o, wifi_auth_mode_t mode)
     ap.ap.max_connection = 2;
     ap.ap.pmf_cfg.capable = true;
     esp_err_t err = esp_wifi_set_config(WIFI_IF_AP, &ap);
-    memset(&ap, 0, sizeof ap);
+    mbedtls_platform_zeroize(&ap, sizeof ap);
     return err;
 }
 
@@ -737,8 +739,8 @@ static void ap_down(open_t *o)
     free(o->nets_json);
     o->dnsbuf = NULL;
     o->nets_json = NULL;
-    memset(o->ap_pass, 0, sizeof o->ap_pass);
-    memset(o->want_pass, 0, sizeof o->want_pass);
+    mbedtls_platform_zeroize(o->ap_pass, sizeof o->ap_pass);
+    mbedtls_platform_zeroize(o->want_pass, sizeof o->want_pass);
 }
 
 /* ---- the open task's steps ---- */
@@ -805,7 +807,7 @@ static esp_err_t join_start(const uint8_t *ssid, size_t sl, const char *pass)
     c.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     c.sta.pmf_cfg.capable = true;
     esp_err_t err = sta_apply(&c);
-    memset(&c, 0, sizeof c);
+    mbedtls_platform_zeroize(&c, sizeof c);
     if (err == ESP_OK) {
         err = esp_wifi_connect();
     }
@@ -857,7 +859,7 @@ static void decide_join(open_t *o, uint32_t now, acts_t *a)
             memcpy(a->ssid, o->want_ssid, sizeof a->ssid);
             a->sl = o->want_len;
             memcpy(a->pass, o->want_pass, sizeof a->pass);
-            memset(o->want_pass, 0, sizeof o->want_pass);
+            mbedtls_platform_zeroize(o->want_pass, sizeof o->want_pass);
         }
         return;
     }
@@ -972,7 +974,7 @@ static void step(open_t *o)
     }
     if (a.start_join) {
         esp_err_t err = join_start(a.ssid, a.sl, a.pass);
-        memset(a.pass, 0, sizeof a.pass);
+        mbedtls_platform_zeroize(a.pass, sizeof a.pass);
         if (err != ESP_OK) {
             lock();
             o->phase = JOIN_NONE;
@@ -1069,7 +1071,7 @@ static void open_task(void *arg)
         ws_wifi_qr_text(qr, sizeof qr, o->ap_ssid, o->ap_pass);
         ESP_LOGI(TAG, "rede da placa aberta: %s (a página em http://%s/)", o->ap_ssid, o->ap_ip);
         emit(DEVUI_WIFI_SETUP_OPEN, o, qr);
-        memset(qr, 0, sizeof qr);
+        mbedtls_platform_zeroize(qr, sizeof qr);
         while (!o->stop) {
             dns_poll(o);
             step(o);
@@ -1095,7 +1097,7 @@ static void open_task(void *arg)
     unlock();
     ESP_LOGI(TAG, "rede da placa fechada");
     emit(DEVUI_WIFI_SETUP_CLOSED, o, NULL);
-    memset(o, 0, sizeof *o);
+    mbedtls_platform_zeroize(o, sizeof *o);
     free(o);
     if (again) {
         lock();
@@ -1206,7 +1208,7 @@ static void adopt(void)
     }
     wifi_config_t c;
     if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK || c.sta.ssid[0] == 0) {
-        memset(&c, 0, sizeof c);
+        mbedtls_platform_zeroize(&c, sizeof c);
         return;
     }
     lock();
@@ -1227,7 +1229,7 @@ static void adopt(void)
         }
         unlock();
     }
-    memset(&c, 0, sizeof c);
+    mbedtls_platform_zeroize(&c, sizeof c);
 }
 
 static void on_tick(void *arg)
@@ -1348,7 +1350,7 @@ esp_err_t devui_wifi_setup_start(const devui_wifi_setup_config_t *cfg)
             esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, c->ip_h);
         }
         g = NULL;
-        memset(&c->home, 0, sizeof c->home);
+        mbedtls_platform_zeroize(&c->home, sizeof c->home);
         vSemaphoreDelete(c->lock);
         vSemaphoreDelete(c->pass_lock);
         free(c);
@@ -1467,7 +1469,7 @@ esp_err_t devui_wifi_setup_forget(void)
     }
     xSemaphoreGive(g->pass_lock);
     lock();
-    memset(&g->home, 0, sizeof g->home);
+    mbedtls_platform_zeroize(&g->home, sizeof g->home);
     g->cloud_wait = g->cloud_failed = false; /* a network kept for the cloud is forgotten too */
     g->sta_up = false;
     g->hold = false;
@@ -1499,7 +1501,7 @@ esp_err_t devui_wifi_setup_join(const char *ssid, const char *pass)
         err = ESP_OK;
     }
     unlock();
-    memset(p, 0, sizeof p);
+    mbedtls_platform_zeroize(p, sizeof p);
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "rede escolhida fora da página: %.*s", (int)sl, ssid);
     }

@@ -42,12 +42,6 @@ static void p_wake_program(void *ctx)
     os_mutex_unlock(s_mu);
 }
 
-static void p_wipe(void *ctx)
-{
-    (void)ctx;
-    contract_wipe();
-}
-
 static devui_err_t make(const devui_thing_contract_t *c)
 {
     static devui_thing_port_t port; /* the contract's own, and what is only a schema's */
@@ -68,7 +62,6 @@ static devui_err_t make(const devui_thing_contract_t *c)
     port.emit = p_emit;
     port.wake_sdk = p_wake_sdk;
     port.wake_program = p_wake_program;
-    port.wipe = p_wipe;
     if (devui_conn_thing_init(&s_t, c, &port, r.series, r.number, contract_owner()) != DEVUI_OK) {
         return DEVUI_E_INVALID_ARG;
     }

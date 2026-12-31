@@ -137,6 +137,11 @@ static void on_ev(const devui_event_t *e, void *ctx)
                                     "UPDATE_ADVISED", "OWNER_CHANGED", "TRUST_ORDER", "PAIR_CODE_ACCEPTED", "PREFS",
                                     "HISTORY_SAMPLE", "HISTORY_WANT", "HISTORY_STORED"};
     (void)ctx;
+    if (e->type == DEVUI_EV_PHONE) {
+        out("ev PHONE %u [%s] %llu %02x", (unsigned)e->phone->kind, e->phone->alarm != NULL ? e->phone->alarm : "NULL",
+            (unsigned long long)e->phone->at_ms, e->phone->user != NULL ? (unsigned)e->phone->user[7] : 0u);
+        return;
+    }
     out("ev %s s=%u papel=%u r=%u c=%u cod=%s url=%s ttl=%u ger=%lu tz=%s", N[e->type], (unsigned)e->session, (unsigned)e->role,
         (unsigned)e->result, (unsigned)e->close_code, e->pair_code != NULL ? e->pair_code : "-",
         e->pair_url != NULL ? e->pair_url : "-", (unsigned)e->pair_ttl_s, (unsigned long)e->owner_gen,
@@ -154,6 +159,29 @@ static void on_ev(const devui_event_t *e, void *ctx)
         out("rc reset-no-evento %x", (unsigned)devui_factory_reset());
         morre();
     }
+}
+
+static int g_alarm_bad = -1;
+
+static bool one_alarm(uint16_t i, devui_alarm_t *out, void *ctx)
+{
+    static char id[17]; /* until the next call, as devui.h asks */
+    (void)ctx;
+    snprintf(id, sizeof id, "a-%u", (unsigned)(i & 0xFFu));
+    out->id = i == g_alarm_bad ? "A" : id;
+    out->text = "tomar o remédio";
+    out->route = i % 2u != 0u ? "remedios" : "/remedios"; /* both go with the '/' */
+    out->hour = 7;
+    out->minute = 30;
+    out->days = 0x7F;
+    return true;
+}
+
+static void on_alarms(const devui_alarms_result_t *r, void *ctx)
+{
+    (void)ctx;
+    out("alarmes %u %d %u %u %u %u [%s]", (unsigned)r->status, (int)r->sent, (unsigned)r->bad, (unsigned)r->n,
+        (unsigned)r->version, (unsigned)r->phones, r->tag);
 }
 
 static void on_db(const devui_db_result_t *r, void *ctx)
@@ -199,7 +227,7 @@ static void file_progress(void *ctx, uint32_t sent, uint32_t total)
 }
 
 /* The direct channel. "d <event> <channel> ...". */
-static int g_direct, g_dport, g_dslow, g_dstop;
+static int g_direct, g_dport, g_dslow, g_dstop, g_phones;
 static char g_daddr[200];
 static size_t g_dmem;
 #ifndef SEM_CANAL_DIRETO /* the library with DEVUI_PC_DIRECT=OFF has none of its functions */
@@ -265,7 +293,7 @@ static devui_err_t start_by(devui_err_t (*how)(const devui_config_t *c))
     c.local_port = (uint16_t)g_local_port;
     c.local_address = g_local_addr[0] != '\0' ? g_local_addr : NULL;
     c.direct = g_direct != 0;
-    c.options = g_direct == 2 ? DEVUI_OPT_READER_DATA : 0;
+    c.options = (g_direct == 2 ? DEVUI_OPT_READER_DATA : 0) | (g_phones ? DEVUI_OPT_PHONE : 0);
     c.direct_port = (uint16_t)g_dport;
     c.direct_address = g_daddr[0] != '\0' ? g_daddr : NULL;
     c.direct_memory = g_dmem;
@@ -623,6 +651,8 @@ int main(void)
             c.c.fw_version = "2";
             c.mais = (uint64_t)atoi(a);
             rc = devui_start(&c.c);
+        } else if (strcmp(line, "celular") == 0) { /* before iniciar: DEVUI_OPT_PHONE */
+            g_phones = atoi(a);
         } else if (strcmp(line, "direto") == 0) { /* 1, or 2 with READER_DATA; port; memory; addresses */
             unsigned long m = 0;
             g_daddr[0] = '\0';
@@ -752,6 +782,21 @@ int main(void)
             rc = devui_factory_reset();
         } else if (strcmp(line, "auditar") == 0) {
             rc = devui_audit(a);
+        } else if (strcmp(line, "avisar") == 0) { /* avisar <tipo> <nível> <rota ou -> <texto> */
+            unsigned kind = 0, level = 0;
+            char route[300] = "";
+            int at = 0;
+            sscanf(a, "%u %u %299s %n", &kind, &level, route, &at);
+            rc = devui_notify(a[at] != '\0' ? a + at : NULL, (uint8_t)kind, (uint8_t)level,
+                              strcmp(route, "-") == 0 ? NULL : route);
+        } else if (strcmp(line, "alarmes") == 0) { /* alarmes <n> <etiqueta ou -> [o que falha] */
+            unsigned n = 0;
+            char tag[64] = "";
+            g_alarm_bad = -1;
+            sscanf(a, "%u %63s %d", &n, tag, &g_alarm_bad);
+            rc = devui_alarms_set((uint16_t)n, strcmp(tag, "-") == 0 ? NULL : tag, one_alarm, on_alarms, NULL);
+        } else if (strcmp(line, "ver-alarmes") == 0) {
+            rc = devui_alarms_get(on_alarms, NULL);
         } else if (strcmp(line, "chamar") == 0) {
             char *t = strchr(a, ' ');
             *t++ = '\0';

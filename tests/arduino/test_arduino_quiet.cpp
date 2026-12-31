@@ -150,6 +150,19 @@ devui_err_t devui_audit(const char *)
 {
     return ESP_OK;
 }
+devui_err_t devui_notify(const char *, uint8_t, uint8_t, const char *)
+{
+    return ESP_OK;
+}
+devui_err_t devui_alarms_set(uint16_t, const char *, bool (*)(uint16_t, devui_alarm_t *, void *),
+                             void (*)(const devui_alarms_result_t *, void *), void *)
+{
+    return ESP_OK;
+}
+devui_err_t devui_alarms_get(void (*)(const devui_alarms_result_t *, void *), void *)
+{
+    return ESP_OK;
+}
 devui_err_t devui_session_close(uint16_t, uint16_t)
 {
     return ESP_OK;

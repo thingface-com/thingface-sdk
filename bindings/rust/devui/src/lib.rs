@@ -10,7 +10,8 @@
 //! the headers changed after the generation, and [`start`] refuses to run a C library of another version than the one
 //! the binding was generated from ([`Error::VersionMismatch`]): the lesson of the "old C" (scope §17).
 //!
-//! The simple database (`devui_db_*`, P82) is the module [`db`], since 1.5.0. A board by its schema (`devui schema`), with its
+//! The simple database (`devui_db_*`, P82) is the module [`db`], since 1.5.0, and the alarms on the phones
+//! (`devui_alarms_*`, P96) the module [`alarms`]. A board by its schema (`devui schema`), with its
 //! state and its actions both ways, is the module [`thing`].
 //!
 //! What it does not wrap yet, of the C functions added after the first twelve: the local password
@@ -30,6 +31,7 @@ use alloc::string::String;
 use core::ffi::{c_void, CStr};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+pub mod alarms;
 pub mod db;
 mod retire;
 #[allow(unknown_lints, unnecessary_transmutes)] // bindgen's, of its bit fields
@@ -49,6 +51,8 @@ pub const OPT_READER_DATA: u32 = sys::DEVUI_OPT_READER_DATA;
 /// [`Config::options`]: the app handles [`Event::OwnerChanged`] (it erases there what it keeps of the old owner), so
 /// the portal no longer recommends a factory reset before a transfer (F2, spec §13b.1, DP22).
 pub const OPT_OWNER_EVENT: u32 = sys::DEVUI_OPT_OWNER_EVENT;
+/// [`Config::options`]: the app hears [`Event::Phone`], what happened on the phones (P96).
+pub const OPT_PHONE: u32 = sys::DEVUI_OPT_PHONE;
 
 /// The errors of `devui.h` (its table), one per code. [`Error::VersionMismatch`] is the binding's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -505,6 +509,12 @@ pub enum Event<'a> {
     /// resend, so forget it at [`Event::Offline`] and at a new [`Event::PairCode`]. Never from a cloud without
     /// CODE_ACK.
     PairCodeAccepted { code: &'a str, url: Option<&'a str>, ttl_s: u16 },
+    /// Something happened on a phone (P96), only with [`OPT_PHONE`]: `kind` (1 an alarm rang, 2 it was stopped, 3 snoozed, 4 an
+    /// alert was stopped, 5 help was asked for, 6 it ended; ignore the ones you do not know), `alarm` the alarm's id, `at_ms`
+    /// when, in ms since 1970 (snoozed: when it rings again; 0: not said), and `user` who, as in [`Event::SessionOpen`]. At
+    /// most once.
+    #[non_exhaustive]
+    Phone { kind: u8, alarm: Option<&'a str>, at_ms: u64, user: Option<&'a [u8; 8]> },
     /// A type a later SDK adds.
     Other(u32),
 }
@@ -548,6 +558,16 @@ impl<'a> Event<'a> {
             sys::devui_event_type_t_DEVUI_EV_CLOCK_SET => Event::ClockSet,
             sys::devui_event_type_t_DEVUI_EV_UPDATE_ADVISED => Event::UpdateAdvised,
             sys::devui_event_type_t_DEVUI_EV_OWNER_CHANGED => Event::OwnerChanged { gen: e.owner_gen },
+            // SAFETY: the C gives phone, its id and its 8 bytes valid during the callback (devui.h)
+            sys::devui_event_type_t_DEVUI_EV_PHONE if !e.phone.is_null() => {
+                let p = unsafe { &*e.phone };
+                Event::Phone {
+                    kind: p.kind,
+                    alarm: cstr_opt(p.alarm),
+                    at_ms: p.at_ms,
+                    user: if p.user.is_null() { None } else { Some(unsafe { &*(p.user as *const [u8; 8]) }) },
+                }
+            }
             sys::devui_event_type_t_DEVUI_EV_TRUST_ORDER => Event::TrustOrder {
                 event: e.order_event,
                 kind: e.order_kind,
@@ -725,6 +745,37 @@ pub fn audit(text: &str) -> Result<()> {
 
 /// The longest text of [`audit`], in bytes.
 pub const AUDIT_MAX: usize = sys::DEVUI_AUDIT_MAX as usize;
+
+/// The level of a [`notify`] (P96).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NotifyLevel {
+    /// It arrives on the phone as any app's notice.
+    Notice,
+    /// It rings until somebody stops it.
+    Alert,
+}
+
+/// A notice or an alert on the phones of the people who allowed it, with or without the UI open (`devui_notify`; P96,
+/// recursos-1.md §2): `text` of 1 to [`NOTIFY_MAX`] bytes by the rule of [`audit`]'s, `kind` which notice it is, as the
+/// product names them (a new one takes the place of the last of its kind), and `route` the screen the touch opens
+/// (`"/cameras/3"` or `"cameras/3"`; `None`: the first one). In the vault mode only the kind and the level leave the board. At most once.
+/// `Ok` sent; [`Error::InvalidArg`] a text or a route out of the rules; [`Error::InvalidState`] stopped, offline or with
+/// no owner; [`Error::NotSupported`] the cloud does not take it from this device, or its product does not declare it;
+/// [`Error::OverQuota`] above the cloud's limit of this level; [`Error::NoMem`] no room now, try again.
+pub fn notify(text: &str, kind: u8, level: NotifyLevel, route: Option<&str>) -> Result<()> {
+    let text = alloc::ffi::CString::new(text).map_err(|_| Error::InvalidArg)?;
+    let route = route.map(|r| alloc::ffi::CString::new(r).map_err(|_| Error::InvalidArg)).transpose()?;
+    let level = match level {
+        NotifyLevel::Notice => sys::DEVUI_NOTICE,
+        NotifyLevel::Alert => sys::DEVUI_ALERT,
+    };
+    let route = route.as_ref().map_or(core::ptr::null(), |r| r.as_ptr());
+    check(unsafe { sys::devui_notify(text.as_ptr(), kind, level as u8, route) })
+}
+
+/// The longest text of [`notify`], in bytes.
+pub const NOTIFY_MAX: usize = sys::DEVUI_NOTIFY_MAX as usize;
 
 /// What a [`call`] gave (`devui_call_result_t.status`; F3 B18 stage 4). The cloud's answers have the names of the
 /// device API's errors (docs/api-de-dispositivos.md); [`CallStatus::NotSent`] and [`CallStatus::Error`] are the SDK's.

@@ -37,7 +37,7 @@ DRIVER = os.path.abspath(sys.argv[1])
 ALHEIO = {"OPENSSL_CONF": os.environ["CONF_ALHEIA"]} if "CONF_ALHEIA" in os.environ else {}
 E = {"FAIL": "ffffffff", "NO_MEM": "101", "ARG": "102", "STATE": "103", "SIZE": "104", "NOT_FOUND": "105", "TIMEOUT": "107",
      "CRC": "109", "HAS_OWNER": "7d02", "STALE": "7d03", "DB_LIMIT": "7d04", "FETCH_LIMIT": "7d05", "IN_USE": "7d80",
-     "OTHER": "7d81"}
+     "OTHER": "7d81", "NOSUP": "106", "QUOTA": "7d01"}
 
 
 def soma(b):
@@ -490,6 +490,112 @@ def fila_cheia(t):
 
 
 @cenario
+def avisos(t):
+    n = t.nuvem()
+    n.avisos = (5, 10, 50, 3, 10)
+    p = t.programa(n)
+    c = n.conexao()
+    p.espera("ev ONLINE")
+    assert p.cmd("avisar 2 0 /portao abriu o portão") == "0"
+    q = c.espera(0x62)
+    assert tlvs(q[4]) == {0xCA: "abriu o portão".encode(), 0xCB: b"\2", 0xCD: b"/portao"}
+    assert p.cmd("avisar 2 0 portao abriu") == "0"  # the '/' is the SDK's to put
+    assert tlvs(c.espera(0x62)[4]) == {0xCA: b"abriu", 0xCB: b"\2", 0xCD: b"/portao"}
+    assert p.cmd("avisar 0 0 a?b x") == E["ARG"] and p.cmd("avisar 0 2 - x") == E["ARG"]
+    assert p.cmd("avisar 0 0 -") == E["ARG"]
+    # above the limit: that level waits, the alert goes
+    ate = time.time() + 5
+    while (rc := p.cmd("avisar 0 0 - x")) == "0" and time.time() < ate:  # each one is refused, until the first 4429 is read
+        c.manda(0x7F, tlv(0x72, struct.pack("<H", 4429)) + tlv(0x73, struct.pack("<I", 3600000)), id=c.espera(0x62)[3])
+    assert rc == E["QUOTA"], rc
+    assert p.cmd("avisar 1 1 - alagou") == "0"
+    assert tlvs(c.espera(0x62)[4]) == {0xCA: b"alagou", 0xCB: b"\1", 0xCC: b"\1"}
+
+
+@cenario
+def alarmes(t):
+    n = t.nuvem()
+    p = t.programa(n)
+    c = n.conexao()
+    p.espera("ev ONLINE")
+
+    def pedido(op):
+        while True:
+            q = c.espera(0x26)
+            corpo = q[4]
+            while q[1] & 1:
+                q = c.espera(0x26)
+                corpo += q[4]
+            j = json.loads(tlvs(corpo)[0x96])
+            assert j.pop("op") == op and j.pop("table") == "alarms" and j.pop("scope") == "device", j
+            return q[3], j
+
+    def responde(id, r, status=0):
+        c.manda(0x27, tlv(0x97, struct.pack("<I", id)) + tlv(0x98, bytes([status])) + tlv(0x99, json.dumps(r).encode()))
+
+    lista = "65a1b2c3d4e5f60718293a4b"
+    assert p.cmd("alarmes 40 v-1") == "0"
+    responde(pedido("alarms_get")[0], {"version": 0, "n": 0, "tag": None})
+    id, j = pedido("alarms_begin")
+    assert j == {"n": 40}
+    responde(id, {"list": lista})
+    todos = []
+    while len(todos) < 40:
+        id, j = pedido("alarms_add")
+        assert j["list"] == lista and 1 <= len(j["alarms"]) <= 16
+        todos += j["alarms"]
+        responde(id, {"have": len(todos)})
+    assert todos == [{"id": f"a-{i}", "text": "tomar o remédio", "time": "07:30", "days": [1, 2, 3, 4, 5, 6, 7], "route": "/remedios"} for i in range(40)]
+    id, j = pedido("alarms_commit")
+    assert j == {"list": lista, "tag": "v-1"}
+    responde(id, {"version": 1, "phones": 2})
+    assert p.espera("alarmes ") == "alarmes 0 1 65535 40 1 2 [v-1]"
+    # after a restart: the list in force has the tag
+    assert p.cmd("alarmes 40 v-1") == "0"
+    responde(pedido("alarms_get")[0], {"version": 1, "n": 40, "tag": "v-1"})
+    assert p.espera("alarmes ") == "alarmes 0 0 65535 40 1 0 [v-1]"
+    assert p.cmd("ver-alarmes") == "0"
+    responde(pedido("alarms_get")[0], {"version": 1, "n": 40, "tag": "v-1"})
+    assert p.espera("alarmes ") == "alarmes 0 0 65535 40 1 0 [v-1]"
+    # one the SDK refuses, and the call's own rules
+    assert p.cmd("alarmes 3 - 1") == "0"
+    responde(pedido("alarms_begin")[0], {"list": lista})
+    assert p.espera("alarmes ") == "alarmes 1 0 1 0 0 0 []"
+    assert p.cmd("alarmes 65 -") == E["ARG"] and p.cmd("alarmes 1 a.b") == E["ARG"]
+    # the program stops with a list on its way: told once, nothing left behind
+    assert p.cmd("alarmes 2 -") == "0"
+    pedido("alarms_begin")
+    assert p.cmd("parar") == "0"
+    assert p.espera("alarmes ") == "alarmes 6 0 65535 0 0 0 []"
+    assert p.cmd("alarmes 2 -") == E["STATE"]
+
+
+@cenario
+def celular(t):
+    def manda(c):
+        c.manda(0x67, tlv(0xCF, b"\3") + tlv(0xD0, b"r-1400") + tlv(0xD1, struct.pack("<Q", 1798509000000)) + tlv(0x61, bytes(range(8))))
+        c.manda(0x67, tlv(0xCF, b"\5"))
+
+    n = t.nuvem()
+    p = t.programa(n, "celular 1")
+    c = n.conexao()
+    p.espera("ev ONLINE")
+    assert struct.unpack("<I", c.hello[0x25])[0] & 0x800
+    manda(c)
+    assert p.espera("ev PHONE") == "ev PHONE 3 [r-1400] 1798509000000 07"
+    assert p.espera("ev PHONE") == "ev PHONE 5 [NULL] 0 00"
+    # a program that did not ask is not told
+    n = t.nuvem()
+    p = t.programa(n)
+    c = n.conexao()
+    p.espera("ev ONLINE")
+    assert not struct.unpack("<I", c.hello[0x25])[0] & 0x800
+    manda(c)
+    c.sessao(3)
+    p.espera("ev SESSION_OPEN", sem=("ev PHONE",))
+
+
+@cenario
 def dados(t):
     n = t.nuvem()
     p = t.programa(n)
@@ -499,6 +605,8 @@ def dados(t):
     assert p.cmd("auditar abriu o portão") == "0"
     assert tlvs(c.espera(0x60)[4])[0x80] == "abriu o portão".encode()
     assert p.cmd("auditar a\tb") == E["ARG"]
+    # the phones: a cloud with no such resource (the scenario avisos has the one that takes them)
+    assert p.cmd("avisar 0 0 - abriu o portão") == E["NOSUP"]
     # another device
     assert p.cmd("chamar portao abre") == "0"
     q = c.espera(0x24)
@@ -1856,7 +1964,11 @@ def casa_em_cpp(t):
 
 
 def na_memoria(p, *agulhas):
-    """How many times the bytes are in the memory of the program, a child of this one; None where it may not be read (Linux only)."""
+    """How many times the bytes are in the memory of the program, a child of this one; None where it may not be read (Linux only).
+    Of 8 bytes or more: 3 letters are also the middle of an address, in the runs where the system puts the program, or a library,
+    at 0x..37715a......, and that was taken for a password (31/12/2026: 4 of 50 runs with the AddressSanitizer). An address ends
+    in two zeros, so none has 8 letters in a row."""
+    assert all(len(a) >= 8 for a in agulhas), agulhas
     vezes = 0
     try:
         with open(f"/proc/{p.p.pid}/maps", encoding="utf-8") as mapa, open(f"/proc/{p.p.pid}/mem", "rb", 0) as mem:
@@ -1883,10 +1995,10 @@ def senha_nao_fica_na_memoria(t):
     def rede(s):
         return b"\xe1" + MARCA + b"\4" + bytes([len(s)]) + s
 
-    # in two parts, for the message in pieces of 10 B: the first piece ends with one, and the second begins with the other
-    partes_dela = (b"Zq7", b"Wv4xKj9p")
-    inteira, em_pecas = b"Zq7Wv4xKj9pUm", b"Zq7Wv4xKj9pDois"
-    assert len(rede(em_pecas)[:10]) == 10 and rede(em_pecas)[:10].endswith(partes_dela[0])
+    # in two parts, for the message in pieces of 15 B: the first piece ends with one, and the second begins with the other
+    partes_dela = (b"Zq7Wv4xK", b"j9pTm3Rd")
+    inteira, em_pecas = b"".join(partes_dela) + b"Um", b"".join(partes_dela) + b"Dois"
+    assert rede(em_pecas)[:15].endswith(partes_dela[0]) and rede(em_pecas)[15:].startswith(partes_dela[1])
 
     # by the cloud: two in a row, whole and in pieces
     p = Casa("c", t.sub("dados"), n, t.ca.roots)
@@ -1894,7 +2006,7 @@ def senha_nao_fica_na_memoria(t):
     c = n.conexao()
     Historico(2).anuncio(c, extra=tlv(0x8A, b"\1"))
     c.sessao(5, papel=2)
-    for s, tam in ((inteira, 8000), (em_pecas, 10)):
+    for s, tam in ((inteira, 8000), (em_pecas, 15)):
         c.dado(5, rede(s), flags=0x20, tam=tam)
         assert responde(c, c.dado(5, rede(s), flags=0x20, tam=tam))[2] == b"\xe2\0"
         time.sleep(0.2)
@@ -1916,7 +2028,7 @@ def senha_nao_fica_na_memoria(t):
             a.crua(2, struct.pack("<BBHI", 0x20, flags | (1 if k + tam < len(s) else 0), 0, a.id) + s[k:k + tam])
         return a.id
 
-    for s, tam in ((inteira, 8000), (em_pecas, 10)):
+    for s, tam in ((inteira, 8000), (em_pecas, 15)):
         i = pecas(rede(s), 0x20, tam)
         x = a.quadro(0x20)
         assert (x[3], x[4]) == (i, b"\xe2\x08"), x
@@ -1925,6 +2037,80 @@ def senha_nao_fica_na_memoria(t):
     pecas(inteira, 4, 8000)
     q.espera("msg ")
     assert na_memoria(q, *partes_dela) != 0
+
+
+@cenario
+def senha_nao_fica_no_descartado(t):
+    """Nor when the message was not served: of a session that is not open, of a kind the SDK refuses, or that never ended."""
+    n = t.nuvem()
+    n.cota = (50, 4000)
+    partes_dela = (b"Zq7Wv4xK", b"j9pTm3Rd")
+    senha = b"".join(partes_dela)
+    pedido = b"\xe1" + MARCA + b"\4" + bytes([len(senha)]) + senha
+
+    def quadro(corpo, flags=0x20, sessao=5):
+        return struct.pack("<BBHI", 0x20, flags, sessao, 900) + corpo
+
+    def sessao_que_nao_ha(c):
+        c.quadro_ws(2, quadro(pedido, sessao=99))
+
+    def de_texto(c):
+        c.quadro_ws(1, quadro(pedido))
+
+    def sem_o_fim(c):
+        c.quadro_ws(2, quadro(pedido), fin=False)
+        time.sleep(0.2)
+        c.derruba()
+
+    def quadro_cortado(c):
+        q = quadro(pedido)
+        with c.lock:
+            c.escreve(bytes([0x82, len(q) + 40]) + q)
+        time.sleep(0.2)
+        assert na_memoria(p, *partes_dela) != 0  # the control: it waits for the rest
+        c.derruba()
+
+    def pedaco_e_fecha(c):
+        c.manda(0x20, pedido[:15], 0x21, 5)
+        time.sleep(0.2)
+        c.manda(0x11, sessao=5)
+
+    for k, caso in enumerate((sessao_que_nao_ha, de_texto, sem_o_fim, quadro_cortado, pedaco_e_fecha)):
+        p = Casa("c", t.sub(f"dados{k}"), n, t.ca.roots)
+        t.programas.append(p)
+        c = n.conexao()
+        Historico(2).anuncio(c, extra=tlv(0x8A, b"\1"))
+        c.sessao(5, papel=2)
+        caso(c)
+        time.sleep(0.4)
+        assert na_memoria(p, *partes_dela) in (0, None), caso.__name__
+        p.p.kill()  # it has no command to end by, and the connection may be gone
+        p.p.wait()
+        t.programas.remove(p)
+    # by a page of the program itself
+    porta = porta_livre()
+    q = t.programa(n, f"local-em {porta}", iniciar=False)
+    assert q.cmd("casa") == "0"
+    n.conexao()
+    q.espera("ev ONLINE")
+    assert q.cmd("local") == "0" and q.cmd("senha") == "0"
+    l = Local(porta, ultima(q, "senha ")[6:])
+    for op, sessao in ((2, 99), (1, 0)):
+        a = l.aba()
+        assert a.quadro(0x20)[1] == 0x10
+        a.crua(op, quadro(pedido, sessao=sessao))
+        time.sleep(0.3)
+        assert na_memoria(q, *partes_dela) in (0, None), (op, sessao)
+    # and a message that never ended, in a mask of zeros, or its bytes would be others until the end came
+    a = l.aba()
+    assert a.quadro(0x20)[1] == 0x10
+    cortado = quadro(pedido, sessao=0)
+    a.s.sendall(bytes([0x82, 0x80 | (len(cortado) + 40)]) + bytes(4) + cortado)
+    time.sleep(0.3)
+    assert na_memoria(q, *partes_dela) != 0  # the control: it waits for the rest
+    a.s.close()
+    time.sleep(0.4)
+    assert na_memoria(q, *partes_dela) in (0, None), "the page left"
 
 
 @cenario
@@ -1991,8 +2177,7 @@ def envio_sem_parar(t):
     n.ping = 1
     # what held the thread: a network slower than the loop, and a window that never closes to interrupt it
     n.janela, n.credito = 1 << 30, False
-    for srv in n.socks:
-        srv.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16384)
+    n.pouca_janela()
     p = t.programa(n)
     c = n.conexao()
     p.espera("ev ONLINE")
@@ -2031,6 +2216,30 @@ def envio_sem_parar(t):
     assert len(demoras) == 6 and max(demoras) < 1, vieram
     assert pings >= 2 and recusas > 0, vieram
     assert numeros_ == list(range(foram)), vieram
+
+
+@cenario
+def rede_parada(t):
+    """The network stops for less than a stalled send takes: the connection stays, and all that was accepted gets there. What waits
+    meanwhile is the SDK's queue (272,000 B) and little more: a socket that takes hundreds of KB, or 4 MB, says "no room" for longer
+    than the 10 s on a slow uplink, and loses them all when the connection falls."""
+    n = t.nuvem()
+    n.janela, n.credito = 1 << 30, False
+    n.pouca_janela()
+    p = t.programa(n)
+    c = n.conexao()
+    p.espera("ev ONLINE")
+    assert p.cmd("enviar-sem-parar 4000 0 1000") == "0"
+    time.sleep(2)  # moving first: that is what makes the system grow the socket's room
+    c.le.clear()
+    time.sleep(0.2)
+    vieram = c.quadros.qsize()
+    foram = int(re.findall(r"\d+", p.espera("enviadas ", 10, sem=("ev OFFLINE",)))[0])
+    c.le.set()
+    numeros_ = [int(c.espera(0x20)[4][:8]) for _ in range(foram)]
+    assert numeros_ == list(range(foram)) and n.tentativas == 1, (foram, n.tentativas)
+    if os.name == "posix":  # 269 fill the queue; it was 443 and more, now 325 at most (31/12/2026)
+        assert foram - vieram < 380, (foram, vieram)
 
 
 # --- devui_send with no pause (end) ---

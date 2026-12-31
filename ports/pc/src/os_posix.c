@@ -314,9 +314,17 @@ int os_wait(os_wait_t *w, size_t n, int ms)
     return rc;
 }
 
+/* What waits in the socket to be sent, at most. Left to itself Linux grows it to 4 MB and, once full, says "no room" until a third
+ * of it has left: on a slow uplink, longer than the 10 s of a stalled send, with the connection moving (31/12/2026). */
+#define NOTSENT 16384
+
 static void sock_tune(int fd)
 {
     int one = 1, idle = 60, every = 15, count = 4;
+#ifdef TCP_NOTSENT_LOWAT
+    int notsent = NOTSENT;
+    (void)setsockopt(fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &notsent, sizeof notsent);
+#endif
     (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
     (void)setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof one);
     (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);

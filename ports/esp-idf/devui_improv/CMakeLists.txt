@@ -6,7 +6,7 @@ idf_component_register(
     SRCS "improv_serial.c" "improv_core.c" "improv_proto.c"
     INCLUDE_DIRS "include"
     REQUIRES devui esp_wifi esp_event freertos
-    PRIV_REQUIRES esp_app_format esp_driver_uart esp_driver_usb_serial_jtag log)
+    PRIV_REQUIRES esp_app_format esp_driver_uart esp_driver_usb_serial_jtag log mbedtls)
 # the SDK's code for size, as devui (-Os whatever the project's level)
 if(NOT CONFIG_COMPILER_OPTIMIZATION_NONE)
     target_compile_options(${COMPONENT_LIB} PRIVATE -Os)

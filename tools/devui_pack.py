@@ -102,8 +102,8 @@ DEFAULT_APP_SIZE = 1024 * 1024
 # The packer uses the measured room minus DEFAULT_TABLE_ROOM_MARGIN: it warns a little early, which is safe, and the
 # example may grow up to the margin before the check fails and someone has to measure again (each change in the core
 # grew it by ~0.5 to 1 KB on 15/10).
-DEFAULT_TABLE_ROOM_MEASURED = ("19/12/2026, the SDK 1.22.0 (the requests through the cloud and the unlink that "
-                               "erases the Wi-Fi, 7.0 to 7.2 KB a target since 14/12)")
+DEFAULT_TABLE_ROOM_MEASURED = ("29/12/2026, the SDK 1.32.2 with the phone's features (6.4 to 6.6 KB a target "
+                               "since 19/12)")
 DEFAULT_TABLE_ROOM_MARGIN = 4096
 # 16/10: the handler of the trust orders (its check, what the device keeps, mbedTLS's ECDSA verification) took 7.5 to
 # 8.5 KB of each target's room; then (DP45 (c)) -Os in the devui component gave back ~6 to 7 KB and the examples'
@@ -125,13 +125,16 @@ DEFAULT_TABLE_ROOM_MARGIN = 4096
 # ESP32 79,136, C3 -14,464, S3 54,512, P4 66,176 and C6 -66,384 B; measured again on 19/12 on the SDK 1.22.0, past the
 # margin by 0.4 to 2.9 KB (the requests through the cloud of the 1.21.0, ~4.3 KB, and the unlink that erases the Wi-Fi
 # and the board of another product of the 1.22.0, ~1.2 KB; 6,960 to 7,152 B a target since 14/12):
-# ESP32 72,160, C3 -21,616, S3 47,552, P4 59,056 and C6 -73,520 B
+# ESP32 72,160, C3 -21,616, S3 47,552, P4 59,056 and C6 -73,520 B; measured again on 29/12 on the SDK 1.32.2 with the
+# phone's features (P96), past the margin by 2.3 to 2.5 KB (6,432 to 6,640 B a target since 19/12, of which the phone's
+# features are ~1.1 KB in a firmware that uses none, and the rest is of the 1.23.0 to the 1.32.2):
+# ESP32 65,680, C3 -28,176, S3 41,120, P4 52,416 and C6 -80,080 B
 DEFAULT_TABLE_ROOM_BUILT = {
-    "esp32": 72160,
-    "esp32c3": -21616,
-    "esp32s3": 47552,
-    "esp32c6": -73520,
-    "esp32p4": 59056,
+    "esp32": 65680,
+    "esp32c3": -28176,
+    "esp32s3": 41120,
+    "esp32c6": -80080,
+    "esp32p4": 52416,
 }
 DEFAULT_TABLE_ROOM = {t: room - DEFAULT_TABLE_ROOM_MARGIN for t, room in DEFAULT_TABLE_ROOM_BUILT.items()}
 TARGET_NAMES = {"esp32": "ESP32", "esp32c3": "ESP32-C3", "esp32s3": "ESP32-S3", "esp32c6": "ESP32-C6",

@@ -138,6 +138,9 @@ O `devui_send` copia para uma fila e volta na hora. Com a fila cheia, responde `
 `DEVUI_EV_TX_READY` e mande de novo. Mande quando o valor mudar, e não a cada volta do laço: a fila cheia recusa também as
 suas respostas, e a página recebe valores repetidos.
 
+`DEVUI_OK` quer dizer que a mensagem entrou na fila, e não que chegou: a entrega é no máximo uma vez. Se a conexão cair, o que estava na
+fila ou a caminho se perde, e o SDK não manda de novo. No `DEVUI_EV_ONLINE`, mande o estado atual.
+
 ## O que muda em relação a uma placa
 
 | | Placa (ESP32) | Computador |

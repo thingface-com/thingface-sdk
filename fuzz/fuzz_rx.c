@@ -4,6 +4,7 @@
  * prefixed by its length (u16 LE); the first byte picks the side and the limits (0x81: the orders).
  * Build: cmake -DDEVUI_BUILD_FUZZ=ON with clang; run: ./fuzz_rx corpus/ -max_total_time=3600 */
 
+#include "devui/devui_alarms.h"
 #include "devui/devui_conn.h"
 #include "devui/devui_proto.h"
 #include "devui/devui_rx.h"
@@ -138,9 +139,44 @@ static void run_rx(devui_role_t role, uint8_t knobs, const uint8_t *data, size_t
     devui_rx_deinit(&rx);
 }
 
+/* What the phone's resources give the app (P96): every byte handed out is read. */
+static void c_phone(void *ctx, const devui_conn_phone_t *e)
+{
+    volatile uint8_t sink = e->kind;
+    size_t i;
+    (void)ctx;
+    for (i = 0; i < strlen(e->ref) + 1u; i++) {
+        sink ^= (uint8_t)e->ref[i];
+    }
+    for (i = 0; e->user != NULL && i < 8u; i++) {
+        sink ^= e->user[i];
+    }
+    (void)sink;
+}
+
+static bool c_alarm(void *ctx, uint16_t i, devui_conn_alarm_t *out)
+{
+    (void)ctx;
+    out->id = i % 2u == 0u ? "a" : "b";
+    out->text = "\"alarme\"";
+    out->at = i + 1;
+    return true;
+}
+
+static bool alarms_busy;
+static void c_alarms(void *ctx, const devui_conn_alarms_result_t *r)
+{
+    volatile size_t sink = strlen(r->tag);
+    (void)ctx;
+    (void)sink;
+    alarms_busy = false;
+}
+
 static void run_conn(const uint8_t *data, size_t size)
 {
     static devui_conn_t conn;
+    static devui_conn_alarms_t alarms;
+    devui_conn_events_t ev;
     devui_hal_t hal;
     devui_conn_config_t cfg;
     memset(&hal, 0, sizeof hal);
@@ -161,8 +197,15 @@ static void run_conn(const uint8_t *data, size_t size)
     cfg.session_window = 4096;
     cfg.max_tx_msg = 4096;
     cfg.max_sessions = 4;
+    cfg.options = DEVUI_OPT_PHONE;
+    memset(&ev, 0, sizeof ev);
+    ev.phone = c_phone;
+    memset(&alarms, 0, sizeof alarms);
+    alarms.alarm = c_alarm;
+    alarms.done = c_alarms;
+    alarms_busy = false;
     clock_ms = 1;
-    if (devui_conn_init(&conn, &hal, &cfg, NULL) != DEVUI_OK) {
+    if (devui_conn_init(&conn, &hal, &cfg, &ev) != DEVUI_OK) {
         return;
     }
     devui_conn_start(&conn, DEVUI_START_WIFI_BACK);
@@ -192,6 +235,10 @@ static void run_conn(const uint8_t *data, size_t size)
             uint8_t msg[300];
             memset(msg, 0x33, sizeof msg);
             (void)devui_conn_send(&conn, 0, DEVUI_F_TEXT, msg, n % sizeof msg);
+            (void)devui_conn_notify(&conn, "a", 1, 1, 0, NULL, 0);
+            if (!alarms_busy) {
+                alarms_busy = devui_conn_alarms_set(&conn, &alarms, 40, n % 2u == 0u ? "v" : NULL) == DEVUI_OK;
+            }
         }
         data += n;
         size -= n;

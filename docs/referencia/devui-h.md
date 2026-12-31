@@ -11,7 +11,7 @@ A API pública do SDK no ESP-IDF e no Arduino (a casca `DevUI` chama estas funç
 
 ## Visão geral
 
-The public API of the SDK on ESP-IDF (scope §6.3): twelve functions when it was frozen at the end of the F1, 37 today (besides devui_device_id), the other 25 added since (D21: only additions). This header is the contract: each function says what it does, from which task it may be called and what each error means (the table below).
+The public API of the SDK on ESP-IDF (scope §6.3): twelve functions when it was frozen at the end of the F1, 40 today (besides devui_device_id), the other 28 added since (D21: only additions). This header is the contract: each function says what it does, from which task it may be called and what each error means (the table below).
 
 Threads. Everything runs in the SDK's own task, which owns the connection. The callbacks (devui_on_message, devui_on_event) run in that task too: they must be short and must not block (copy what they need and hand it to the app's own task). The functions may be called from any task, and from inside a callback. None may be called from an ISR. One event is told elsewhere: DEVUI_EV_HISTORY_SAMPLE, in the task that called devui_publish.
 
@@ -206,6 +206,36 @@ A business event of the firmware for the device's log in the portal (F3 T2.1, sp
 
 Added in F3 (the v1 API grows only by additions).
 
+### `devui_notify`
+
+```c
+devui_err_t devui_notify(const char *text, uint8_t kind, uint8_t level, const char *route);
+```
+
+A notice or an alert on the phones of the people who allowed it, with or without the UI open (P96, recursos-1.md §2). Only for a product that declares the resource in the portal.
+
+```text
+  text   what the phone shows, 1 to DEVUI_NOTIFY_MAX bytes, by the rule of devui_audit's text
+  kind   which notice it is, 0 to 255, as the product names them; a new one takes the place of the last of its kind
+  level  DEVUI_NOTICE or DEVUI_ALERT
+  route  the screen the touch opens, "/cameras/3" or "cameras/3" (the SDK puts the '/'), or NULL: the first screen
+```
+
+In the vault mode only kind and level leave the board, and the phone shows the sentence the product has for that kind: text and route, which may be NULL there, are not read. At most once: nothing is kept for a later connection, and the cloud does not confirm it. The limits are the cloud's, by device (a burst of 5, 10 an hour and 50 a day for the notices; 3 an hour and 10 a day for the alerts): the first one above them gets ESP_OK and is lost, and from the cloud's answer on the next ones of that level get DEVUI_ERR_OVER_QUOTA until its wait ends. Runs in the SDK's task.
+
+```text
+  ESP_OK                 sent
+  ESP_ERR_INVALID_ARG    a text, a level or a route out of the rules
+  ESP_ERR_INVALID_STATE  stopped, offline, or with no owner
+  ESP_ERR_NOT_SUPPORTED  the cloud does not take it from this device: it has no such resource yet, or the product does
+                         not declare this one
+  DEVUI_ERR_OVER_QUOTA   above the cloud's limit of this level: later
+  ESP_ERR_NO_MEM         the way out has no room now: try again
+  ESP_ERR_TIMEOUT        as the other calls that run in the SDK's task
+```
+
+Added with the P96 (the v1 API grows only by additions).
+
 ### `devui_session_close`
 
 ```c
@@ -324,6 +354,34 @@ The queue of inserts with no cloud (decision 5 of P82; off by default): where (D
 ```
 
 Added in F3 (the v1 API grows only by additions).
+
+### `devui_alarms_set`
+
+```c
+devui_err_t devui_alarms_set(uint16_t n, const char *tag, bool (*alarm)(uint16_t i, devui_alarm_t *out, void *ctx), void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx);
+```
+
+The board's alarms on the phones (P96, recursos-1.md §3): they ring at the time even with the board off and the phone with no internet, on the phones where the person turned them on. This puts a list of n alarms (0 to DEVUI_ALARMS_MAX; 0 leaves none) in place of the one in force, whole or not at all. The list never sits whole in the RAM: the SDK asks for one alarm at a time with alarm (i from 0 to n - 1, out zeroed; false gives the list up) and sends them in a few requests, so alarm runs in the SDK's task, over some round trips and maybe twice for the same i: the same answer each time until cb, its texts alive until its next call, nothing of the SDK called in it, and no wait. cb (or NULL) gets what came, once, in the SDK's task. tag: up to 32 of A-Z, a-z, 0-9, '-' and '_', the app's name for this list (its version, or a hash of it), or NULL. With it the SDK first asks for the list in force, and when it has the same tag and the same n sends nothing (sent false): the way for a board that calls this at every start. A list sent while another is on its way takes its place. The SDK waits by itself when the cloud asks for less haste, up to 2 min in all; nothing is kept for a later connection.
+
+```text
+  ESP_OK                 taken: cb comes, once
+  ESP_ERR_INVALID_ARG    n above DEVUI_ALARMS_MAX, a tag out of the rules, or no alarm function
+  ESP_ERR_INVALID_STATE  stopped or offline
+  ESP_ERR_NOT_SUPPORTED  the vault mode: the cloud would read the texts (the open UI still can, by the phone's app)
+  DEVUI_ERR_DB_LIMIT     4 requests to the database wait for their answer: the list takes one of the 4
+  ESP_ERR_NO_MEM         no heap, or the SDK's send queue is full now
+  ESP_ERR_TIMEOUT        as the other calls that run in the SDK's task
+```
+
+Added with the P96 (the v1 API grows only by additions).
+
+### `devui_alarms_get`
+
+```c
+devui_err_t devui_alarms_get(void (*cb)(const devui_alarms_result_t *r, void *ctx), void *ctx);
+```
+
+The list in force, by its version, n and tag, never its alarms: cb once, as devui_alarms_set's; the same errors.
 
 ### `devui_fetch`
 
@@ -561,6 +619,7 @@ The events (scope §6.3). Values are fixed: a later version only adds at the end
 | `DEVUI_EV_HISTORY_SAMPLE` | 18 | The history of a contract with "buffer": "app" (devui_publish, P95): the app keeps the samples, in a card or in a flash of its own, and the SDK makes them, numbers them and sends them. history has the data; no other contract tells any of the three. SAMPLE: a sample was made: keep history->record, history->len bytes, as it is, after the ones before it. The only event told outside the SDK's task: it comes inside the devui_publish that made the sample, in its task. Write it there or hand a copy to another task; call no function of the SDK in it (devui_publish answers ESP_ERR_INVALID_STATE). WANT: the SDK can send now: answer with devui_history_give, from the app's own task when the storage is slow, the records that come after number history->number of the series history->series, in the order they were kept; series 0: from the oldest one the cloud did not answer for yet. Not answered, it comes again. STORED: the cloud answered for the records of history->series up to history->number: the app may erase them, whether they were kept there (history->stored) or refused (of another owner, or too old). |
 | `DEVUI_EV_HISTORY_WANT` | 19 | (o mesmo comentário da linha de cima) |
 | `DEVUI_EV_HISTORY_STORED` | 20 | (o mesmo comentário da linha de cima) |
+| `DEVUI_EV_PHONE` | 21 | Something happened on a phone (P96), only with DEVUI_OPT_PHONE: phone says what, which alarm, when and who. At most once: a device that was offline then never hears of it. |
 
 ### `devui_offline_reason_t`
 
@@ -609,6 +668,22 @@ An event. Valid during the callback only, pointers included.
 | `prefs` | `const struct devui_prefs *` | PREFS: the owner account's preferences, as now kept (devui_prefs_t), or NULL when the limbo erased them; NULL in the other events. Added with the P83. |
 | `forget_wifi` | `bool` | UNPAIRED: the owner who unlinked the device in the portal asked to erase its Wi-Fi too (P88). With devui_wifi running (started before devui_start), the SDK forgets the stored network and opens the board's own by itself, right after this callback: the app erases here what it keeps of its own, nothing more. Without devui_wifi the cloud never asks (the portal offers it only to a board that announced it). false in the other events and on devui_factory_reset. With devui_wifi the cloud's 4410 is only a notice, as with owner keys: the UNPAIRED comes with the HELLO_ACK of the reconnection, which carries the request; a board paired again before that HELLO_ACK (a resale redeemed in those seconds) gets OWNER_CHANGED instead, never this request. Added with the P88. |
 | `history` | `const struct devui_history *` | HISTORY_SAMPLE, HISTORY_WANT, HISTORY_STORED: the record or the numbers (devui_history_t); NULL in the other events. Added with the P95. |
+| `phone` | `const struct devui_phone *` | PHONE: what happened (devui_phone_t); NULL in the other events. |
+
+### `devui_phone_t`
+
+```c
+typedef struct { ... } devui_phone_t;
+```
+
+The data of DEVUI_EV_PHONE (P96). Valid during the callback only.
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `kind` | `uint8_t` | DEVUI_PHONE_\* |
+| `alarm` | `const char *` | the alarm's id (devui_alarm_t.id), up to 16 characters; NULL when the cloud sent none |
+| `at_ms` | `uint64_t` | when it happened, by the phone, in ms since 1970 (SNOOZED: when it rings again); 0: not said |
+| `user` | `const uint8_t *` | who: 8 bytes, the pseudonym of SESSION_OPEN's user; NULL when the cloud sent none |
 
 ### `devui_history_t`
 
@@ -735,6 +810,48 @@ What a request gave. Valid during the callback only: copy what is needed.
 | `retry_after_ms` | `uint32_t` | DEVUI_DB_LIMIT, DEVUI_DB_UNAVAILABLE: the wait the cloud asks for (0: none said) |
 | `error_code` | `uint16_t` | DEVUI_DB_ERROR: the code of the cloud's ERROR, 0 when it was an unknown answer |
 | `queued` | `bool` | an insert that went through the queue |
+
+### `devui_alarm_t`
+
+```c
+typedef struct { ... } devui_alarm_t;
+```
+
+An alarm for the phones (devui_alarms_set).
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `id` | `const char *` | 1 to 16 of a-z, 0-9 and '-', its own in the list; the same id with another time is the same alarm, moved |
+| `text` | `const char *` | what the phone shows: 1 to 60 characters, by the rule of devui_audit's text |
+| `note` | `const char *` | the second line, the same; NULL: none |
+| `route` | `const char *` | the screen it opens, "/remedios" or "remedios"; NULL: the first one |
+| `at` | `int64_t` | once, at this instant: seconds since 1970; 0: by hour, minute and days |
+| `hour` | `uint8_t` | every week, in the phone's zone: 0 to 23 |
+| `minute` | `uint8_t` | 0 to 59 |
+| `days` | `uint8_t` | bit 0 Monday to bit 6 Sunday: 0x7F every day, 0x1F Monday to Friday |
+
+### `devui_alarms_result_t`
+
+```c
+typedef struct { ... } devui_alarms_result_t;
+```
+
+What came of devui_alarms_set or devui_alarms_get. Valid during the callback only.
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `status` | `uint8_t` | DEVUI_DB_\*: DEVUI_DB_OK done; DEVUI_DB_INVALID an alarm out of the rules (bad), or a cloud that does not have the resource yet; DEVUI_DB_FORBIDDEN no owner; DEVUI_DB_NOT_FOUND another list took the place of this one on the way; DEVUI_DB_LIMIT too many lists (60 an hour): retry_after_ms; DEVUI_DB_UNAVAILABLE no answer, or the connection ended: the list in force may be either one; DEVUI_DB_ERROR an answer this version does not know (result, error_code) |
+| `result` | `uint8_t` | the cloud's answer as it came; 0 when the SDK says it itself |
+| `sent` | `bool` | set, OK: the list went now; false: the one in force had this tag already |
+| `bad` | `uint16_t` | the number of the alarm the SDK refused, 0 the first; DEVUI_ALARMS_NONE |
+| `n` | `uint16_t` | OK: how many alarms are in force |
+| `version` | `uint32_t` | OK: the version in force; it grows at each new list, not one by one, and starts from the time in seconds: only compare it; 0: none |
+| `phones` | `uint32_t` | set, OK, sent: how many phones get it |
+| `tag` | `const char *` | OK: the tag of the list in force, "" when it has none |
+| `answer` | `const char *` | not OK: the cloud's answer in JSON, NOT NUL-terminated (len bytes); NULL when none came |
+| `len` | `size_t` | the bytes of answer |
+| `retry_after_ms` | `uint32_t` | the wait the cloud asks for (0: none said) |
+| `error_code` | `uint16_t` | DEVUI_DB_ERROR: the code of the cloud's ERROR |
 
 ### `devui_fetch_header_t`
 
@@ -903,6 +1020,14 @@ the cloud delivers the DATA of reader sessions too (it drops them by default)
 
 The app handles DEVUI_EV_OWNER_CHANGED: it erases there what it keeps of the old owner. With it, the portal no longer recommends a factory reset to the two owners of a transfer (F2, spec §13b.1, DP22); without it, it does.
 
+### `DEVUI_OPT_PHONE`
+
+```c
+#define DEVUI_OPT_PHONE 0x800u
+```
+
+The app handles DEVUI_EV_PHONE: the cloud tells this device what happened on the phones (P96, recursos-1.md §4). Without it, nothing comes.
+
 ### `DEVUI_SESSION_BROWSER`
 
 ```c
@@ -983,6 +1108,54 @@ the destination's HELLO_ACK: its endpoint and roots are the ones in use
 
 no HELLO_ACK of the destination in time: back to the endpoint before, order spent; or an accepted order the NVS could not keep: spent, nothing changed
 
+### `DEVUI_PHONE_ALARM_RANG`
+
+```c
+#define DEVUI_PHONE_ALARM_RANG 1u
+```
+
+an alarm of the device's list started to ring
+
+### `DEVUI_PHONE_ALARM_STOPPED`
+
+```c
+#define DEVUI_PHONE_ALARM_STOPPED 2u
+```
+
+the person stopped it
+
+### `DEVUI_PHONE_ALARM_SNOOZED`
+
+```c
+#define DEVUI_PHONE_ALARM_SNOOZED 3u
+```
+
+the person asked for some minutes more: at_ms is when it rings again
+
+### `DEVUI_PHONE_ALERT_STOPPED`
+
+```c
+#define DEVUI_PHONE_ALERT_STOPPED 4u
+```
+
+the person stopped an alert of devui_notify
+
+### `DEVUI_PHONE_HELP_ASKED`
+
+```c
+#define DEVUI_PHONE_HELP_ASKED 5u
+```
+
+somebody asked for help; never where, nor the name
+
+### `DEVUI_PHONE_HELP_ENDED`
+
+```c
+#define DEVUI_PHONE_HELP_ENDED 6u
+```
+
+and that request ended
+
 ### `DEVUI_HISTORY_RECORD_HEADER`
 
 ```c
@@ -1046,6 +1219,30 @@ The room devui_local_secret needs: "XXXX-XXXX-XXXX-XXXX" and the NUL.
 ```
 
 The longest text of devui_audit, in bytes.
+
+### `DEVUI_NOTICE`
+
+```c
+#define DEVUI_NOTICE 0u
+```
+
+a notice: it arrives on the phone as any app's
+
+### `DEVUI_ALERT`
+
+```c
+#define DEVUI_ALERT 1u
+```
+
+an alert: it rings until somebody stops it
+
+### `DEVUI_NOTIFY_MAX`
+
+```c
+#define DEVUI_NOTIFY_MAX 120u
+```
+
+The longest text of devui_notify, in bytes.
 
 ### `DEVUI_CALL_OK`
 
@@ -1278,6 +1475,22 @@ in the RAM and in the NVS, rewritten at each change: they survive a restart (not
 ```
 
 The largest max_bytes of DEVUI_DB_QUEUE_FLASH: the queue shares the SDK's NVS (16 KB, with the key, the owner and the clock floor), which it must never fill.
+
+### `DEVUI_ALARMS_MAX`
+
+```c
+#define DEVUI_ALARMS_MAX 64u
+```
+
+The most alarms of a list (devui_alarms_set).
+
+### `DEVUI_ALARMS_NONE`
+
+```c
+#define DEVUI_ALARMS_NONE 0xFFFFu
+```
+
+devui_alarms_result_t.bad: the SDK refused no alarm.
 
 ### `DEVUI_FETCH_GET`
 

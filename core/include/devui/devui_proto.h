@@ -101,6 +101,10 @@ extern "C" {
 /* F3 T2.1 (§13c, P64): a business event of the firmware, device to cloud, session 0, with AUDIT_TEXT and
  * AUDIT_DEVICE_MS; the cloud keeps it with its own time and who was in session. From the cloud: 4400. */
 #define DEVUI_T_AUDIT 0x60u
+/* The phone's resources (recursos-1.md §2, P96): a notice or an alert for the phones of who allowed it, device to cloud,
+ * session 0, with NOTIFY_TEXT, NOTIFY_KIND, NOTIFY_LEVEL and NOTIFY_ROUTE: a text or a kind at least. From the cloud:
+ * 4400. */
+#define DEVUI_T_NOTIFY 0x62u
 #define DEVUI_T_OWNER_CHANGED 0x63u /* F2, 1.2 (§13b.1): cloud to device, session 0, with OWNER_GEN */
 #define DEVUI_T_TRUST_ORDER 0x64u   /* F2, 1.2 (§13b.2): cloud to device, session 0, ORDER_OBJECT, in pieces with MORE */
 /* F3 T4.10 (§13c.8, P72 A1): cloud to device, session 0, after the HELLO_ACK: the cloud's next owner key, with
@@ -111,6 +115,10 @@ extern "C" {
  * and LOCALE, the three required, once each (devui_prefs_parse). From the device: 4400; in the limbo, the device answers
  * 4400 and changes nothing. */
 #define DEVUI_T_PREFS 0x66u
+/* What happened on a phone (recursos-1.md §4, P96): cloud to device, session 0, only to a device whose HELLO set bit 11 of
+ * OPTIONS (DEVUI_OPT_PHONE), with PHONE_KIND, PHONE_REF, PHONE_AT_MS and USER_PSEUDONYM; only the first is required. From
+ * the device: 4400. */
+#define DEVUI_T_PHONE_EVENT 0x67u
 /* The reassembled payload of a TRUST_ORDER, at most (§13b.2, P55): the receiver's ceiling is the lower of this and its
  * MAX_RX_MSG, however large that one is. */
 #define DEVUI_TRUST_ORDER_MAX 4096u
@@ -201,6 +209,9 @@ extern "C" {
 /* Bit 10, CONTRACT (P95, contrato-1.md §4): the firmware uses a contract, and the SDK speaks PUBLISH and CONTRACT. Set by
  * the core when a contract is in use on the connection (devui_conn_contract.h), never in the vault mode. */
 #define DEVUI_OPT_CONTRACT 0x400u
+/* Bit 11, PHONE (P96, recursos-1.md §4): the app takes the PHONE_EVENT. The app's to set (devui.h's option of the same
+ * name); the core delivers the frame only with it, and leaves it out in the 1.0 mode. */
+#define DEVUI_OPT_PHONE 0x800u
 #define DEVUI_TLV_ORDER_SEQ 0x26u /* u32 in the HELLO: the highest SEQ of a trust order accepted (F2, 1.2, §13b.6, P59) */
 /* u32 (F3 T4.10, §13c.8, P72): in the HELLO of a device with the build's owner keys, the highest OWNER_KEY sequence it
  * accepted (0: none); in OWNER_KEY, the sequence of the key it brings */
@@ -293,6 +304,21 @@ extern "C" {
 #define DEVUI_TLV_AUDIT_DEVICE_MS 0x81u
 #define DEVUI_TLV_AUDIT_QUOTA 0x82u
 #define DEVUI_AUDIT_TEXT_MAX 128u
+/* The phone's resources (recursos-1.md §2 and §4, P96) */
+#define DEVUI_TLV_NOTIFY_TEXT 0xCAu  /* 1 to 120 B, by the AUDIT_TEXT's rule; never in the vault mode */
+#define DEVUI_TLV_NOTIFY_KIND 0xCBu  /* u8: the kind the product names; absent: 0; required in the vault mode */
+#define DEVUI_TLV_NOTIFY_LEVEL 0xCCu /* u8: 0 a notice, 1 an alert; absent or unknown: 0 */
+#define DEVUI_TLV_NOTIFY_ROUTE 0xCDu /* 1 to 256 B: the screen the touch opens (devui_route_ok) */
+/* 10 B in the HELLO_ACK, five u16: burst, per hour and per day of the notices; per hour and per day of the alerts. It is
+ * the announcement that this cloud takes NOTIFY; what the product does not declare comes as 0. */
+#define DEVUI_TLV_NOTIFY_QUOTA 0xCEu
+#define DEVUI_TLV_PHONE_KIND 0xCFu  /* u8, DEVUI_PHONE_* of devui.h; one this version does not know goes to the app too */
+#define DEVUI_TLV_PHONE_REF 0xD0u   /* 1 to 16 B of printable ASCII: the alarm's id */
+#define DEVUI_TLV_PHONE_AT_MS 0xD1u /* u64, ms since 1970 */
+#define DEVUI_NOTIFY_TEXT_MAX 120u
+#define DEVUI_NOTIFY_QUOTA_LEN 10u
+#define DEVUI_ROUTE_MAX 256u
+#define DEVUI_PHONE_REF_MAX 16u
 /* The binary contract (contrato-1.md §4, P95). PUBLISH_QUOTA in the HELLO_ACK, only to who set DEVUI_OPT_CONTRACT. */
 #define DEVUI_TLV_PUBLISH_QUOTA 0x84u   /* 4 B: messages per second (u16), the largest payload (u16) */
 #define DEVUI_TLV_CONTRACT_ID 0x85u     /* 35 to 66 B: version (u16), SHA-256 of the contract, its name */
@@ -538,6 +564,16 @@ bool devui_tlv_size_ok(uint8_t frame_type, uint8_t tlv_type, uint16_t len);
  * U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069) and the BOM U+FEFF; the zero width joiner U+200D of the emoji
  * is text. The event becomes one line of the log and of its export, and a line break inside it would forge another. */
 bool devui_audit_text_ok(const uint8_t *s, size_t len);
+/* The same rule with another ceiling in bytes: the text of a NOTIFY and of an alarm (recursos-1.md §2, §3). *chars (or
+ * NULL): its characters (code points). */
+bool devui_line_ok(const uint8_t *s, size_t len, size_t max, size_t *chars);
+/* Is this a route of the device's UI, as the wire has it (§13q.2)? 1 to DEVUI_ROUTE_MAX bytes of printable ASCII, a '/'
+ * first and never two, with no space, quote (", ', `), '#', '&', '<', '>', '?' nor '\', and a '%' only before two hex
+ * digits. */
+bool devui_route_ok(const uint8_t *s, size_t len);
+/* The same for a route as an app may write it, with the '/' in front or without it ("cameras/3"), as the page's lib takes
+ * both. *slash: true when whoever writes it on the wire puts the '/' first, which counts in DEVUI_ROUTE_MAX. */
+bool devui_route_app_ok(const uint8_t *s, size_t len, bool *slash);
 
 /* The rules of the PREFS's three texts (T20.1 of the time zone, spec §13l.2 and §13l.3, P83), ASCII only:
  * - an IANA zone name, 1 to DEVUI_TIME_ZONE_MAX bytes: [A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z][A-Za-z0-9_+-]*)*. The device
