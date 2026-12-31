@@ -7,7 +7,8 @@
 // the server's time, DEVUI_EV_CLOCK_SET), and DEVUI_DB_TABLE (a table of the owner account for src/banco.rs; none: the
 // database's example off), DEVUI_OTA_KEY (the product's firmware key, 64 hex characters, for src/atualizacao.rs; none:
 // the OTA off), DEVUI_OTA_CONFIRMA (sdk, the default, or app: the new image confirmed by the app 60 s after its
-// boot) and DEVUI_FILE_BYTES (the size of the file src/arquivo.rs sends to the cloud, 1 to 104857600; none: no file). Without DEVUI_HOST, the example goes to the service (gw.thingface.com:443).
+// boot) and DEVUI_FILE_BYTES (the size of the file src/arquivo.rs sends to the cloud, 1 to 104857600; none: no file).
+// Without DEVUI_HOST, the example goes to the service: gw-v1.thingface.com:443, the endpoint of a release build.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

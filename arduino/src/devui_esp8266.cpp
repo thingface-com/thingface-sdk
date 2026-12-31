@@ -663,6 +663,7 @@ struct Transport {
     BearSSL::X509List *ta;
     bool thunk; /* holds a reference to the second stack */
     bool open;  /* the WebSocket is up */
+    bool reading; /* a message of rbuf is with the core, or with the app: the buffer stays as it is until it returns */
     uint8_t phase;     /* an opening in progress (OP_TLS, OP_WAIT_101), OP_LINGER, or OP_NONE */
     uint32_t deadline; /* the opening's */
     devui8266::Linger linger; /* OP_LINGER's */
@@ -1402,12 +1403,27 @@ const br_x509_class XW_VT = {sizeof(XWrap), xw_start_chain, xw_start_cert, xw_ap
 const uint16_t SUITES[] = {BR_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
                            BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256};
 
+/* With a schema (or a contract), a message may carry a password: what held one is zeroed. */
+void wipe(void *p, size_t n)
+{
+    if (s.contract != nullptr && p != nullptr) {
+        memset(p, 0, n);
+        __asm__ volatile("" : : "r"(p) : "memory"); /* freed next, some of it: without this the memset would not be done */
+    }
+}
+
 /* The TLS state of the attempt goes back to the heap; the socket closes. */
 void drop_socket()
 {
     Transport *t = s.tr;
     if (t == nullptr) {
         return;
+    }
+    if (!t->reading) {
+        wipe(t->rbuf, sizeof t->rbuf); /* a message half arrived, or not looked at yet */
+    }
+    if (t->cc != nullptr) {
+        wipe(t->ibuf, ENG->ibuf_len);
     }
     t->tcp.close_now(); /* never WiFiClient::stop: its flush waits for the peer's acks */
     delete t->cc;
@@ -1597,6 +1613,7 @@ int rx_pass()
             unsigned char *buf = devui_thunk_br_ssl_engine_recvapp_buf(ENG, &len);
             size_t k = len < P_RBUF - t->rlen ? len : P_RBUF - t->rlen;
             memcpy(t->rbuf + t->rlen, buf, k);
+            wipe(buf, k); /* or it stays there until a record as large comes */
             devui_thunk_br_ssl_engine_recvapp_ack(ENG, k);
             t->rlen += k;
             return 1;
@@ -1899,7 +1916,9 @@ bool tls_begin()
 #if defined(DEVUI_MEASURE_LOG)
     s.at_tcp = micros64();
 #endif
-    t->cc = new (std::nothrow) br_ssl_client_context;
+    /* zeroed, with the {}: an opening that ends before br_ssl_client_zero, for lack of memory, meets drop_socket, which reads
+     * from it how much of ibuf to zero */
+    t->cc = new (std::nothrow) br_ssl_client_context{};
     t->ibuf = (uint8_t *)malloc(in);
     t->obuf = (uint8_t *)malloc(P_TLS_OUT);
     t->txs = nullptr;
@@ -2182,9 +2201,12 @@ bool ws_process()
         case devui8266::WS_FAIL:
             return ws_fail(it.code, it.why);
         case devui8266::WS_MSG:
+            t->reading = true;
             devui_conn_on_message(s.conn, it.p, it.len);
-            if (!t->open) {
-                return false; /* the core closed it meanwhile: the buffer is gone */
+            t->reading = false;
+            if (!t->open) { /* the core closed it meanwhile */
+                wipe(t->rbuf, sizeof t->rbuf);
+                return false;
             }
             break;
         case devui8266::WS_CLOSE: {

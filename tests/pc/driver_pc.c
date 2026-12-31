@@ -202,6 +202,7 @@ static void file_progress(void *ctx, uint32_t sent, uint32_t total)
 static int g_direct, g_dport, g_dslow, g_dstop;
 static char g_daddr[200];
 static size_t g_dmem;
+#ifndef SEM_CANAL_DIRETO /* the library with DEVUI_PC_DIRECT=OFF has none of its functions */
 static void on_direct(const devui_direct_event_t *e, void *ctx)
 {
     static const char *const N[] = {"OPEN", "MESSAGE", "ROOM", "CLOSE"};
@@ -219,6 +220,7 @@ static void on_direct(const devui_direct_event_t *e, void *ctx)
         g_dstop = 0;
     }
 }
+#endif
 
 static devui_err_t publica(double graus, int rele)
 {
@@ -358,6 +360,43 @@ static void *publicador_main(void *a)
     return NULL;
 }
 static fio_t fio_publicador(void) { pthread_t f; (void)pthread_create(&f, NULL, publicador_main, NULL); return f; }
+#endif
+
+/* devui_send from another thread at each turn, with no sleep, for g_enviar_ms: the numbers of what was accepted, in a row. */
+static int g_enviar_ms, g_enviar_para, g_enviar_bytes;
+static void enviador(void)
+{
+    static char b[4000];
+    const long long fim = agora_ms() + g_enviar_ms;
+    unsigned foram = 0, recusas = 0;
+    memset(b, '.', sizeof b);
+    while (agora_ms() < fim) {
+        char n[12];
+        memcpy(b, n, (size_t)snprintf(n, sizeof n, "%08u", foram));
+        if (devui_send((uint16_t)g_enviar_para, b, (size_t)g_enviar_bytes, 0) == DEVUI_OK) {
+            foram++;
+        } else {
+            recusas++;
+        }
+    }
+    out("enviadas %u recusadas %u", foram, recusas);
+}
+#ifdef _WIN32
+static DWORD WINAPI enviador_main(LPVOID a)
+{
+    (void)a;
+    enviador();
+    return 0;
+}
+static fio_t fio_enviador(void) { return CreateThread(NULL, 0, enviador_main, NULL, 0, NULL); }
+#else
+static void *enviador_main(void *a)
+{
+    (void)a;
+    enviador();
+    return NULL;
+}
+static fio_t fio_enviador(void) { pthread_t f; (void)pthread_create(&f, NULL, enviador_main, NULL); return f; }
 #endif
 
 /* A program with a schema of format 2 (tests/contract/casa_thing.h), its loop in a thread of its own. What the commands ask of it
@@ -518,11 +557,13 @@ static devui_err_t race_reset(int n)
 int main(void)
 {
     static char line[70000];
-    fio_t casa_fio = 0;
+    fio_t casa_fio = 0, envia_fio = 0;
 #ifdef _WIN32
     (void)_setmode(_fileno(stdout), _O_BINARY);
 #endif
+#ifndef SEM_CANAL_DIRETO
     devui_on_direct(on_direct, NULL); /* the first call of the process: nothing of the SDK is there yet */
+#endif
     devui_on_message(on_msg, NULL);
     devui_on_event(on_ev, NULL);
     while (fgets(line, sizeof line, stdin) != NULL) {
@@ -587,6 +628,7 @@ int main(void)
             g_daddr[0] = '\0';
             sscanf(a, "%d %d %lu %199s", &g_direct, &g_dport, &m, g_daddr);
             g_dmem = m;
+#ifndef SEM_CANAL_DIRETO
         } else if (strcmp(line, "d-enviar") == 0 || strcmp(line, "d-encher") == 0) { /* channel stream bytes [how many] */
             unsigned c = 0, f = 0, n = 0, i, k, vezes = 1;
             uint8_t *b;
@@ -641,6 +683,7 @@ int main(void)
             unsigned c = 0, m = 0;
             sscanf(a, "%u %u", &c, &m);
             rc = devui_direct_close(c, (uint16_t)m);
+#endif
         } else if (strcmp(line, "d-devagar") == 0) {
             g_dslow = atoi(a);
         } else if (strcmp(line, "d-parar") == 0) { /* 1 devui_stop, 2 devui_factory_reset, inside the next message */
@@ -776,6 +819,13 @@ int main(void)
         } else if (strcmp(line, "publicar-sem-parar") == 0) { /* milliseconds, in another thread */
             g_publicar_ms = atoi(a);
             junta(fio_publicador());
+        } else if (strcmp(line, "enviar-sem-parar") == 0) { /* milliseconds session bytes, in another thread; once */
+            if (envia_fio != 0 || sscanf(a, "%d %d %d", &g_enviar_ms, &g_enviar_para, &g_enviar_bytes) != 3 ||
+                g_enviar_bytes < 8 || g_enviar_bytes > 4000) {
+                rc = -98;
+            } else {
+                envia_fio = fio_enviador();
+            }
         } else if (strcmp(line, "historico") == 0) {
             devui_history_status_t h;
             memset(&h, 0, sizeof h);
@@ -818,6 +868,9 @@ int main(void)
             rc = -99;
         }
         out("rc %s %x", line, (unsigned)rc);
+    }
+    if (envia_fio != 0) {
+        junta(envia_fio);
     }
     if (casa_fio != 0) {
         POE(g_casa_fim, 1);

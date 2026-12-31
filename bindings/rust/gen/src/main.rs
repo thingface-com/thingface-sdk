@@ -501,4 +501,17 @@ mod tests {
         };
         assert!(check_mark_of(&OTA_MARK_HEADERS, &gen, &changed).is_err());
     }
+
+    #[test]
+    fn the_trust_profile_of_the_cfgs() {
+        for (cfgs, profile) in [
+            ("esp_idf_devui_trust_release:esp32s3", Some("release")),
+            ("esp32p4:esp_idf_devui_trust_dev", Some("dev")),
+            ("esp_idf_devui_endpoint_test", Some("test")),
+            ("esp_idf_devui_trust_release_x:esp32s3", None), // another name
+            ("", None),                                      // no C of the SDK in the build
+        ] {
+            assert_eq!(trust_profile(cfgs), profile, "{cfgs}");
+        }
+    }
 }

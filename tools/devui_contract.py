@@ -1435,7 +1435,7 @@ THING_STACK = 512  # DEVUI_THING_STACK: a request with more than this, and its a
 QUEUE_ITEM, QUEUE_MIN = 20, 256  # §7: what a request that waits takes besides its bytes, and the least the queue has
 SMALL_CHIP = 1014  # §1.6: the longest message of the ESP8266
 SMALL_MESSAGE = 200  # fits the queue of any build
-SMALL_ENGINE = 384 + 4 + 12  # measured in the ELF: devui_thing_t, of which the engine of the screen is 320, and the port's pointer and event
+SMALL_ENGINE = 432 + 4 + 12  # measured in the ELF: devui_thing_t, of which the engine of the screen is 320, and the port's pointer and event
 # a function-like macro of an Arduino core or of the libc would take the name of a method: it gets a _ at the end
 MACROS = set("""abs assert bit calloc cli constrain degrees free interrupts isascii isfinite isinf isnan isnormal log_d log_e log_i log_n
 log_v log_w malloc max min offsetof panic radians realloc round sei signbit sq toascii tone word yield zalloc""".split())

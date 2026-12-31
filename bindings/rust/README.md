@@ -11,11 +11,12 @@ vem depois da F2.
 | `devui/` | o crate: `src/sys.rs` (gerado), `src/lib.rs` (a camada segura), `build.rs` (a conferência da marca) |
 | `gen/` | o gerador do `sys.rs`, que roda no PC (bindgen 0.71.1, o mesmo do `esp-idf-sys`) |
 | `mark.rs` | a marca de versão, comum ao gerador e ao `build.rs` |
-| `devui-build/` | gera o código do esquema na compilação do programa (o `build.rs` dele) |
-| `casa/` | o exemplo do esquema, inteiro, num computador |
+| `devui-build/` | gera o código do esquema e a página na compilação do programa (o `build.rs` dele) |
+| `casa/` | o exemplo do esquema, inteiro, num computador; numa placa, é o `examples/casa-rust` |
 | `thing-tests/` | os testes do módulo `thing` e do código gerado, no PC e sem OpenSSL |
 
-O exemplo que usa o binding é o [`examples/rust`](../../examples/rust/README.md).
+Os exemplos no ESP-IDF: a casa do esquema, [`examples/casa-rust`](../../examples/casa-rust/README.md), por onde começar; e o
+[`examples/rust`](../../examples/rust/README.md), que manda as próprias mensagens e tem o banco, os arquivos e a atualização remota.
 
 ## A marca de versão (a lição do "C velho", §17)
 
@@ -115,11 +116,13 @@ variáveis. Vale igual para o crate do ESP-IDF (`devui`) e para o de computador 
 # Cargo.toml
 [build-dependencies]
 devui-build = { path = "<sdk>/bindings/rust/devui-build" }
+embuild = "0.33" # só no ESP-IDF
 ```
 
 ```rust
 // build.rs, inteiro
 fn main() {
+    embuild::espidf::sysenv::output(); // só no ESP-IDF: a linha de todo programa dele, sem a qual ele não liga
     devui_build::schema("casa.json");
 }
 ```
@@ -161,10 +164,10 @@ fn main() -> devui::Result<()> {
 }
 ```
 
-`Placa` e as funções dela são da pessoa: dependem do que está ligado na placa. No computador, o `begin` recebe a configuração,
-por causa da pasta de dados: `casa::begin(devui::Config::new(pasta, versao))`. O exemplo inteiro, que roda, é o
-[`casa/`](casa/src/main.rs). Nos trechos abaixo, o que não está no `casa.json` (`cartao.formatar`, `modo`, `rede`, `forno.falta`, `tempo`)
-é de outros esquemas.
+`Placa` e as funções dela são da pessoa: dependem do que está ligado na placa. O programa inteiro, com o Wi-Fi, os pinos e a página,
+é o [`examples/casa-rust`](../../examples/casa-rust/src/main.rs). No computador, o `begin` recebe a configuração, por causa da pasta de dados:
+`casa::begin(devui::Config::new(pasta, versao))`, como em [`casa/`](casa/src/main.rs). Nos trechos abaixo, o que não está no
+`casa.json` (`cartao.formatar`, `modo`, `rede`, `forno.falta`, `tempo`) é de outros esquemas.
 
 - **As funções** são as do trait `casa::Actions`, uma para cada action. Falta uma, o compilador diz qual. Elas rodam dentro
   do `loop_for`, na thread do programa, e recebem o `self` do programa e o `thing`: não há trava, nem variável global.
@@ -182,13 +185,37 @@ por causa da pasta de dados: `casa::begin(devui::Config::new(pasta, versao))`. O
 - **Um parâmetro ou retorno `optional`** é um `Option`. Texto é `&str`: vale durante a função; para guardar, copie.
 - **A versão do firmware** de quem não dá outra é a do `Cargo.toml` do programa. Em C e C++, é a data da compilação.
 - **Só há um `thing`:** o segundo `begin` devolve `Error::InvalidState`. Ele pode ir para outra thread, inteiro, e não pode ser
-  usado por duas.
+  usado por duas. Dê a ela uma pilha de 8 KB (`std::thread::Builder::new().stack_size(8192)`): num programa de prova com 18 actions, o laço
+  usou até 3,1 KB e o `begin`, até 4,4 KB, e a pilha de fábrica de uma thread no ESP-IDF é de 3 KB.
 - **Um `panic` dentro de uma função** encerra o programa: ele não atravessa o C.
 - **Não há `unsafe` no código da pessoa.** O gerado tem: um programa com `#![forbid(unsafe_code)]` usa `deny` no lugar.
 - **Precisa do Python 3.8 ou mais novo** na máquina que compila, sem nenhum pacote. A variável `PYTHON` diz qual, se não for o do
   `PATH`.
 - **O `name` do esquema** é o nome do módulo no programa, e por isso não pode ser palavra reservada do Rust.
 - **Sem o cargo no meio,** `devui schema gen casa.json --rust casa.rs` grava o mesmo arquivo, e com `--check` diz se ele está em dia.
+
+### A página e o `casa.js`
+
+A página importa o `casa.js`, gerado do mesmo `casa.json`. Com a página numa pasta `web/`, uma linha a mais no `build.rs` o gera, com os tipos dele
+(`casa.d.ts`), e empacota a pasta para ir no firmware:
+
+```rust
+devui_build::page("casa.json", "web"); // grava web/casa.js e web/casa.d.ts: ponha os dois no .gitignore
+```
+
+```rust
+static PAGINA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bundle/bundle.dvu"));
+static MANIFESTO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bundle/bundle.manifest.json"));
+
+let mut thing = casa::begin(devui::Config {
+    bundle: Some((PAGINA, MANIFESTO)),
+    project_key: Some(c"pk_..."), // sem produto, tire esta linha
+    ..Default::default()
+})?;
+```
+
+Um arquivo da pasta que tenha o nome de um gerado e não seja do SDK para a compilação, em vez de ser apagado. Quem publica a página só pelo portal não
+precisa desta linha: gera o `casa.js` com `devui schema gen casa.json --js web/casa.js --ts web/casa.d.ts`.
 
 ### As listas
 

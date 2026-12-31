@@ -1,4 +1,4 @@
-<!-- pt-BR: e796774c23a0d797 -->
+<!-- pt-BR: aef56af3a3b2b37b -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # What changed
 
@@ -8,6 +8,34 @@ raise the number: its entry stays under "Not versioned yet", in "Documentation",
 board sends the version in the `HELLO`, and the portal shows it in the device's health. Each version says the version of
 the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and from now on it only grows by additions
 ([Compatibility](compatibilidade.md)).
+
+## 1.34.0 (30/12/2026), protocol 1.2
+
+- **Whoever uses Rust on ESP-IDF with 1.33.0 needs to update.** With the default configuration, the board did not connect: the release build, which is the normal one,
+  refused `casa::begin(c"pk_...")` and `devui::start` with `NotSupported`. Now `Config::default()` goes to the right address, as in C. The defect
+  is in the earlier versions too. Whoever already wrote the `host` in the program was not affected.
+  - **Check your `build.rs`:** the line `embuild::espidf::sysenv::output();` was missing from the guide, and without it the build fails at the end. It needs
+    `embuild` in `[build-dependencies]` ([the guide, corrected, in Portuguese](../bindings/rust/README.md)).
+  - **An example ready to flash:** the [house in Rust](../examples/casa-rust/README.md) (in Portuguese), with its page. It builds for the ESP32, the ESP32-S3, the C3, the C6 and the P4; it was proven
+    on a board with an ESP32-S3.
+  - **The page comes out of the build too:** `devui_build::page("casa.json", "web")`, in `build.rs`, generates `casa.js` and packs the page for the firmware.
+  - **When the C of the SDK is left out of the build,** the build stops and says what to check.
+  - **To use `thing` in another thread,** give it a stack of 8 KB: ESP-IDF's default of 3 KB is not enough.
+- **A program that sends without a pause no longer delays the requests.** With a `devui_send` at every turn of the loop, the board took long to read what came from
+  the page: on an ESP32-S3, a request waited up to 5.6 s. Now, with the same messages, it waits up to 0.1 s. This is for the ESP32 family, on ESP-IDF, on Arduino and
+  in Rust, and for the computer. The order of the messages is the same, and nothing changes in your code.
+- **Passwords no longer stay in the SDK's memory.** When an action of the [schema](esquema.md) receives a password, the SDK already erased the message after its use, but copies could
+  remain in the connection's memory and in discarded messages. Now they are erased too: on the ESP8266, on the ESP32 family and on the computer, with
+  OpenSSL 3, the one in the ready packages. A copy your program keeps is still up to it.
+- **ESP8266: the RAM account of the [schema](esquema.md) showed 48 B too little,** in `home.h` and in `schema gen`. Now it shows the right number; the real use did not change.
+- **Direct channel, on Linux: a large message no longer arrives scrambled.** In rare cases, with the machine behind, the page sent more than about 16 KB right at the opening and the program received the message
+  with the right size and its content swapped, with no error. Two small messages in a row could also change places. This is for programs in C, C++ and Rust that use the direct channel, since the first version with it.
+  Boards and Windows were not affected.
+- **SDK for computers:** building the repository in Release with Ubuntu's gcc no longer stops at a false warning of the compiler.
+
+### Documentation
+
+- **Send when the value changes,** not at every turn of the loop: the advice is in the guides for [Arduino](arduino.md) and for the [computer](sdk-de-computador.md), with the reason.
 
 ## 1.33.0 (30/12/2026), protocol 1.2
 

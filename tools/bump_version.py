@@ -13,6 +13,9 @@
   --date; the protocol is the newest version's, or the history's, unless --protocol), and refuses to raise without them.
   The entries of a delivery of documentation only ("### Documentação" / "### Documentation" inside that section) go
   with the version too, but alone they do not raise it: refused (decision of 11/11).
+- Before it, the whole ctest; and, when that was on Windows, `wsl python3 tests/test_devui_build.py`, the tests of
+  devui_add_schema that are skipped there (README.md, Tests). And `python tests/test_devui_thing.py Small` on a machine with
+  the compiler of the ESP8266 (xtensa-lx106-elf-g++ 10 or newer): without it the ctest skips devui_thing_esp8266.
 - Writes devui_version.h and every copy of tools/check_version.py's PLACES (the manifests of the ESP-IDF component and of
   the two Arduino libraries, the CLI, the Rust crates and their locks, the measurement script of the T7.14), and the
   mark of the Rust binding (bindings/rust/devui/src/sys.rs): only devui_version.h changes, so the generator's output
@@ -21,8 +24,9 @@
 - Updates the pt-BR mark of docs/en/changelog.md when it was up to date with the pt-BR text.
 - Ends running tools/check_version.py and then tools/lock_hashes.py with the IDF's python (T45.5 of the OTA): the
   manifest_hash of every examples/*/dependencies.lock.*, which the SDK's own manifest changes at every version. Without
-  the IDF's python (DEVUI_IDF_PYTHON, the IDF_PYTHON_ENV_PATH of export.sh, or ~/.espressif/python_env/idf*), the
-  version is written but the script fails, saying the locks were not refreshed. Nothing is written when a check before
+  one that has the build's idf-component-manager (tools/lock_hashes.py, MANAGER), of DEVUI_IDF_PYTHON, the
+  IDF_PYTHON_ENV_PATH of export.sh or ~/.espressif/python_env/idf*, the version is written but the script fails, saying
+  the locks were not refreshed. Nothing is written when a check before
   the change fails.
 
 No git tag (decision 5 of P86): the version's commit is found by the history of devui_version.h or by the changelog."""
@@ -167,15 +171,36 @@ def bump(root, how, date=None, protocol=None, release=False):
     return new
 
 
+def manager_of(py):
+    """The version of the idf-component-manager of that python; None without one."""
+    try:
+        r = subprocess.run([py, "-c", "from importlib.metadata import version; print(version('idf-component-manager'))"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
 def idf_python():
-    """The python of an IDF env, the one with the idf_component_manager: DEVUI_IDF_PYTHON, the env of export.sh
-    (IDF_PYTHON_ENV_PATH), or the newest ~/.espressif/python_env/idf*; None without one."""
+    """(python, why not): the first with the idf-component-manager of the build (MANAGER; another version writes other
+    hashes) among DEVUI_IDF_PYTHON, the env of export.sh (IDF_PYTHON_ENV_PATH) and ~/.espressif/python_env/idf*, the
+    newest first. Without one, None and the reason, with what each of them has."""
+    from lock_hashes import MANAGER  # here: a root with no locks may not have that file
     cands = [os.environ["DEVUI_IDF_PYTHON"]] if os.environ.get("DEVUI_IDF_PYTHON") else []
     envs = [os.environ["IDF_PYTHON_ENV_PATH"]] if os.environ.get("IDF_PYTHON_ENV_PATH") else []
     envs += sorted(glob.glob(os.path.join(os.path.expanduser("~"), ".espressif", "python_env", "idf*")), reverse=True)
     for e in envs:
         cands += [os.path.join(e, "Scripts", "python.exe"), os.path.join(e, "bin", "python")]
-    return next((c for c in cands if os.path.isfile(c)), None)
+    seen = []
+    for c in dict.fromkeys(cands):
+        if os.path.isfile(c):
+            have = manager_of(c)
+            if have == MANAGER:
+                return c, ""
+            seen.append(f"{c}: {have or 'nenhum'}")
+    return None, (f"sem um python com o idf-component-manager {MANAGER}, o do build do IDF 5.5.5 ("
+                  + ("; ".join(seen) or "nenhum em DEVUI_IDF_PYTHON nem em ~/.espressif/python_env/idf*")
+                  + f"). Num venv à parte: pip install idf-component-manager=={MANAGER}, e DEVUI_IDF_PYTHON=<o python dele>")
 
 
 def refresh_locks(root):
@@ -184,10 +209,9 @@ def refresh_locks(root):
     ex = os.path.join(root, "examples")
     if not glob.glob(os.path.join(ex, "*", "dependencies.lock.*")):
         return True, "sem dependencies.lock nos exemplos"
-    py = idf_python()
+    py, why = idf_python()
     if py is None:
-        return False, ("os dependencies.lock dos exemplos NÃO foram refeitos: sem o python do IDF (DEVUI_IDF_PYTHON); "
-                       "rode <python do IDF> tools/lock_hashes.py")
+        return False, f"os dependencies.lock dos exemplos NÃO foram refeitos: {why}; depois, <esse python> tools/lock_hashes.py"
     r = subprocess.run([py, os.path.join(root, "tools", "lock_hashes.py"), "--root", root], capture_output=True,
                        text=True, encoding="utf-8", errors="replace")
     return r.returncode == 0, (r.stdout + r.stderr).strip()

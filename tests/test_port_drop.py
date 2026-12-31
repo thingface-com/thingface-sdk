@@ -23,7 +23,7 @@ from test_port_events import PORT, block  # noqa: E402
 
 CC = os.environ.get("CC") or shutil.which("gcc") or shutil.which("clang")
 CC = None if CC and re.fullmatch(r"cl(\.exe)?", os.path.basename(CC), re.I) else CC
-FUNCTIONS = ("closer_done", "stop_owed_check", "client_free", "closer_task", "cur_out", "closer_start", "drop_ws", "silent_turn",
+FUNCTIONS = ("devui_esp_msg_free", "closer_done", "stop_owed_check", "client_free", "closer_task", "cur_out", "closer_start", "drop_ws", "silent_turn",
              "drop_silent", "watch_ws")
 
 BEFORE = r"""
@@ -65,6 +65,10 @@ static void (give)(void *p)
     }
 #define free give
 }
+/* with a schema, what a message half arrived had is zeroed before it goes */
+static int wiped;
+static void wipe(const uint8_t *p, size_t n) { (void)p; wiped += (int)n; }
+static void (*s_wipe)(const uint8_t *data, size_t len);
 static int64_t esp_timer_get_time(void) { return clock_us; }
 static bool wdt_pause(void) { return true; }
 static void wdt_resume(bool on) { (void)on; }
@@ -143,6 +147,7 @@ static client_t *connect_(bool stuck)
     c->h = take(sizeof *c->h);
     c->h->stuck = stuck;
     c->ws = take(4), c->ssl = take(4), c->rx = take(100), c->frag = take(100);
+    c->rx_len = 60, c->frag_len = 40;
     c->roots = 1, taken++;
     CHECK(s.cur == NULL);
     s.cur = c;
@@ -232,6 +237,13 @@ int main(void)
     CHECK(s.cur == NULL && taken == ONE);
     run_tasks();
     CHECK(taken == 0 && s.closers == 0 && closed == 1 && notified == 1);
+    CHECK(wiped == 0); /* no schema */
+    s_wipe = wipe;
+    (void)connect_(false);
+    drop_ws(1000);
+    run_tasks();
+    CHECK(taken == 0 && wiped == 100);
+    s_wipe = NULL;
     drop_ws(0);
     drop_silent();
     CHECK(n_tasks == 0 && s.closers == 0);
@@ -253,7 +265,7 @@ def program(src):
     parts = [m[0], "static struct { client_t *cur, *silent; uint8_t closers; bool stop_owed, running, close_pending;"
                    " int64_t stop_at, silent_at, last_event_ms; uint32_t silence_ms, reported_gen, gen; int status; void *conn; } s;\n"]
     for name in FUNCTIONS:
-        f = re.search(r"^static [\w ]+\*?%s\([^;{]*\)\s*\{" % name, src, re.M)
+        f = re.search(r"^(?:static )?[\w ]+\*?%s\([^;{]*\)\s*\{" % name, src, re.M)
         parts.append(src[f.start():block(src, f.start())[1] + 1] + "\n")
     at = src.index("if (s.running) {", src.index("case EV_STOP:", src.index("static void handle(")))
     parts.append("static void stop(void)\n{\n" + src[at:block(src, at)[1] + 1] + "\n}\n")
@@ -289,7 +301,8 @@ class Drop(unittest.TestCase):
         for old, new, where in (
                 ("    drop_silent();\n    report", "    s.cur = NULL;\n    report", "muda"),  # 1.32.2: abandoned
                 ("    drop_silent();\n    report", "    drop_ws(0);\n    report", "sem memoria para a tarefa, travada"),
-                ("    free(c->frag);\n    free(c);", "    free(c);", "muda"),
+                ("    devui_esp_msg_free(c->frag, c->frag_len);\n    free(c);", "    free(c);", "muda"),
+                ("    devui_esp_msg_free(c->frag, c->frag_len);\n    free(c);", "    free(c->frag);\n    free(c);", "uma queda comum"),
                 ("*next = c->next; /*", "*next = NULL; /*", "sem memoria para a tarefa, travada"),
                 ("            s.silent_at = esp_timer_get_time() + 1000000;\n", "", "sem memoria para a tarefa, travada")):
             with self.subTest(new):

@@ -129,7 +129,7 @@ def main():
                     x = da_nuvem()
                     x = ws(2, estraga(x) if R.randrange(2) else x)
                     with c.lock:
-                        c.s.sendall(estraga(x) if R.randrange(12) == 0 else x)
+                        c.escreve(estraga(x) if R.randrange(12) == 0 else x)
                     feitos[2] += 1
                 if R.randrange(4) == 0:
                     c.derruba()

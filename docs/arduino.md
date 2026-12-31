@@ -90,6 +90,10 @@ O método é o nome da função C **sem o prefixo `devui_`, em camelCase**: `dev
 | `getPrefs(&prefs)` | `devui_get_prefs` | o fuso e o idioma da conta dona ([Preferências da conta](preferencias.md)) |
 | `deviceId()` | `devui_device_id` | o `device_id` em base32, depois do `begin` |
 
+**Mande quando o valor mudar.** Um `DevUI.send` a cada volta do `loop()` enche a fila de saída: o `send` e o `reply` passam a
+responder `ESP_ERR_NO_MEM`, e a página recebe valores repetidos. Guarde o último valor enviado e compare antes de mandar; para um
+sensor que muda o tempo todo, mande de tempos em tempos, com o `millis()`.
+
 Os tipos, os eventos e as constantes são os mesmos do C (`devui_msg_t`, `devui_event_t`, `DEVUI_EV_*`,
 `DEVUI_DB_*`...): o `DevUI.h` inclui o `devui.h`.
 

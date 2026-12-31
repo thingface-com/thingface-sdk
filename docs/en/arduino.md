@@ -1,4 +1,4 @@
-<!-- pt-BR: ec40280d6c315e16 -->
+<!-- pt-BR: 269802aa64b461d0 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The Arduino library
 
@@ -90,6 +90,10 @@ The method is the C function's name **without the `devui_` prefix, in camelCase*
 | `vaultEnroll(open)` | `devui_vault_enroll` | opens or closes the enrollment in the vault |
 | `getPrefs(&prefs)` | `devui_get_prefs` | the owner account's time zone and language ([The account's preferences](preferencias.md)) |
 | `deviceId()` | `devui_device_id` | the `device_id` in base32, after `begin` |
+
+**Send when the value changes.** A `DevUI.send` at every turn of `loop()` fills the send queue: `send` and `reply` start to answer
+`ESP_ERR_NO_MEM`, and the page gets the same values over and over. Keep the last value you sent and compare before sending; for a
+sensor that changes all the time, send at intervals, with `millis()`.
 
 The types, the events and the constants are the same as C's (`devui_msg_t`, `devui_event_t`, `DEVUI_EV_*`,
 `DEVUI_DB_*`...): `DevUI.h` includes `devui.h`.

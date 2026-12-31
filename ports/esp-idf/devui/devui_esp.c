@@ -195,6 +195,7 @@ static struct {
  * ends the connection, never a silent loss */
 #define DEVUI_ESP_NET_QUEUE (DEVUI_ESP_SESSIONS * (DEVUI_ESP_SESSION_WINDOW / DEVUI_MIN_FRAME_COST) + 16u)
 #define DEVUI_ESP_APP_QUEUE 16u /* devui_send, devui_reply, start and stop */
+#define DEVUI_ESP_NET_TURN_MS 50 /* the network's events in a row, before the turn's own work (devui_conn_tick) */
 #define DEVUI_ESP_MAX_SESSIONS 16u
 /* every session the core opens has its slot in s.sessions: a session missing there is one devui_session_close forgot */
 _Static_assert(DEVUI_ESP_SESSIONS <= DEVUI_ESP_MAX_SESSIONS, "s.sessions holds every session announced");
@@ -289,6 +290,7 @@ typedef struct client {
     mbedtls_x509_crt roots;
     uint32_t gen;
     uint8_t *rx;
+    size_t rx_len;
     uint8_t *frag;   /* a message in WebSocket fragments (FIN = 0, then continuations), joined until FIN (F1 T2.5) */
     size_t frag_len;
     uint16_t close_code;        /* sent by the closer task; 0 = just destroy */
@@ -684,12 +686,28 @@ static devui_cb_group_t s_cbs = {.sync = {.lock = cb_lock, .unlock = cb_unlock, 
 static devui_cb_slot_t s_on_msg; /* void (*)(const devui_msg_t *, void *) */
 static devui_cb_slot_t s_on_ev;  /* void (*)(const devui_event_t *, void *) */
 
+/* With a schema of format 2 (devui_thing_begin, before the first connection), devui_conn_thing_wipe; NULL without one. A request
+ * may carry a password, and what held a copy of it is zeroed. The message itself, e.buf, is the core's to zero, once it gets
+ * there. */
+static void (*s_wipe)(const uint8_t *data, size_t len);
+
+/* What came from a page, whole or in part, goes back to the heap, served or not. len is what was asked of the heap, never
+ * heap_caps_get_allocated_size: with the heap's poisoning it counts the guard after the bytes, and zeroing that one is a
+ * corrupt heap (seen on an ESP32-S3, 30/12/2026). */
+void devui_esp_msg_free(uint8_t *buf, size_t len)
+{
+    if (s_wipe != NULL && buf != NULL) {
+        s_wipe(buf, len);
+    }
+    free(buf);
+}
+
 /* From the WebSocket task or the event loop, never blocking. An event that does not fit is not dropped in silence:
  * the attempt it belongs to is marked, and the SDK's task ends it, so no message is ever delivered with a hole. */
 static void post(const ev_t *e)
 {
     if (s.q_net == NULL || xQueueSend(s.q_net, e, 0) != pdTRUE) {
-        free(e->buf);
+        devui_esp_msg_free(e->buf, e->len);
         if (e->gen != 0) {
             s.lost_gen = e->gen;
         }
@@ -737,9 +755,6 @@ static void nodelay(const client_t *c)
 #endif
 }
 
-/* With a schema of format 2 (devui_thing_begin, before the first connection), devui_conn_thing_wipe; NULL without one. A request
- * may carry a password, and what held a copy of it is zeroed. The message itself, e.buf, is the core's to zero. */
-static void (*s_wipe)(const uint8_t *data, size_t len);
 /* The code of EV_PAIR_ASK is the one going: a devui_pair_begin of the program's own then has it already, told by its event, and
  * another one would wait a minute for the cloud to take it. */
 static bool s_pair_asked;
@@ -756,7 +771,7 @@ static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
         return; /* ping, pong and close are the client's */
     }
     if (d->payload_offset == 0) {
-        free(c->rx);
+        devui_esp_msg_free(c->rx, c->rx_len);
         c->rx = NULL;
         if (d->payload_len < 0 || (size_t)d->payload_len > DEVUI_ESP_MAX_FRAME) {
             e.kind = EV_OVERSIZE; /* above our MAX_RX_FRAME (spec §7.4) */
@@ -768,6 +783,7 @@ static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
             s.lost_gen = c->gen;
             return;
         }
+        c->rx_len = (size_t)d->payload_len;
     }
     if (c->rx == NULL || d->data_len < 0 || d->payload_len < 0 ||
         (size_t)d->payload_offset + (size_t)d->data_len > (size_t)d->payload_len) {
@@ -792,7 +808,7 @@ static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
     }
     /* a fragment: joined to the ones before, within the same limit as a whole frame */
     if (c->frag_len + (size_t)d->payload_len > DEVUI_ESP_MAX_FRAME) {
-        free(c->frag);
+        devui_esp_msg_free(c->frag, c->frag_len);
         c->frag = NULL;
         c->frag_len = 0;
         e.kind = EV_OVERSIZE;
@@ -810,11 +826,8 @@ static void ws_data(client_t *c, const esp_websocket_event_data_t *d)
         memcpy(nb + c->frag_len, c->rx, (size_t)d->payload_len);
         c->frag = nb;
         c->frag_len += (size_t)d->payload_len;
-        if (s_wipe != NULL) {
-            s_wipe(c->rx, (size_t)d->payload_len);
-        }
     }
-    free(c->rx);
+    devui_esp_msg_free(c->rx, c->rx_len);
     c->rx = NULL;
     if (d->fin) {
         e.kind = EV_MSG;
@@ -1691,8 +1704,8 @@ static void client_free(client_t *c)
     esp_transport_destroy(c->ws); /* the client never destroys an ext_transport; the WebSocket's parent goes after it */
     esp_transport_destroy(c->ssl);
     mbedtls_x509_crt_free(&c->roots); /* already emptied by the IDF after a handshake: then a no-op */
-    free(c->rx);
-    free(c->frag);
+    devui_esp_msg_free(c->rx, c->rx_len);
+    devui_esp_msg_free(c->frag, c->frag_len);
     free(c);
 }
 
@@ -3783,7 +3796,11 @@ static void handle(ev_t *e, uint32_t conn)
     default:
         break;
     }
-    free(e->buf);
+    if (e->kind == EV_MSG) { /* of a connection that ended too */
+        devui_esp_msg_free(e->buf, e->len);
+    } else {
+        free(e->buf);
+    }
     wdt_feed(); /* one event done: the next one starts the watchdog's time again */
 }
 
@@ -3811,12 +3828,15 @@ void devui_test_stall_ws(void)
 }
 #endif
 
+/* What the app had queued when this begins, never more than the queue holds: an app that sends without a pause fills it again
+ * behind each message, and must not hold the task. The rest goes at the next one, in the same order. */
 static void drain_app(void)
 {
     app_ev_t a;
     bool ready;
+    UBaseType_t n = uxQueueMessagesWaiting(s.q_app);
     reset_turn(); /* asked by a callback of the network event just handled */
-    while (xQueueReceive(s.q_app, &a, 0) == pdTRUE) {
+    while (n-- > 0 && xQueueReceive(s.q_app, &a, 0) == pdTRUE) {
         handle(&a.e, a.conn);
         reset_turn();
     }
@@ -3845,12 +3865,15 @@ static void task(void *arg)
     ESP_LOGI(TAG, "pilha da task do SDK em %s (%p, %u B)", mem_name(stack), stack, (unsigned)DEVUI_ESP_STACK);
     for (;;) {
         wdt_follow();
-        /* the network first, as much as is waiting (bounded): one event per turn let 40 msg/s overflow the queue on
-         * the test setup (13/10); then the app's sends */
-        if (xQueueReceive(s.q_net, &e, pdMS_TO_TICKS(20)) == pdTRUE) {
+        /* the network first, as much as is waiting (bounded, in number and in time: with an app that sends without a pause,
+         * each event brings a queue of sends behind it): one event per turn let 40 msg/s overflow the queue on the test
+         * setup (13/10); then the app's sends. With some left from the last turn, no wait */
+        if (xQueueReceive(s.q_net, &e, uxQueueMessagesWaiting(s.q_app) > 0 ? 0 : pdMS_TO_TICKS(20)) == pdTRUE) {
+            int64_t end = esp_timer_get_time() + DEVUI_ESP_NET_TURN_MS * 1000;
             handle(&e, 0);
             drain_app(); /* each message may make the app send: its queue (16) must not fill behind a burst */
-            for (n = 0; n < (int)DEVUI_ESP_NET_QUEUE && xQueueReceive(s.q_net, &e, 0) == pdTRUE; n++) {
+            for (n = 0; n < (int)DEVUI_ESP_NET_QUEUE && esp_timer_get_time() < end &&
+                        xQueueReceive(s.q_net, &e, 0) == pdTRUE; n++) {
                 handle(&e, 0);
                 drain_app();
             }

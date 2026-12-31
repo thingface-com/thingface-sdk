@@ -311,6 +311,10 @@ class ResetOrder(unittest.TestCase):
             src = strip_comments(f.read())
         self.in_order(self.body(src, "devui_factory_reset"), "== s.task", "return reset_ask()", "call_task(EV_RESET)")
         self.assertRegex(self.body(src, "drain_app"), r"^[^{}]*reset_turn\(\);[^{}]*while[^{}]*\{[^{}]*handle\([^{}]*reset_turn\(\);")
+        # an app that sends without a pause fills the queue again behind each message: only what was there when it began, and the
+        # network's events in a row end in time for the tick
+        self.assertRegex(self.body(src, "drain_app"), r"n = uxQueueMessagesWaiting\(s\.q_app\);[^{}]*while \(n-- > 0 && ")
+        self.assertRegex(self.body(src, "task"), r"for \(n = 0; [^{}]*esp_timer_get_time\(\) < end &&[^{}]*\{\s*handle\(&e, 0\);\s*drain_app\(\);")
         self.in_order(self.body(src, "task"), "devui_conn_tick(", "report_closed(0)", "reset_turn()", "wdt_feed()")
         with open(self.ESP8266, encoding="utf-8") as f:
             src = strip_comments(f.read())

@@ -17,7 +17,8 @@ examples/banco (IDF 5.5.5, the manager 2.5.2): the same hash. The hash is the sa
 
 Without --check, rewrites the manifest_hash line of each lock that differs (nothing else in the file) and says how
 many; with --check, only lists them, exit 1. Needs the idf_component_manager of the IDF's python env
-(~/.espressif/python_env/idf5.5_*/); tools/bump_version.py finds it and runs this script at the end of a bump."""
+(~/.espressif/python_env/idf5.5_*/), in the version MANAGER; tools/bump_version.py finds one that has it and runs this
+script at the end of a bump."""
 
 import argparse
 import os
@@ -74,6 +75,7 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="só confere: lista os locks com o hash diferente, saída 1")
     ap.add_argument("--root", default=ROOT, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    sys.stdout.reconfigure(encoding="utf-8")  # on Windows a pipe is cp1252, and who reads this expects UTF-8
     try:
         import idf_component_manager  # noqa: F401
         from importlib.metadata import version

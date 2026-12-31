@@ -60,6 +60,7 @@ struct Conn {
     std::map<int, In> in;
     std::map<int, uint32_t> got, told;
     std::map<int, uint32_t> next;
+    std::atomic<bool> answered{false}, told_open{false};
 };
 static std::map<string, std::shared_ptr<Conn>> conns; // "1" live, "2" transfers
 static std::recursive_mutex cm;
@@ -88,6 +89,19 @@ static void message(Conn &k, int id, uint8_t flags, uint32_t mid, const string &
         put(k, id, 1, uint8_t(flags | (at == 0 ? 2 : 0) | (at + n < p.size() ? 1 : 0)), mid, x);
         at += n;
     } while (at < p.size());
+}
+/* Open for the test: the ping answered, and every stream open too. The library opens them one at a time, in the order of a hash
+ * table (with the libstdc++, the control before 0 and 1): a "manda" on one still closed is refused, and the message never goes. */
+static void opened(Conn &k, const string &kind)
+{
+    for (auto &d : k.dc) {
+        if (!d.second->isOpen()) {
+            return;
+        }
+    }
+    if (k.answered && !k.told_open.exchange(true)) {
+        out("aberta " + kind);
+    }
 }
 static void offer(const string &kind, const string &ice)
 {
@@ -124,6 +138,9 @@ static void offer(const string &kind, const string &ice)
                     put(*c, 100, 5, 0, 0, string(8, '\7')); // open once this one is answered: our hello arrived (§13p.6)
                 }
             }
+            if (c) {
+                opened(*c, kind);
+            }
         });
         d->onMessage([w, id, kind](rtc::message_variant m) {
             auto c = w.lock();
@@ -143,7 +160,8 @@ static void offer(const string &kind, const string &ice)
                 if (h[0] == 5) {
                     put(*c, 100, 6, 0, 0, p);
                 } else if (h[0] == 6 && p == string(8, '\7')) {
-                    out("aberta " + kind);
+                    c->answered = true;
+                    opened(*c, kind);
                 } else if (h[0] != 7 && h[0] != 6) {
                     out("controle " + kind + " " + std::to_string(h[0]) + " " + hex(p));
                 }

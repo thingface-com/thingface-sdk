@@ -353,19 +353,25 @@ static uint8_t *image(const devui_contract_engine_t *e)
     return (uint8_t *)e->c->work;
 }
 
+/* p + n, by its address: a schema with nothing on the screen has no memory (work NULL), and C does not define NULL + 0. */
+static uint8_t *past(uint8_t *p, size_t n)
+{
+    return (uint8_t *)((uintptr_t)p + n);
+}
+
 static uint8_t *base(const devui_contract_engine_t *e)
 {
-    return image(e) + e->image_size;
+    return past(image(e), e->image_size);
 }
 
 static uint8_t *dirty(const devui_contract_engine_t *e)
 {
-    return base(e) + e->image_size;
+    return past(base(e), e->image_size);
 }
 
 static uint8_t *record(const devui_contract_engine_t *e)
 {
-    return dirty(e) + (e->screen_fields + 7u) / 8u;
+    return past(dirty(e), (e->screen_fields + 7u) / 8u);
 }
 
 /* Of format 2: its contract is the first member of what the generator writes (devui_thing_contract_t). */

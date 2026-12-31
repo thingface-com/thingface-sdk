@@ -1,0 +1,39 @@
+[package]
+name = "casa-rust"
+version = "1.0.0" # the version of the firmware that the portal shows
+edition = "2021"
+rust-version = "1.82"
+publish = false
+description = "ThingFace SDK: the house of the schema's guide in Rust, on ESP-IDF"
+license = "Apache-2.0"
+
+[workspace]
+
+[[bin]]
+name = "casa-rust"
+harness = false # no test harness on the chip
+
+[lints.rust]
+# the cfgs of the chip, which esp-idf-sys gives (build.rs: embuild's sysenv)
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(esp32p4)', 'cfg(esp32c3)', 'cfg(esp32c6)'] }
+
+[profile.release]
+opt-level = "s"
+
+[dependencies]
+devui = { path = "../../bindings/rust/devui" }
+esp-idf-svc = "=0.53.0"
+log = "=0.4.29"
+
+[build-dependencies]
+devui-build = { path = "../../bindings/rust/devui-build" }
+embuild = "=0.33.5"
+
+[package.metadata.esp-idf-sys]
+esp_idf_version = "v5.5.5" # the IDF of the C examples
+esp_idf_tools_install_dir = "global"
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"] # and sdkconfig.defaults.<chip> beside it, by the ESP-IDF
+
+# The P4's Wi-Fi (ESP-Hosted and esp_wifi_remote, only on that target): an empty component with the manifest.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/p4_hosted"]

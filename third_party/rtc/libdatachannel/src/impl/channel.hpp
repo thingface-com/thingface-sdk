@@ -45,6 +45,7 @@ struct Channel {
 
 protected:
 	std::atomic<bool> mOpenTriggered = false;
+	std::recursive_mutex mFlushMutex; // ThingFace: see flushPendingMessages
 };
 
 } // namespace rtc::impl

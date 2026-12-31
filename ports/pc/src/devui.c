@@ -47,6 +47,8 @@
 #define SESSION_WINDOW 131072u   /* what the cloud may have on its way to one session */
 #define SESSIONS DEVUI_RX_MAX_SESSIONS
 #define TICK_MS 50               /* the core's own granularity (DEVUI_CREDIT_FLUSH_MS) */
+#define SERVE_MAX 16u            /* what the program queued, at a time: then the network again */
+#define NET_TURN_MS 20u          /* the network and the queue in a row, before the turn's own work (devui_conn_tick) */
 #define SILENCE_MS 45000u        /* until the HELLO_ACK says the ping's interval */
 #define ASK_WAIT_MS 2000u
 #define CALL_WAIT_MS 14500u      /* devui_pair_begin and _confirm: a send stuck (10 s), and a callback */
@@ -1895,9 +1897,36 @@ static void finish(void)
     os_mutex_unlock(s.mu);
 }
 
+/* What the program had queued when this begins, SERVE_MAX at most: a program that never stops sending must not hold the
+ * thread. True when something is left. */
+static bool serve(void)
+{
+    size_t n = 0;
+    const node_t *q;
+    node_t *one;
+    bool left;
+    os_mutex_lock(s.mu);
+    for (q = s.head; q != NULL && n < SERVE_MAX; q = q->next) {
+        n++;
+    }
+    os_mutex_unlock(s.mu);
+    while (n-- > 0 && !stopping() && (one = pop()) != NULL) {
+        run(one);
+    }
+    os_mutex_lock(s.mu);
+    left = s.head != NULL;
+    os_mutex_unlock(s.mu);
+    return left;
+}
+
+static bool wire_waits(void)
+{
+    return s.wire != NULL && s.wire_open_told && !s.close_pending && wire_ready(s.wire);
+}
+
 static void thread_main(void *arg)
 {
-    bool reset;
+    bool reset, left = false;
     (void)arg;
     os_mutex_lock(s.mu);
     s.self = os_thread_self();
@@ -1909,16 +1938,15 @@ static void thread_main(void *arg)
     devui_conn_start(s.conn, DEVUI_START_DELIBERATE);
     while (!stopping()) {
         os_wait_t w[2 + PAGE_WAITS];
-        size_t n_page;
-        bool now_ready = s.wire != NULL && s.wire_open_told && wire_ready(s.wire);
-        node_t *n;
-        size_t i;
+        size_t n_page, i;
+        bool now_ready = wire_waits();
+        uint64_t end;
         w[0].sock = s.wake.rd;
         w[0].want = OS_READ;
         w[1].sock = s.wire != NULL && s.wire_open_told ? wire_sock(s.wire) : OS_NO_SOCK;
         w[1].want = OS_READ;
         n_page = page_waits(w + 2);
-        if (os_wait(w, 2 + n_page, now_ready ? 0 : TICK_MS) < 0) {
+        if (os_wait(w, 2 + n_page, now_ready || left ? 0 : TICK_MS) < 0) {
             os_sleep_ms(TICK_MS);
         }
         if (w[0].got != 0) {
@@ -1931,8 +1959,11 @@ static void thread_main(void *arg)
             wire_step();
         }
         page_step(w + 2, n_page);
-        while (!stopping() && (n = pop()) != NULL) {
-            run(n);
+        end = os_mono_ms() + NET_TURN_MS;
+        left = serve();
+        while (!stopping() && wire_waits() && os_mono_ms() < end) { /* a message may make the program send: in turns */
+            wire_step();
+            left = serve();
         }
         if (stopping()) {
             break;

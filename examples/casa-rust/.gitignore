@@ -1,0 +1,8 @@
+target/
+.embuild/
+local.env
+*.pem
+sdkconfig
+# generated from casa.json by the build
+web/casa.js
+web/casa.d.ts

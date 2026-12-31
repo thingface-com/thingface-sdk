@@ -78,10 +78,10 @@ class Programa:
 
     def espera(self, inicio, timeout=25, sem=()):
         """The next line that starts so; the ones before it go."""
-        fim = time.time() + timeout
+        fim = time.monotonic() + timeout
         while True:
             try:
-                l = self.linhas.get(timeout=max(0.01, fim - time.time()))
+                l = self.linhas.get(timeout=max(0.01, fim - time.monotonic()))
             except queue.Empty:
                 raise AssertionError(f"não veio {inicio!r}; saída: {self.tudo[-25:]}") from None
             if l is None:
@@ -95,8 +95,8 @@ class Programa:
         self.p.stdin.write(c.encode() + b"\n")
         self.p.stdin.flush()
         nome = "rc " + c.split(" ")[0] + " "
-        fim = time.time() + timeout
-        while time.time() < fim:
+        fim = time.monotonic() + timeout
+        while time.monotonic() < fim:
             for l in self.tudo[n:]:
                 if l.startswith(nome):
                     return l[len(nome):]
@@ -170,8 +170,8 @@ def basico(t):
     assert p.cmd("sessao 6") == E["NOT_FOUND"] and p.cmd("fechar-sessao 6") == E["NOT_FOUND"]
     assert p.cmd("iniciar") == E["STATE"]
     # the stop: the close frame reached the cloud, the folder is free, and the same device comes back
-    t0 = time.time()
-    assert p.cmd("parar") == "0" and time.time() - t0 < 3
+    t0 = time.monotonic()
+    assert p.cmd("parar") == "0" and time.monotonic() - t0 < 3
     assert c.fim.wait(3) and c.fechou == 1000, c.fechou
     p.espera("ev OFFLINE s=0 papel=0 r=6 c=0")
     assert p.cmd("parar") == E["STATE"] and p.cmd("estado") == "0" and p.cmd("enviar 0 x") == E["STATE"]
@@ -268,8 +268,8 @@ def silencio(t):
     p = t.programa(n)
     c = n.conexao()
     p.espera("ev ONLINE")
-    fim = time.time() + 20
-    while time.time() < fim and (c.pings < 6 and not c.fim.is_set()):
+    fim = time.monotonic() + 20
+    while time.monotonic() < fim and (c.pings < 6 and not c.fim.is_set()):
         time.sleep(0.05)
     assert c.pings >= 6 and not c.fim.is_set(), ("com resposta, a conexão fica", c.pings, c.fim.is_set())
     c.mudo = True
@@ -285,8 +285,8 @@ def identidade_copiada(t):
     n.conexao().fecha(4409)
     p.espera("ev OFFLINE s=0 papel=0 r=2 c=4409")
     p.espera("ev DUPLICATE")
-    t0 = time.time()
-    assert p.cmd("parar") == "0" and time.time() - t0 < 2, "a espera de 10 min não segura a parada"
+    t0 = time.monotonic()
+    assert p.cmd("parar") == "0" and time.monotonic() - t0 < 2, "a espera de 10 min não segura a parada"
 
 
 @cenario
@@ -296,13 +296,13 @@ def servidor_travado(t):
     p = t.programa(n)
     while n.tentativas == 0:
         time.sleep(0.05)
-    t0 = time.time()
+    t0 = time.monotonic()
     assert p.cmd("parear") == "0"
     p.espera("ev PAIR_CODE ")
-    assert time.time() - t0 < 1.5, time.time() - t0
+    assert time.monotonic() - t0 < 1.5, time.monotonic() - t0
     assert p.cmd("estado") == "1"
-    t0 = time.time()
-    assert p.cmd("parar") == "0" and time.time() - t0 < 1.5, time.time() - t0
+    t0 = time.monotonic()
+    assert p.cmd("parar") == "0" and time.monotonic() - t0 < 1.5, time.monotonic() - t0
     n.trava = None
     assert p.cmd("iniciar") == "0"
     n.conexao()
@@ -1159,7 +1159,7 @@ def abertura_em_pedacos(t):
     p.espera("ev ONLINE")
     assert n.tentativas == 1, "na primeira"
     with c.lock:
-        c.s.sendall(b"\x82\x7e")
+        c.escreve(b"\x82\x7e")
     time.sleep(0.3)
     p.cmd("gasto")
     time.sleep(2)
@@ -1175,8 +1175,8 @@ def quadro_antes_da_hora(t):
     n = t.nuvem()
     n.antes = b"\x82\x0a" + struct.pack("<BBHI", 0x20, 0, 1, 9) + b"xx"
     p = t.programa(n)
-    fim = time.time() + 8
-    while n.tentativas < 2 and time.time() < fim:
+    fim = time.monotonic() + 8
+    while n.tentativas < 2 and time.monotonic() < fim:
         time.sleep(0.02)
     n.antes = b""
     n.conexao(20)
@@ -1321,8 +1321,8 @@ def deposito_que_recusa(t):
     threading.Thread(target=nuvem_dos_arquivos, daemon=True).start()
     p.p.stdin.write(b"arquivo 5000000\n")
     p.p.stdin.flush()
-    fim = time.time() + 10
-    while dep.puts < 4 and time.time() < fim and p.p.poll() is None:
+    fim = time.monotonic() + 10
+    while dep.puts < 4 and time.monotonic() < fim and p.p.poll() is None:
         time.sleep(0.05)
     time.sleep(0.3)
     assert p.p.poll() is None, f"o programa terminou com {p.p.returncode}"
@@ -1369,8 +1369,8 @@ def pagina_sob_carga(t):
     # more connections than there is room for, none saying anything: whoever has something to say gets in
     mudas = [socket.create_connection(("127.0.0.1", porta), 5) for _ in range(40)]
     for _ in range(3):
-        t0 = time.time()
-        assert b.pede("GET", "/_devui/env")[0] == 200 and time.time() - t0 < 6
+        t0 = time.monotonic()
+        assert b.pede("GET", "/_devui/env")[0] == 200 and time.monotonic() - t0 < 6
     a.crua(9, b"oi")
     assert a.le() == (10, b"oi"), "a aba segue"
     for m in mudas:
@@ -1394,8 +1394,8 @@ def com_dono(t, n, *antes):
 
 def nada(c, tipos, segundos):
     """No frame of these types for so long."""
-    fim = time.time() + segundos
-    while time.time() < fim:
+    fim = time.monotonic() + segundos
+    while time.monotonic() < fim:
         try:
             q = c.quadros.get(timeout=0.05)
         except queue.Empty:
@@ -1478,9 +1478,9 @@ def contrato_e_historico(t):
     assert abs(xs[0][1] - time.time() * 1000) < 4000
     assert numeros(p)[1]["falta"] == 1 and p.cmd("descarregar 150") == E["TIMEOUT"]
     h.confirma(c, serie, xs[0][0], xs[0][0])
-    limite = time.time() + 3
+    limite = time.monotonic() + 3
     while numeros(p)[1]["falta"]:
-        assert time.time() < limite
+        assert time.monotonic() < limite
     assert p.cmd("descarregar 1000") == "0" and numeros(p)[1]["estado"] == 2
     # a drop, with samples made meanwhile: the next connection brings them in a block that starts again
     c.derruba()
@@ -1568,7 +1568,8 @@ def contrato_na_pagina_local(t):
     assert partes(a.quadro(0x20)[4])[0] & COMPLETO and not any(l.startswith("msg") for l in p.tudo)
     assert p.cmd("publicar 25 1") == "0"
     m = partes(a.quadro(0x20)[4])
-    assert m[2][2][:3] == b"\x81" + struct.pack("<h", 2500), m  # the temperature and the note
+    # the temperature and the note; the uptime (0x10) too when the system's clock jumped, for the driver takes it from there
+    assert m[2][2][0] & ~0x10 == 0x81 and m[2][2][1:3] == struct.pack("<h", 2500), m
     h.atende(c, 0.5)
     assert not h.telas, "as páginas locais não gastam a rede"
     # closed by the program, with no event: it stops counting, and the next one starts whole
@@ -1593,9 +1594,9 @@ def pede(c, sessao, p):
 
 def responde(c, i, timeout=5):
     """What the device sent until the answer to the request i, and that one: ([messages before], flags, bytes)."""
-    antes, fim = [], time.time() + timeout
+    antes, fim = [], time.monotonic() + timeout
     while True:
-        q = c.quadros.get(timeout=max(0.01, fim - time.time()))
+        q = c.quadros.get(timeout=max(0.01, fim - time.monotonic()))
         if q[0] == 0x20 and q[1] & 0x40 and q[3] == i:
             return antes, q[1], q[4]
         if q[0] in (0x20, PUBLISH, 0x7F):
@@ -1627,9 +1628,9 @@ def esquema(t):
         q = c.espera(PUBLISH, 5)
     # a change: published, and only then answered, well before the 2 s of the screen
     time.sleep(0.4)
-    t0 = time.time()
+    t0 = time.monotonic()
     antes, f, r = responde(c, pede(c, 5, b"\xe0" + MARCA + b"\1\x7d"))
-    assert (f, r) == (0x40, b"\xe2\0") and time.time() - t0 < 1, (f, r)
+    assert (f, r) == (0x40, b"\xe2\0") and time.monotonic() - t0 < 1, (f, r)
     assert [m[4][-1] for m in antes if m[0] == PUBLISH and not m[4][0] & BLOCO][-1:] == [125], antes
     p.espera("casa mudou 125")
     # what the board refuses, and what the program does
@@ -1668,7 +1669,7 @@ def esquema(t):
     assert (q[1], q[2], q[4]) == (0, 0, b"\xe3" + MARCA + b"\1\7\0"), q
     # the connection falls with a request in the queue: it is not done
     p.cmd("casa-ordem 4")
-    time.sleep(0.2)
+    time.sleep(0.4)  # the program's loop takes the order at its next turn, up to 200 ms away: before it, the request would be served
     pede(c, 5, b"\xe1" + MARCA + b"\1\x2a\0")
     time.sleep(0.2)
     c.derruba()
@@ -1705,10 +1706,10 @@ def sem_parar(t, publica, msgs):
     p.cmd("casa-ordem 17")
     p.espera("ordem 17 1")
     pedidos, demoras, telas, avisos, outros, amostras = {}, [], 0, 0, 0, 0
-    t0 = time.time()
-    while time.time() < t0 + 5:
-        if len(pedidos) < 6 and time.time() > t0 + 0.6 * len(pedidos) + 0.5:
-            pedidos[pede(c, 5, b"\xe0" + MARCA + b"\1" + bytes([len(pedidos) + 1]))] = time.time()
+    t0 = time.monotonic()
+    while time.monotonic() < t0 + 5:
+        if len(pedidos) < 6 and time.monotonic() > t0 + 0.6 * len(pedidos) + 0.5:
+            pedidos[pede(c, 5, b"\xe0" + MARCA + b"\1" + bytes([len(pedidos) + 1]))] = time.monotonic()
         try:
             q = c.quadros.get(timeout=0.02)
         except queue.Empty:
@@ -1717,7 +1718,7 @@ def sem_parar(t, publica, msgs):
         assert q[0] != 0x7F, q
         if q[0] == 0x20 and q[1] & 0x40:
             assert m == b"\xe2\0", q
-            demoras.append(time.time() - pedidos[q[3]])
+            demoras.append(time.monotonic() - pedidos[q[3]])
         elif q[0] == 0x20 and m[0] == 0xE3:
             avisos += m[5] == 1
             outros += m[5] == 0
@@ -1729,6 +1730,7 @@ def sem_parar(t, publica, msgs):
             telas += m[0] & 9 == 1
     p.cmd("casa-ordem 10")
     foram = [int(x) for x in re.findall(r"\d+", p.espera("foram ", 10))]
+    assert not c.fim.is_set(), "a conexão caiu no meio, e o que se conta aqui é de uma só"
     vieram = (telas, len(demoras), max(demoras, default=9), avisos, outros, amostras, foram)
     # 1 s, and not 310 ms: a machine with everything else of this file at the same time. It was 1.5 s, or never
     assert telas >= 5 and len(demoras) == 6 and max(demoras) < 1, vieram
@@ -1862,6 +1864,8 @@ def na_memoria(p, *agulhas):
                 faixa, direitos = linha.split()[:2]
                 if "r" in direitos and "[v" not in linha:
                     de, ate = (int(x, 16) for x in faixa.split("-"))
+                    if ate - de > 1 << 32:
+                        continue  # the shadow of the AddressSanitizer: terabytes, and none of the program's bytes
                     mem.seek(de)
                     tudo = mem.read(ate - de)
                     vezes += sum(tudo.count(a) for a in agulhas)
@@ -1960,7 +1964,7 @@ def esquema_na_pagina_local(t):
     a.manda(0x20, b"ola", flags=0)
     p.espera("msg ")
     p.cmd("casa-ordem 4")  # closed with a request in the queue
-    time.sleep(0.2)
+    time.sleep(0.4)
     a.manda(0x20, b"\xe1" + MARCA + b"\1\x2a\0", flags=0x20)
     time.sleep(0.2)
     a.s.close()
@@ -1974,6 +1978,85 @@ def esquema_na_pagina_local(t):
     assert p.cmd("local") == "0" and p.cmd("senha") == "0"
     b = Local(porta, ultima(p, "senha ")[6:])
     assert b.pede("GET", "/_devui/thing.js")[0] == 404 and b.pede("GET", "/_devui/bind.js")[0] == 404
+
+
+# --- devui_send with no pause (begin): a part of its own, with the monotonic clock ---
+
+@cenario
+def envio_sem_parar(t):
+    """A loop that calls devui_send at every turn, with no sleep: the SDK still reads the network and keeps its times, and what it
+    accepted gets there once and in order. The program's answers are not looked at: they share the room of the queue it fills."""
+    agora = time.monotonic
+    n = t.nuvem()
+    n.ping = 1
+    # what held the thread: a network slower than the loop, and a window that never closes to interrupt it
+    n.janela, n.credito = 1 << 30, False
+    for srv in n.socks:
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16384)
+    p = t.programa(n)
+    c = n.conexao()
+    p.espera("ev ONLINE")
+    c.sessao(5, papel=2)
+    p.espera("ev SESSION_OPEN s=5")
+    pings, numeros_, pedidos, demoras = c.pings, [], {}, []
+    assert p.cmd("enviar-sem-parar 4000 0 1000") == "0"
+    t0, visto = agora(), len(p.tudo)
+
+    def ve(espera):
+        nonlocal visto
+        try:
+            for _ in range(500):
+                q = c.quadros.get(timeout=espera)
+                if q[0] == 0x20:
+                    numeros_.append(int(q[4][:8]))
+        except queue.Empty:
+            pass
+        while visto < len(p.tudo):
+            l = p.tudo[visto].split(" ")
+            visto += 1
+            if l[:2] == ["msg", "5"]:
+                demoras.append(agora() - pedidos.pop(int(l[2])))
+
+    while agora() < t0 + 4:
+        feitos = len(pedidos) + len(demoras)
+        if feitos < 6 and agora() > t0 + 0.5 * feitos + 0.3:
+            pedidos[pede(c, 5, b"oi")] = agora()
+        ve(0.005)
+    pings = c.pings - pings
+    foram, recusas = (int(x) for x in re.findall(r"\d+", p.espera("enviadas ", 10)))
+    fim = agora() + 20
+    while (len(numeros_) < foram or pedidos) and agora() < fim:
+        ve(0.05)
+    vieram = (foram, recusas, len(numeros_), [round(x, 3) for x in demoras], pings)
+    assert len(demoras) == 6 and max(demoras) < 1, vieram
+    assert pings >= 2 and recusas > 0, vieram
+    assert numeros_ == list(range(foram)), vieram
+
+
+# --- devui_send with no pause (end) ---
+
+
+@cenario
+def senha_nao_fica_no_tls(t):
+    """Nor in the buffer of OpenSSL, which keeps a record it opened until the next one goes over it: what comes after this one is
+    short, and the password is far from the beginning."""
+    n = t.nuvem()
+    n.cota, n.credito = (50, 4000), False
+    p = Casa("c", t.sub("dados"), n, t.ca.roots)
+    t.programas.append(p)
+    c = n.conexao()
+    Historico(2).anuncio(c, extra=tlv(0x8A, b"\1"))
+    c.sessao(5, papel=2)
+    senha = b"Tn5Wb8xKj2pUr"
+    c.id += 2
+    outra = struct.pack("<BBHI", 0x20, 0, 5, c.id - 1) + b"." * 110
+    q = struct.pack("<BBHI", 0x20, 0x20, 5, c.id) + b"\xe1" + MARCA + b"\4" + bytes([len(senha)]) + senha
+    with c.lock:
+        c.escreve(bytes([0x82, len(outra)]) + outra + bytes([0x82, len(q)]) + q)
+    assert responde(c, c.id)[2] == b"\xe2\0"
+    time.sleep(0.2)
+    assert na_memoria(p, senha) in (0, None)
+    assert responde(c, pede(c, 5, b"\xe0" + MARCA + b"\1\xc8"))[2] == b"\xe2\0"  # 200: it ends
 
 
 @cenario
@@ -1997,8 +2080,8 @@ def contrato_e_fila(t):
         p.espera("rc enviar-bytes")
     aceitas = sum(l == "rc enviar-bytes 0" for l in p.tudo)
     assert aceitas > 0
-    dados, fim = {}, time.time() + 20
-    while time.time() < fim and sum(len(v) == 60000 for v in dados.values()) < aceitas:
+    dados, fim = {}, time.monotonic() + 20
+    while time.monotonic() < fim and sum(len(v) == 60000 for v in dados.values()) < aceitas:
         try:
             q = c.quadros.get(timeout=0.2)
         except queue.Empty:
@@ -2053,19 +2136,19 @@ class Teste:
 
 
 def roda(f):
-    t0 = time.time()
+    t0 = time.monotonic()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         t = Teste(d)
         try:
             f(t)
             t.fim()
-            return f.__name__, None, time.time() - t0
+            return f.__name__, None, time.monotonic() - t0
         except BaseException:  # noqa: BLE001
             if os.environ.get("SAIDA"):
                 print("\n".join(l[:200] for p in t.programas for l in p.tudo[-int(os.environ["SAIDA"]):]))
             for p in t.programas:
                 p.p.kill()
-            return f.__name__, traceback.format_exc(limit=-3), time.time() - t0
+            return f.__name__, traceback.format_exc(limit=-3), time.monotonic() - t0
 
 
 def main():

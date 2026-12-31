@@ -98,8 +98,8 @@ class Historico:
 
     def atende(self, c, segundos, ate=None):
         """Takes what comes for so long (or until `ate()`), and confirms it all."""
-        fim = time.time() + segundos
-        while time.time() < fim and not (ate and ate()):
+        fim = time.monotonic() + segundos
+        while time.monotonic() < fim and not (ate and ate()):
             try:
                 q = c.quadros.get(timeout=0.1)
             except Exception:  # noqa: BLE001 (queue.Empty)

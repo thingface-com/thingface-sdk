@@ -225,6 +225,18 @@ class Files(Base):
         self.assertEqual(list(self.dir.iterdir()), [])
 
 
+class Page(Base):
+    def test_only_the_page(self):
+        """With no --header, the page's two files and nothing else (devui_build::page, of Rust)."""
+        self.write("casa.json", CASA)
+        self.write("web/index.html", "<p>casa</p>")
+        self.assertIn("devui: gerado de casa.json: web/casa.js, web/casa.d.ts\n", self.run_tool("casa.json", "--web", "web"))
+        self.assertEqual(sorted(str(p.relative_to(self.dir).as_posix()) for p in self.dir.rglob("*") if p.is_file()),
+                         ["casa.json", "web/casa.d.ts", "web/casa.js", "web/index.html"])
+        self.write("web/casa.js", "// a minha\n")
+        self.assertIn("web/casa.js já existe e não foi gerado pelo devui", self.run_tool("casa.json", "--web", "web", code=1))
+
+
 class PlatformIO(Base):
     """The library's script, with the two names SCons gives it."""
 
@@ -281,7 +293,11 @@ CMAKE, NINJA = os.environ.get("CMAKE") or shutil.which("cmake"), shutil.which("n
 CC = os.environ.get("CC") or shutil.which("gcc") or shutil.which("clang")
 
 
-@unittest.skipUnless(CMAKE and NINJA and CC and "cl" != pathlib.Path(CC).stem.lower(), "sem cmake, ninja ou um compilador C")
+WHY_NOT = ("o devui_add_schema numa compilação de verdade pede cmake, ninja e um gcc ou clang; no Windows, rode este arquivo no WSL "
+           "(README.md, Tests)")
+
+
+@unittest.skipUnless(CMAKE and NINJA and CC and "cl" != pathlib.Path(CC).stem.lower(), WHY_NOT)
 class Cmake(Base):
     """devui_add_schema with the two things the ESP-IDF gives it: COMPONENT_LIB, and the SDK's component that includes the file."""
     HEAD = f"""cmake_minimum_required(VERSION 3.22)

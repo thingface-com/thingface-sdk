@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casa</title>
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-tokens.css">
+<link rel="stylesheet" href="/_devui/lib/thingface-ui@1/thingface-ui.css">
+</head>
+<body>
+<main class="tf-page">
+  <h1 class="tf-title">Casa</h1>
+
+  <section class="tf-card">
+    <h2 class="tf-heading">Temperatura</h2>
+    <div class="tf-value" tf="temperatura">--</div>
+  </section>
+
+  <section class="tf-card">
+    <label class="tf-heading" for="lampada">Lâmpada</label>
+    <input class="tf-range" id="lampada" type="range" tf="lampada.intensidade">
+  </section>
+
+  <section class="tf-card">
+    <h2 class="tf-heading">Portão</h2>
+    <div class="tf-row">
+      <span tf="portao.aberto" tf-true="aberto" tf-false="fechado">--</span>
+      <button class="tf-button tf-button-primary" tf-action="portao.abrir" tf-param-tempo="5">Abrir por 5 s</button>
+    </div>
+  </section>
+
+  <p id="aviso" role="status"></p>
+</main>
+<script type="module" src="front.js"></script>
+</body>
+</html>

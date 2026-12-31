@@ -2,7 +2,7 @@
  *
  *   pedido de action: até 6 B (tocar)
  *   resposta de action: até 2 B (tocar)
- *   RAM no ESP8266: até 820 B (motor 400, fila dos pedidos 256, variáveis 8, funções 4, esquema 136, actions 16)
+ *   RAM no ESP8266: até 868 B (motor 448, fila dos pedidos 256, variáveis 8, funções 4, esquema 136, actions 16)
  *   flash: 104 B de tabelas, além do código do SDK
  */
 #ifndef BOTAO_H

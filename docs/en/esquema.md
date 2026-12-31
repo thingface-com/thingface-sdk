@@ -1,4 +1,4 @@
-<!-- pt-BR: bc8dace033760a85 -->
+<!-- pt-BR: c1fe8a65cfc9dab0 -->
 <!-- The links follow the site's convention: they are written from docs/ (the pt-BR page's folder), not from docs/en/, as the site and tools/devui_docs.py resolve them; on GitHub some of them do not open. -->
 # The schema: what your board has and what it does
 
@@ -581,7 +581,7 @@ What to do:
 Look at the memory too: each list of the state takes three times its full size, even empty. The portal's **Check** shows the account and warns about what does not fit
 the ESP8266; in the terminal, the account comes out in `schema gen`.
 
-**In Rust** it is similar: the fixed list is an array, `thing.lamps[56].brightness = 125`, and the one that varies has `add`, `find`, `find_mut`, `remove` and `remove_at`.
+**In Rust** (the whole example is [the house in Rust](../examples/casa-rust/README.md), in Portuguese) it is similar: the fixed list is an array, `thing.lamps[56].brightness = 125`, and the one that varies has `add`, `find`, `find_mut`, `remove` and `remove_at`.
 
 ## The versions
 
@@ -772,8 +772,8 @@ The messages of the build come in Portuguese, and are quoted here as they appear
 | Request and answer | about 1 KB on the ESP8266; 4 KB on the others |
 | All the fields together | about 1 KB on the ESP8266; 4 KB on the others |
 
-**Memory.** The generator shows the account of your schema, also during the build, when it changes. On the ESP8266, the LED's schema reserves 816
-bytes, and the house's, 1,364 bytes. On the ESP32 the account is similar, and there is much more memory to spare.
+**Memory.** The generator shows the account of your schema, also during the build, when it changes. On the ESP8266, the LED's schema reserves 864
+bytes, and the house's, 1,412 bytes. On the ESP32 the account is similar, and there is much more memory to spare.
 
 In [local mode](modo-local.md), the state and the actions work, with no history; whoever opens the page there is an operator, so what asks for the owner
 stays locked. In vault mode they work too, with no history and no API.

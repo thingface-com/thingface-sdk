@@ -36,6 +36,17 @@ def enum(name, *values):
     return {"name": name, "type": "enum", "values": list(values)}
 
 
+class Examples(unittest.TestCase):
+    def test_the_house_is_one(self):
+        # the same schema and page in C and in Rust: a program may be changed for the other with the page as it is
+        def read(*path):
+            with open(os.path.join(ROOT, *path), encoding="utf-8") as f:
+                return f.read()
+        for here, there in (("casa.json", "casa.json"), ("web/index.html", "web/index.html"), ("web/front.js", "web/front.js")):
+            self.assertEqual(read("examples/casa-rust", here), read("examples/casa/main", there), here)
+        self.assertEqual(read("bindings/rust/casa/casa.json"), read("examples/casa/main/casa.json"))
+
+
 class Generator(unittest.TestCase):
     def test_every_schema_of_the_vectors(self):
         self.assertGreaterEqual(len(SCHEMAS), 6)

@@ -2,7 +2,7 @@
  *
  *   tela: 1 dos 1 campos, até 1 B de valores no estado completo
  *   action para o front: até 6 B (avisar)
- *   RAM no ESP8266: até 545 B (motor 400, variáveis 1, tela 4, esquema 140)
+ *   RAM no ESP8266: até 593 B (motor 448, variáveis 1, tela 4, esquema 140)
  *   flash: 144 B de tabelas, além do código do SDK
  */
 #ifndef LETREIRO_H

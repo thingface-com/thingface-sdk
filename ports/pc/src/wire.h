@@ -25,7 +25,7 @@ const char *wire_why(const wire_t *w);        /* WIRE_FAILED: the step and the r
 bool wire_reached(const wire_t *w);           /* WIRE_FAILED: the server answered (its certificate or its HTTP was refused) */
 int64_t wire_floor(const wire_t *w);          /* WIRE_UP: the floor the gateway's certificate gives (devui_floor_next) */
 os_sock_t wire_sock(const wire_t *w);         /* WIRE_UP */
-bool wire_ready(const wire_t *w);             /* bytes already read wait: wire_read before any wait */
+bool wire_ready(const wire_t *w);             /* something waits, or may: wire_read before any wait */
 #define WIRE_OK 0
 #define WIRE_ERR (-1)                         /* the connection ended with no close frame */
 #define WIRE_STALLED (-2)                     /* a send found no room for WIRE_SEND_MS */

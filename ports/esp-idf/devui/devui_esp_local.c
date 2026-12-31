@@ -164,7 +164,7 @@ static bool post_in(uint8_t kind, int fd, uint8_t *buf, size_t len)
 {
     in_t e = {.kind = kind, .fd = fd, .buf = buf, .len = len};
     if (k.inbox == NULL || xQueueSend(k.inbox, &e, 0) != pdTRUE) {
-        free(buf);
+        devui_esp_msg_free(buf, len);
         return false;
     }
     return true;
@@ -473,6 +473,7 @@ static esp_err_t on_ws(httpd_req_t *r)
 {
     httpd_ws_frame_t f = {0};
     uint8_t *buf;
+    size_t len;
     if (httpd_ws_recv_frame(r, &f, 0) != ESP_OK) {
         return ESP_FAIL;
     }
@@ -488,14 +489,18 @@ static esp_err_t on_ws(httpd_req_t *r)
         return ESP_FAIL;
     }
     f.payload = buf;
+    len = f.len;
     if (f.len > 0 && httpd_ws_recv_frame(r, &f, f.len) != ESP_OK) {
-        free(buf);
+        devui_esp_msg_free(buf, len);
         return ESP_FAIL;
     }
     if (f.len > (size_t)k.l.cfg.max_rx_frame + 1u) {
         /* above MAX_RX_FRAME the core answers 4413 from the header alone: only that much waits in the inbox, so a tab
-         * cannot hold LOCAL_INBOX frames of LOCAL_FRAME_MAX in the heap */
-        uint8_t *cut = (uint8_t *)realloc(buf, (size_t)k.l.cfg.max_rx_frame + 1u);
+         * cannot hold LOCAL_INBOX frames of LOCAL_FRAME_MAX in the heap. The rest is zeroed: it may have a password, and what
+         * the realloc gives back is out of reach */
+        uint8_t *cut;
+        memset(buf + DEVUI_HDR_SIZE, 0, f.len - DEVUI_HDR_SIZE);
+        cut = (uint8_t *)realloc(buf, (size_t)k.l.cfg.max_rx_frame + 1u);
         buf = cut != NULL ? cut : buf;
         f.len = (size_t)k.l.cfg.max_rx_frame + 1u;
     }
@@ -611,7 +616,7 @@ static void drain(bool drop)
             }
             unlock();
         }
-        free(e.buf);
+        devui_esp_msg_free(e.buf, e.len);
     }
 }
 

@@ -5,6 +5,7 @@ where each file goes, leaves alone a file that would not change (so nothing comp
 as an error of the compilation. Nobody runs it by hand: the build systems do.
 
     devui_build.py SCHEMA --header FILE.h [--web DIR] [--stamp FILE]            ESP-IDF: cmake/DevuiSchema.cmake
+    devui_build.py SCHEMA --web DIR                                             Rust: bindings/rust/devui-build
     devui_build.py --project DIR --src DIR --include DIR [--schema FILE] [--web DIR] [--pack OPTIONS]
                                                                                PlatformIO: devui_schema_pio.py of the library
 
@@ -248,7 +249,7 @@ def main(argv=None):
         if a.project is not None:
             project_step(a)
         else:
-            generate(a.file, [a.header], a.web)
+            generate(a.file, [a.header] if a.header is not None else [], a.web)
             if a.stamp is not None:
                 with open(a.stamp, "w", encoding="ascii"):
                     pass

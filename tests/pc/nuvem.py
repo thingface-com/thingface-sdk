@@ -7,6 +7,7 @@ import datetime
 import hashlib
 import os
 import queue
+import select
 import socket
 import ssl
 import struct
@@ -82,6 +83,8 @@ class Conexao:
 
     def __init__(self, nuvem, s):
         self.nuvem, self.s = nuvem, s
+        self.s.setblocking(False)
+        self.vez = threading.Lock()
         self.id, self.lock = 0, threading.Lock()
         self.quadros, self.rtc = queue.Queue(), queue.Queue()  # rtc: the RTC frames, of tests/test_pc_direct.py
         self.fechou = None  # the close code received, 0 when the socket just ended
@@ -91,12 +94,35 @@ class Conexao:
         self.buf = b""
         self.pings = 0
 
+    def _um_por_vez(self, f, escreve=False, timeout=60):
+        """f() on the socket, tried again when it can go on. A TLS connection is not for two threads at once, and here one reads
+        while others write: with both inside OpenSSL, recv said now and then that the connection had ended, with the device still
+        there (30/12/2026). The wait is out of the lock, so that who writes never holds who reads."""
+        fim = time.monotonic() + timeout
+        while True:
+            with self.vez:
+                try:
+                    return f()
+                except ssl.SSLWantReadError:
+                    le = True
+                except ssl.SSLWantWriteError:
+                    le = False
+                except BlockingIOError:  # a socket with no TLS, or one that just ended
+                    le = not escreve
+            resta = fim - time.monotonic()
+            try:
+                if resta <= 0 or not any(select.select([self.s] if le else [], [] if le else [self.s], [], resta)):
+                    raise TimeoutError
+            except ValueError:  # closed meanwhile
+                raise ConnectionError from None
+
+    def escreve(self, b):
+        while b:
+            b = b[self._um_por_vez(lambda: self.s.send(b), escreve=True):]
+
     def _exact(self, n):
         while len(self.buf) < n:
-            try:
-                d = self.s.recv(65536)
-            except BlockingIOError:  # on Windows, with a send of another thread at the same instant: not a fall
-                continue
+            d = self._um_por_vez(lambda: self.s.recv(65536))
             if not d:
                 raise ConnectionError
             self.buf += d
@@ -107,7 +133,7 @@ class Conexao:
         h = bytes([(0x80 if fin else 0) | op])
         h += bytes([len(p)]) if len(p) < 126 else bytes([126]) + struct.pack(">H", len(p))
         with self.lock:
-            self.s.sendall(h + p)
+            self.escreve(h + p)
 
     def manda(self, tipo, payload=b"", flags=0, sessao=0, id=None):
         if id is None:
@@ -132,16 +158,16 @@ class Conexao:
         resp = ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                 f"SEC-websocket-ACCEPT: {aceite}\r\nSec-WebSocket-Protocol: devui.1\r\n\r\n").encode()
         if self.nuvem.recusa:
-            self.s.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
+            self.escreve(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
             raise ConnectionError
         # the CHALLENGE in the same record as the 101: the client must not lose it
         chal = bytes([0x82, len(chal)]) + chal
         if self.nuvem.separado:
-            self.s.sendall(resp)
+            self.escreve(resp)
             time.sleep(0.2)
-            self.s.sendall(chal)
+            self.escreve(chal)
         else:
-            self.s.sendall(resp + self.nuvem.antes + chal)
+            self.escreve(resp + self.nuvem.antes + chal)
         t, _, _, _, p = self._quadro()
         assert t == 2, t
         self.hello = tlvs(p)
@@ -240,7 +266,8 @@ class Conexao:
     def derruba(self):
         """The socket goes with no close frame, as a network that fell."""
         try:
-            self.s.shutdown(socket.SHUT_RDWR)
+            with self.vez:
+                self.s.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
         # the reader out of it first (its own call comes with fim set): closed under it, the number goes to the next socket of
@@ -255,9 +282,9 @@ class Conexao:
 
     def espera(self, tipo, timeout=8):
         """The next frame of the type, those before it dropped."""
-        fim = time.time() + timeout
+        fim = time.monotonic() + timeout
         while True:
-            q = self.quadros.get(timeout=max(0.01, fim - time.time()))
+            q = self.quadros.get(timeout=max(0.01, fim - time.monotonic()))
             if q[0] == tipo:
                 return q
 

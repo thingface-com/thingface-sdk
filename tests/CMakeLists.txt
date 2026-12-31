@@ -352,6 +352,9 @@ if(Python3_FOUND)
     # and over it in the ESP8266's port
     add_test(NAME devui_thing COMMAND ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}"
              ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_thing.py)
+    # the RAM and the flash of the ESP8266 that the header announces: skipped (77), saying how to run it, without its compiler
+    add_test(NAME devui_thing_esp8266 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_thing.py --esp8266)
+    set_tests_properties(devui_thing_esp8266 PROPERTIES SKIP_RETURN_CODE 77)
     # the step that generates that code in each build: the PlatformIO's, and devui_add_schema in a real one
     add_test(NAME devui_build COMMAND ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}" "CMAKE=${CMAKE_COMMAND}"
              ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_devui_build.py)

@@ -13,10 +13,11 @@ for validation; no `pio pkg publish`; no request to the Arduino Library Manager)
            components. The same for the optional thingface/devui_ota (P87, T39.5): packed by compote, and taken by
            the same empty project from its archive, with its REQUIRES devui resolved to the package of devui.
            Needs the ESP-IDF environment (idf.py and compote on the PATH, or $COMPOTE).
-  arduino  tools/pack_arduino.py, then `arduino-lint --library-manager submit --compliance strict` on it (the check of
-           the Library Manager's submission; it reads the Library Manager's index, which needs the network), with no
-           error and no warning; the controls: the same package without ThingFace.h must warn by LS008, and named
-           "ArduinoThingFace" must fail arduino-lint, by the rule of that prefix; then
+  arduino  tools/pack_arduino.py, then `arduino-lint --library-manager update --compliance strict` on it (the check of
+           a library that is in the Library Manager already, as ThingFace is since 29/12/2026; it reads the Library
+           Manager's index, which needs the network), with no error and no warning; the controls: the same package
+           without ThingFace.h must warn by LS008, and named "ArduinoThingFace" must fail arduino-lint, by the rule of
+           that prefix; then
            the package zipped as the Library Manager serves it is installed by `arduino-cli lib install --zip-path`
            into an empty sketchbook of its own, which must list ThingFace with the SDK's version and the same files.
   pio      the same package (library.json, F2 T12.6), `pio pkg pack` (PlatformIO's packing, which validates the
@@ -342,8 +343,9 @@ def arduino_package(out):
     return base, dest
 
 
-def lint(binary, folder):
-    return run([binary, "--library-manager", "submit", "--compliance", "strict", "--project-type", "library",
+def lint(binary, folder, manager="update"):
+    """manager: "update", a name already in the Library Manager's index; "submit", a new one."""
+    return run([binary, "--library-manager", manager, "--compliance", "strict", "--project-type", "library",
                 "--recursive=false", "--format", "text", folder], check=False)
 
 
@@ -359,7 +361,7 @@ def check_arduino(out, tools):
     summary = lint_counts(log)
     if summary != (0, 0):
         raise Fail(f"arduino-lint: o pacote devia passar sem erros nem avisos ({summary}):\n{log}")
-    say("arduino: arduino-lint " + LINT[0] + " --library-manager submit --compliance strict: " +
+    say("arduino: arduino-lint " + LINT[0] + " --library-manager update --compliance strict: " +
         (log.splitlines()[-1] if log else "passou"))
     # the control of that: the same package without ThingFace.h must warn, by that rule
     ctl = os.path.join(base, "controle", "sem-ThingFace.h", pack_arduino.NAME)
@@ -378,7 +380,7 @@ def check_arduino(out, tools):
     props = os.path.join(ctl, "library.properties")
     text = open(props, encoding="utf-8").read()
     write(props, text.replace(f"name={pack_arduino.NAME}\n", "name=ArduinoThingFace\n", 1))
-    r = lint(al, ctl)
+    r = lint(al, ctl, "submit")  # no library of this name is in the index
     log = r.stdout + r.stderr
     rule = [ln.strip() for ln in log.splitlines() if 'starts with "Arduino"' in ln]
     if r.returncode == 0 or not rule or f"(Rule {LINT_ARDUINO_PREFIX})" not in log:

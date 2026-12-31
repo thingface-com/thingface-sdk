@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the SDK's partition table (F2 T3.2, scope §6.10): ports/esp-idf/devui/partitions.csv holds the app with
 a bundle of 512 KB in two OTA slots of a 4 MB flash and keeps the key in its own NVS partition (devui); the LED example
-names it, and the Rust example's copy is the same file. The builds that fit the app with a 512 KB bundle in it, per
+names it, and the copies of the two Rust examples are the same file. The builds that fit the app with a 512 KB bundle in it, per
 chip, are the LED example's idf.py with -D DEVUI_LED_WEB (examples/led/README.md; the IDF refuses an app bigger than
 its slot); tools/ci_idf_led.sh builds only the example's own UI.
 
@@ -134,12 +134,14 @@ class Table(unittest.TestCase):
                          os.path.normcase(os.path.realpath(TABLE)))
         self.assertFalse(os.path.exists(os.path.join(led, "partitions.csv")), "a copy beside the example drifts")
 
-    def test_rust_copy_is_the_same(self):
-        rust = os.path.join(ROOT, "examples", "rust")
-        self.assertEqual(setting(os.path.join(rust, "sdkconfig.defaults"), "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME"),
-                         "partitions.csv")
-        with open(TABLE, "rb") as a, open(os.path.join(rust, "partitions.csv"), "rb") as b:
-            self.assertEqual(a.read(), b.read())
+    def test_the_rust_copies_are_the_same(self):
+        for example in ("rust", "casa-rust"):
+            with self.subTest(example=example):
+                rust = os.path.join(ROOT, "examples", example)
+                self.assertEqual(setting(os.path.join(rust, "sdkconfig.defaults"), "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME"),
+                                 "partitions.csv")
+                with open(TABLE, "rb") as a, open(os.path.join(rust, "partitions.csv"), "rb") as b:
+                    self.assertEqual(a.read(), b.read())
 
     def test_platformio_uses_the_table_and_its_otadata(self):
         pio = os.path.join(ROOT, "arduino", "platformio")

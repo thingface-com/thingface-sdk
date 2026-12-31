@@ -7,7 +7,8 @@
   makes it pass again and changes only the manifest_hash line, keeping the file's line ends;
 - a manifest in main changes the hash, and one in components/ too (the order of components_of).
 
-Without an IDF python env, exit 77 (ctest's SKIP_RETURN_CODE): the CI and the VM's ctest have none."""
+Without a python that has the build's version of the manager, exit 77 (ctest's SKIP_RETURN_CODE), saying why: the CI and
+the VM's ctest have none."""
 
 import os
 import shutil
@@ -19,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import bump_version  # noqa: E402
 
-PY = bump_version.idf_python()
+PY, WHY = bump_version.idf_python()
 TOOL = os.path.join(ROOT, "tools", "lock_hashes.py")
 
 
@@ -30,8 +31,9 @@ def run(*args, root=None):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
     if PY is None:
-        print("test_lock_hashes: pulado: sem o python do IDF (DEVUI_IDF_PYTHON ou ~/.espressif/python_env/idf*)")
+        print(f"test_lock_hashes: pulado: {WHY}")
         return 77
     fails = []
 

@@ -374,16 +374,18 @@ def nuvem_cai(t):
 def prazo(t):
     """No renewal: the channel ends by itself at the end of the grant, and the renewal keeps it."""
     n, p, c = t.liga()
+    t0 = time.monotonic()  # of the grant, and not of the channels open: on a busy machine that takes seconds
     a, b = t.pagina(c, 3, prazo=30), t.pagina(c, 4, prazo=30)
     a.abre()
     ka = canal_de(p)
     b.abre()
     kb = canal_de(p)
-    t0 = time.time()
-    time.sleep(20)
+    abriram = time.monotonic() - t0
+    time.sleep(max(0, 20 - abriram))
     b.concede(VIVO, 60)
     l = p.espera("d CLOSE ", 20)
-    assert canal_de(p, l) == ka and campos(l)["motivo"] == "4408" and 25 < time.time() - t0 < 35
+    durou = time.monotonic() - t0
+    assert canal_de(p, l) == ka and campos(l)["motivo"] == "4408" and 29 < durou < 35, (l, abriram, durou)
     assert p.cmd(f"d-enviar {kb} 1 5") == "0" and b.msg()[4] == 5
 
 
@@ -395,9 +397,9 @@ def revogado(t):
     g.abre()
     k = canal_de(p)
     p.cmd(f"d-encher {k} 1 100000 20")
-    t0 = time.time()
+    t0 = time.monotonic()
     g.rtc(6, tlv(0x64, struct.pack("<H", 4403)))
-    assert campos(p.espera("d CLOSE "))["motivo"] == "4403" and time.time() - t0 < 1
+    assert campos(p.espera("d CLOSE "))["motivo"] == "4403" and time.monotonic() - t0 < 1
     g.espera("estado 1 ", 20)
     g.tent[VIVO] += 1
     g.escreve("oferta 1")
@@ -686,9 +688,9 @@ def sai_sem_parar(t):
         h.tent[VIVO] = 1
         h.escreve("oferta 1")
         time.sleep(0.01 * i)
-        t0 = time.time()
+        t0 = time.monotonic()
         p.fim()
-        assert time.time() - t0 < 2.5, f"saiu em {time.time() - t0:.1f} s"
+        assert time.monotonic() - t0 < 2.5, f"saiu em {time.monotonic() - t0:.1f} s"
 
 
 @cenario
@@ -770,7 +772,7 @@ def vazao(t):
     g = t.pagina(c, 3)
     g.abre()
     k = canal_de(p)
-    t0, foram = time.time(), 0
+    t0, foram = time.monotonic(), 0
     while foram < 100:
         p.cmd(f"d-encher {k} 1 1000000 {min(4, 100 - foram)}")
         foram += int([l for l in p.tudo if l.startswith("foram ")][-1][6:])
@@ -778,17 +780,17 @@ def vazao(t):
             time.sleep(0.002)
     while len([l for l in g.tudo if l.startswith("msg ")]) < 100:
         time.sleep(0.002)
-    print(f"vazão: {100 / (time.time() - t0):.1f} MB/s", flush=True)
+    print(f"vazão: {100 / (time.monotonic() - t0):.1f} MB/s", flush=True)
 
 
 def roda(f):
-    t0 = time.time()
+    t0 = time.monotonic()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         t = T(d)
         try:
             f(t)
             t.fim()
-            return f.__name__, None, time.time() - t0
+            return f.__name__, None, time.monotonic() - t0
         except BaseException:  # noqa: BLE001
             e = traceback.format_exc(limit=-3)
             if os.environ.get("SAIDA"):
@@ -797,7 +799,7 @@ def roda(f):
                      "\n".join("  G " + l[:180] for g in t.paginas for l in g.tudo[-k:])
             for p in t.programas + t.paginas:
                 p.p.kill()
-            return f.__name__, e, time.time() - t0
+            return f.__name__, e, time.monotonic() - t0
 
 
 def main():

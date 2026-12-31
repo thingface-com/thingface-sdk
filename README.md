@@ -113,7 +113,7 @@ tools/arduino_build.py` compiles `examples/Hello` with `arduino-cli` for the ESP
 world of the scope, as it is there (`tools/check_hello.py`). The same package is the PlatformIO library
 (`library.json` beside `library.properties`). `python tools/check_registries.py <out>` checks the three packages for
 the registries (the ESP-IDF component, the Arduino library, the PlatformIO library) with each registry's own tool
-(`compote component pack`, `arduino-lint --library-manager submit`, `pio pkg pack`) and installs each archive in an
+(`compote component pack`, `arduino-lint --library-manager update`, `pio pkg pack`) and installs each archive in an
 empty project; it publishes nothing.
 
 **Use the SDK's partition table.** The key (the `device_id` and the pairing) lives in the partition `devui` of the SDK's
@@ -206,6 +206,23 @@ the link:
 - **test or self-host** (`CONFIG_DEVUI_ENDPOINT_TEST`): another endpoint and the roots of its file.
 
 `tests/test_trust.py` (in `ctest`) generates roots and keys with openssl and sees each refusal.
+
+## Tests
+
+`cmake -B build && cmake --build build -j4 && ctest --test-dir build --output-on-failure`. A test that lacks what it asks for is
+skipped, and says why. On Windows, 8 tests of `devui_add_schema` are skipped, for they compile with CMake, Ninja and gcc or clang.
+Before a version, run them on Linux or in the WSL, at the root of the repository, and see `OK` with nothing skipped:
+
+    wsl python3 tests/test_devui_build.py
+
+`devui_thing_esp8266` compares the RAM and the flash that a schema's header announces with what the compiler of the ESP8266 makes, and
+is skipped without it (`xtensa-lx106-elf-g++` 10 or newer, of PlatformIO or of the Arduino core esp8266 3.1.2; `DEVUI_TOOLCHAINS` says
+where its `bin` is). Before a version, run it on a machine that has it, and see `OK` with nothing skipped:
+
+    python tests/test_devui_thing.py Small
+
+`lock_hashes` asks for a Python with the `idf-component-manager` that `tools/lock_hashes.py` names, in an environment of its own
+(`DEVUI_IDF_PYTHON`).
 
 ## License
 

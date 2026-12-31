@@ -3,13 +3,26 @@
 // Rust against a layout the C no longer has. It reruns whenever one of them, or sys.rs, changes.
 //
 // It also hands the app's build script, through `links = "devui"`, the root of the SDK (DEP_DEVUI_SDK_ROOT: for
-// tools/devui_pack.py) and the mark (DEP_DEVUI_SDK_VERSION, DEP_DEVUI_HEADERS_SHA256).
+// tools/devui_pack.py) and the mark (DEP_DEVUI_SDK_VERSION, DEP_DEVUI_HEADERS_SHA256); and it says the trust profile of
+// the C beside it, for `Config::default()` to have the endpoint of that profile.
 
 use std::path::{Path, PathBuf};
 
 include!("../mark.rs");
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(devui_trust, values(\"release\", \"dev\", \"test\"))");
+    let cfgs = std::env::var("DEP_ESP_IDF_EMBUILD_CFG_ARGS").unwrap_or_default();
+    let Some(profile) = trust_profile(&cfgs) else {
+        eprintln!(
+            "devui: the C of the SDK is not in this ESP-IDF build. What leaves it out:\n\
+             - an ESP-IDF build from before this crate was in the Cargo.toml: cargo clean -p esp-idf-sys, and build again;\n\
+             - the target folder outside the program's (CARGO_TARGET_DIR, or target-dir in .cargo/config.toml);\n\
+             - this crate taken through another one: it has to be in the [dependencies] of the program itself"
+        );
+        std::process::exit(1);
+    };
+    println!("cargo:rustc-cfg=devui_trust=\"{profile}\"");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest.join("../../..");
     let sys = manifest.join("src/sys.rs");

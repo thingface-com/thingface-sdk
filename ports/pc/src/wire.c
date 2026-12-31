@@ -34,6 +34,7 @@ struct wire {
     bool in_msg, text;
     bool wipe;  /* wire_wipe */
     bool first; /* rbuf has what came with the opening, not looked at yet */
+    bool more;  /* the last read found something: there may be another record in the socket */
 };
 
 static os_count_t openings;
@@ -119,6 +120,9 @@ static bool tls_setup(wire_t *w)
     if (w->ctx == NULL || SSL_CTX_set_min_proto_version(w->ctx, TLS1_2_VERSION) != 1) {
         return false;
     }
+#ifdef SSL_OP_CLEANSE_PLAINTEXT /* OpenSSL 3.0: a message may be a password, and the TLS keeps what it opened until the next record */
+    SSL_CTX_set_options(w->ctx, SSL_OP_CLEANSE_PLAINTEXT);
+#endif
     for (i = 0; i < sk_X509_num(w->roots); i++) { /* only these: never the system's */
         if (X509_STORE_add_cert(SSL_CTX_get_cert_store(w->ctx), sk_X509_value(w->roots, i)) != 1) {
             return false;
@@ -374,7 +378,7 @@ os_sock_t wire_sock(const wire_t *w)
 
 bool wire_ready(const wire_t *w)
 {
-    return w->first || SSL_pending(w->ssl) > 0; /* the start of a frame waits for its rest in the socket */
+    return w->first || w->more || SSL_pending(w->ssl) > 0; /* the start of a frame waits for its rest in the socket */
 }
 
 /* --- frames --------------------------------------------------------------------------------------------------------- */
@@ -526,6 +530,7 @@ int wire_read(wire_t *w, bool (*msg)(void *ctx, const uint8_t *data, size_t len)
     }
     ERR_clear_error();
     rc = SSL_read_ex(w->ssl, w->rbuf + w->rlen, RBUF - w->rlen, &got);
+    w->more = rc == 1;
     if (rc != 1) {
         e = SSL_get_error(w->ssl, rc);
         ERR_clear_error();

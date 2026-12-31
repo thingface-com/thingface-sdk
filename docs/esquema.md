@@ -579,7 +579,7 @@ O que fazer:
 Olhe também a memória: cada lista do estado ocupa três vezes o tamanho dela cheia, mesmo vazia. A **Conferência** do portal mostra a conta e avisa do que não cabe
 no ESP8266; no terminal, a conta sai no `schema gen`.
 
-**Em Rust** é parecido: a lista fixa é um array, `thing.lampadas[56].intensidade = 125`, e a que varia tem `add`, `find`, `find_mut`, `remove` e `remove_at`.
+**Em Rust** (o exemplo inteiro é o [Casa em Rust](../examples/casa-rust/README.md)) é parecido: a lista fixa é um array, `thing.lampadas[56].intensidade = 125`, e a que varia tem `add`, `find`, `find_mut`, `remove` e `remove_at`.
 
 ## As versões
 
@@ -768,8 +768,8 @@ inclua o `casa.h` num arquivo só, ou só em arquivos C. O mesmo código roda no
 | Pedido e resposta | cerca de 1 KB no ESP8266; 4 KB nos outros |
 | Todos os campos juntos | cerca de 1 KB no ESP8266; 4 KB nos outros |
 
-**Memória.** O gerador mostra a conta do seu esquema, também ao compilar, quando ele muda. No ESP8266, o esquema do LED reserva 816
-bytes, e o da casa, 1.364 bytes. No ESP32 a conta é parecida, e sobra muito mais memória.
+**Memória.** O gerador mostra a conta do seu esquema, também ao compilar, quando ele muda. No ESP8266, o esquema do LED reserva 864
+bytes, e o da casa, 1.412 bytes. No ESP32 a conta é parecida, e sobra muito mais memória.
 
 No [modo local](modo-local.md), o estado e as actions funcionam, sem histórico; quem abre a página ali é operador, então o que pede o dono
 fica travado. No modo cofre também funcionam, sem histórico nem API.

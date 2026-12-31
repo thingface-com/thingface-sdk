@@ -206,3 +206,13 @@ pub fn check_thing_mark(generated: &str, read: &dyn Fn(&str) -> Result<Vec<u8>, 
     }
     Err(format!("it was generated from other headers: its mark says {mark:?}, and the headers now are {now}"))
 }
+
+/// The trust profile of the C in the firmware (the Kconfig's DEVUI_TRUST), from the cfgs that `esp-idf-sys` hands the
+/// build scripts, separated by `:`. It is what `DEVUI_CONFIG_DEFAULT()` of `devui.h` chooses its endpoint by.
+#[allow(dead_code)] // each includer uses a part
+pub fn trust_profile(cfgs: &str) -> Option<&'static str> {
+    [("esp_idf_devui_trust_release", "release"), ("esp_idf_devui_trust_dev", "dev"), ("esp_idf_devui_endpoint_test", "test")]
+        .into_iter()
+        .find(|(cfg, _)| cfgs.split(':').any(|c| c == *cfg))
+        .map(|(_, profile)| profile)
+}

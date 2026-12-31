@@ -59,6 +59,9 @@ void devui_esp_local_lib(int which, const uint8_t *gz, size_t len, const char *s
 /* Given by devui_esp.c, called in the SDK's task: a local session opened or closed, a tab's whole message, and a tab's
  * WANT_STATE (the whole state of the contract, P95). */
 void devui_esp_local_on_want(void);
+/* What came from a tab, len bytes, goes back to the heap: zeroed first with a schema of format 2, for a parameter may be a
+ * password. From any task. */
+void devui_esp_msg_free(uint8_t *buf, size_t len);
 void devui_esp_local_on_session(uint16_t session, bool open, const uint8_t *user);
 void devui_esp_local_on_data(uint16_t session, uint32_t id, uint8_t flags, uint32_t conn, const uint8_t *data,
                              size_t len);

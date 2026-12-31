@@ -6,9 +6,11 @@
 //! }
 //! ```
 //!
-//! and in the program, `devui::schema!(casa);`, with the schema's `name`. It is what `devui schema gen --rust` writes, with the
+//! and in the program, `devui::schema!(casa);`, with the schema's `name`. On ESP-IDF there is one more line, the one every program
+//! has: `embuild::espidf::sysenv::output();`. A page inside the firmware takes [`page`]. The code is what `devui schema gen --rust` writes, with the
 //! same checks, and it needs what every tool of the SDK does: Python 3, with nothing installed in it.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
 
@@ -16,22 +18,58 @@ use std::process::{exit, Command};
 /// the schema stops the compilation, with the field and what to do.
 pub fn schema(path: impl AsRef<Path>) {
     let path = path.as_ref();
-    let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tools");
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR: devui_build::schema é para o build.rs"));
     let copies = path.with_file_name("esquema"); // the published versions, which no longer change
-    println!("cargo:rerun-if-env-changed=PYTHON");
-    for p in ["devui_contract_rust.py", "devui_contract.py", "devui.py"].map(|f| tools.join(f)).iter().chain([&path.to_path_buf()]) {
-        println!("cargo:rerun-if-changed={}", p.display());
-    }
+    changes(&["devui_contract_rust.py", "devui_contract.py", "devui.py"]);
+    println!("cargo:rerun-if-changed={}", path.display());
     if copies.is_dir() {
         println!("cargo:rerun-if-changed={}", copies.display());
     }
+    run("devui_contract_rust.py", &[path.as_os_str(), out_dir().as_os_str()]);
+}
+
+/// The page that goes inside the firmware, from the folder `web`: writes there what the page imports, `casa.js` and its types
+/// `casa.d.ts`, made of the schema in `path`, and packs the folder. Both are generated: keep them out of git. In the program:
+///
+/// ```ignore
+/// static PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bundle/bundle.dvu"));
+/// static MANIFEST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bundle/bundle.manifest.json"));
+/// // devui::Config { bundle: Some((PAGE, MANIFEST)), .. }
+/// ```
+pub fn page(path: impl AsRef<Path>, web: impl AsRef<Path>) {
+    let (path, web) = (path.as_ref(), web.as_ref());
+    changes(&["devui_build.py", "devui_pack.py"]);
+    println!("cargo:rerun-if-changed={}", web.display());
+    run("devui_build.py", &[path.as_os_str(), "--web".as_ref(), web.as_os_str()]);
+    let of = |name| std::env::var_os(name).unwrap_or_default();
+    let (name, version) = (of("CARGO_PKG_NAME"), of("CARGO_PKG_VERSION"));
+    let bundle = out_dir().join("bundle");
+    run("devui_pack.py", &[web.as_os_str(), bundle.as_os_str(), "--product".as_ref(), &name, "--version".as_ref(), &version]);
+}
+
+fn out_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR: o devui_build é para o build.rs"))
+}
+
+fn tools() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tools")
+}
+
+/// Runs again when one of these tools changes.
+fn changes(files: &[&str]) {
+    println!("cargo:rerun-if-env-changed=PYTHON");
+    for f in files {
+        println!("cargo:rerun-if-changed={}", tools().join(f).display());
+    }
+}
+
+/// Runs a tool of the SDK, and stops the compilation if it refuses.
+fn run(tool: &str, args: &[&OsStr]) {
     let Some(python) = python() else {
-        eprintln!("devui-build: não achei o Python 3, que gera o código de {}: instale-o, ou diga onde está na variável PYTHON", path.display());
+        eprintln!("devui-build: não achei o Python 3, que o SDK usa ao compilar: instale-o, ou diga onde está na variável PYTHON");
         exit(1);
     };
     // -B: the SDK's folder may be read only
-    match Command::new(&python).arg("-B").arg(tools.join("devui_contract_rust.py")).arg(path).arg(&out).status() {
+    match Command::new(&python).arg("-B").arg(tools().join(tool)).args(args).status() {
         Ok(s) if s.success() => (),
         Ok(_) => exit(1), // it said why
         Err(e) => {

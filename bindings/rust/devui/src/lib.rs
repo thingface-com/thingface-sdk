@@ -32,6 +32,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 pub mod db;
 mod retire;
+#[allow(unknown_lints, unnecessary_transmutes)] // bindgen's, of its bit fields
 pub mod sys;
 pub mod thing;
 
@@ -212,12 +213,10 @@ pub struct Config {
 }
 
 impl Default for Config {
-    /// The service's development endpoint, gw.thingface.com:443 (the staging chain of the fleet in the field; the dev
-    /// profile), with the roots of the build. A release build (the production roots, TM.8) names
-    /// `sys::DEVUI_RELEASE_HOST`, gw-v1.thingface.com, in `host`: the C refuses any other there. A
-    /// build with CONFIG_DEVUI_ENDPOINT_TEST must name its host and port here: the C macro takes them from the
-    /// menuconfig, this default does not (and with `ca_pem` None the C would pair the service's host with the roots of
-    /// the test endpoint, and the TLS fail).
+    /// The endpoint of the build's trust profile, as `DEVUI_CONFIG_DEFAULT()` in C: `gw-v1.thingface.com:443` in a
+    /// release build, the default of the menuconfig and the only one the C takes there; the host and the port of the
+    /// menuconfig in a development build (CONFIG_DEVUI_TRUST_DEV) and in a test or self-host one
+    /// (CONFIG_DEVUI_ENDPOINT_TEST).
     fn default() -> Self {
         Config {
             bundle: None,
@@ -227,12 +226,24 @@ impl Default for Config {
             options: 0,
             adc_hold: None,
             task_wdt: false,
-            host: c"gw.thingface.com",
-            port: 443,
+            host: HOST,
+            port: PORT as u16,
             ca_pem: None,
         }
     }
 }
+
+#[cfg(devui_trust = "release")]
+use sys::{DEVUI_RELEASE_HOST as HOST_Z, DEVUI_RELEASE_PORT as PORT};
+#[cfg(devui_trust = "dev")]
+use esp_idf_sys::{CONFIG_DEVUI_DEV_HOST as HOST_Z, CONFIG_DEVUI_DEV_PORT as PORT};
+#[cfg(devui_trust = "test")]
+use esp_idf_sys::{CONFIG_DEVUI_ENDPOINT_HOST as HOST_Z, CONFIG_DEVUI_ENDPOINT_PORT as PORT};
+
+const HOST: &CStr = match CStr::from_bytes_with_nul(HOST_Z) {
+    Ok(host) => host,
+    Err(_) => panic!("the endpoint's host has a NUL inside"),
+};
 
 /// Only the product's key, and the rest as it is by default: `casa::begin(c"pk_...")` ([`thing`]).
 impl From<&'static CStr> for Config {

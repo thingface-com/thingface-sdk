@@ -855,20 +855,20 @@ static void send_frame(devui_local_t *l, devui_local_tab_t *t, uint8_t type, uin
 
 static void send_error(devui_local_t *l, devui_local_tab_t *t, uint16_t code, uint32_t id)
 {
-    uint8_t p[8];
+    uint8_t p[3 + 2]; /* the TLV, whole */
     size_t used = 0;
     uint8_t c[2];
     devui_put_u16(c, code);
     (void)devui_tlv_put(p, sizeof p, &used, DEVUI_TLV_ERROR_CODE, c, 2);
-    send_frame(l, t, DEVUI_T_ERROR, 0, id, p, used);
+    send_frame(l, t, DEVUI_T_ERROR, 0, id, p, sizeof p);
 }
 
 static void send_ack(devui_local_t *l, devui_local_tab_t *t, uint32_t id, uint8_t level)
 {
-    uint8_t p[4];
+    uint8_t p[3 + 1];
     size_t used = 0;
     (void)devui_tlv_put(p, sizeof p, &used, DEVUI_TLV_ACK_LEVEL, &level, 1);
-    send_frame(l, t, DEVUI_T_ACK, 0, id, p, used);
+    send_frame(l, t, DEVUI_T_ACK, 0, id, p, sizeof p);
 }
 
 static void send_welcome(devui_local_t *l, devui_local_tab_t *t)
@@ -893,7 +893,10 @@ static void send_welcome(devui_local_t *l, devui_local_tab_t *t)
     (void)devui_tlv_put(p, sizeof p, &used, DEVUI_TLV_MAX_TX_MSG, b4b, 4);
     (void)devui_tlv_put(p, sizeof p, &used, DEVUI_TLV_PING_INTERVAL_S, pi, 2);
     (void)devui_tlv_put(p, sizeof p, &used, DEVUI_TLV_PONG_TIMEOUT_S, po, 2);
-    send_frame(l, t, DEVUI_LOCAL_T_WELCOME, 0, ++t->tx_id, p, used);
+    if (used <= sizeof p) { /* always, 87 B at most; said for the compiler: with _FORTIFY_SOURCE (Ubuntu's gcc at -O2 and above) it
+                             * takes the frames above 160 B of send_frame for a read past p, and -Werror stops there */
+        send_frame(l, t, DEVUI_LOCAL_T_WELCOME, 0, ++t->tx_id, p, used);
+    }
 }
 
 int devui_local_attach(devui_local_t *l, int handle, uint16_t session, const uint8_t login[16])

@@ -579,7 +579,7 @@ def examples_md(root):
     out = [GENERATED.format(src="`examples/*/README.md` e `arduino/examples/`"), "", "# Exemplos", "",
            "Cada exemplo compila no ESP-IDF 5.5.5 (`idf.py`, a partir da pasta dele) ou no Arduino (a biblioteca "
            "`ThingFace`, core 3.3); o do computador, no Linux e no Windows; o das rotas é só a página, e roda no simulador. O que cada um faz, como compilar e o que olhar na placa estão no `README.md` "
-           "dele. O exemplo do [esquema](esquema.md) é a Casa. Os exemplos da F2 (Olá, Formulário e Painel ao vivo) existem nos dois, com a mesma página e as "
+           "dele. O exemplo do [esquema](esquema.md) é a Casa, que existe também em Rust. Os exemplos da F2 (Olá, Formulário e Painel ao vivo) existem nos dois, com a mesma página e as "
            "mesmas mensagens.", "", "| Exemplo | ESP-IDF | Arduino | O que mostra |", "|---|---|---|---|"]
     for _n, title, summary, idf, ard in examples(root):
         idf_cell = f"[`{idf}`](../{idf}/README.md)" if idf else "—"
@@ -837,7 +837,8 @@ def pages(root):
 
 # What else is the example's own, besides its main.c and its web/index.html
 EXTRA_SOURCES = {"examples/casa": ("examples/casa/main/casa.json", "examples/casa/main/web/index.html",
-                                   "examples/casa/main/web/front.js")}
+                                   "examples/casa/main/web/front.js"),
+                 "examples/casa-rust": ("examples/casa-rust/src/main.rs", "examples/casa-rust/build.rs", "examples/casa-rust/casa.json")}
 
 
 def example_sources(root, idf, ard):
@@ -855,7 +856,7 @@ def example_sources(root, idf, ard):
     if ard:
         files.append(f"{ard}/{os.path.basename(ard)}.ino")
     for f in files:
-        lang = {"c": "c", "ino": "cpp", "html": "html", "js": "js", "json": "json"}.get(f.rsplit(".", 1)[-1], "")
+        lang = {"c": "c", "ino": "cpp", "html": "html", "js": "js", "json": "json", "rs": "rust"}.get(f.rsplit(".", 1)[-1], "")
         code = read(os.path.join(root, f)).rstrip("\n")
         parts += [f"### `{f}`", "", f"```{lang}", code, "```", ""]
     return "\n".join(parts)

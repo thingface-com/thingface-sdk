@@ -517,7 +517,12 @@ class Messages(Base):
                     self.assertRegex(text, message)
 
 
-@unittest.skipUnless(SMALL, "no compiler of the ESP8266")
+NO_SMALL = ("no compiler of the ESP8266: the RAM and the flash that the header announces were NOT checked. It is the xtensa-lx106-elf-g++ 10 or newer, "
+            "of PlatformIO (`pio pkg install -g -t platformio/toolchain-xtensa`) or of the Arduino core esp8266 3.1.2, with its folder bin in "
+            "DEVUI_TOOLCHAINS when it is not in ~/.platformio. Then: python tests/test_devui_thing.py Small")
+
+
+@unittest.skipUnless(SMALL, NO_SMALL)
 class Small(Base):
     def symbols(self, s):
         """{symbol: bytes} of a program with this schema, in C++; and, as "", the constants with no name, which `nm` does not
@@ -596,4 +601,13 @@ def up(n):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--esp8266"]:  # a test of its own in the ctest, to be seen there as skipped, and not inside one that passes
+        if SMALL is None:
+            print(NO_SMALL)
+            sys.exit(77)
+        sys.argv[1:] = ["Small"]
+    try:
+        unittest.main()
+    finally:
+        if SMALL is None:
+            print(NO_SMALL, file=sys.stderr)

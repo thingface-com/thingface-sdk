@@ -34,6 +34,7 @@ static void on_event(const devui_event_t *ev, void *ctx)
 static uint32_t dropped(void)
 {
     devui_history_status_t h;
+    memset(&h, 0, sizeof h); /* a CHECK that fails goes on */
     CHECK(j_history(&h) == DEVUI_OK);
     return h.dropped;
 }

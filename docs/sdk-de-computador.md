@@ -135,7 +135,8 @@ tratador de sinal nem do filho de um `fork()`. Não chame o SDK com um mutex que
 outro para sempre.
 
 O `devui_send` copia para uma fila e volta na hora. Com a fila cheia, responde `DEVUI_E_NO_MEM`: espere o
-`DEVUI_EV_TX_READY` e mande de novo.
+`DEVUI_EV_TX_READY` e mande de novo. Mande quando o valor mudar, e não a cada volta do laço: a fila cheia recusa também as
+suas respostas, e a página recebe valores repetidos.
 
 ## O que muda em relação a uma placa
 

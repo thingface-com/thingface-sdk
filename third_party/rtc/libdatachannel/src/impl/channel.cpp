@@ -65,6 +65,7 @@ void Channel::flushPendingMessages() {
 	if (!mOpenTriggered)
 		return;
 
+	std::lock_guard lock(mFlushMutex); // ThingFace: one thread at a time, or two messages change places
 	while (messageCallback) {
 		auto next = receive();
 		if (!next)

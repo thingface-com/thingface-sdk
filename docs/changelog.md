@@ -7,6 +7,34 @@ manda a versão no `HELLO`, e o portal a mostra na saúde do dispositivo. Cada v
 que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só cresce por adições
 ([Compatibilidade](compatibilidade.md)).
 
+## 1.34.0 (30/12/2026), protocolo 1.2
+
+- **Quem usa Rust no ESP-IDF com a 1.33.0 precisa atualizar.** Com a configuração padrão, a placa não conectava: o build de release, que é o normal,
+  recusava o `casa::begin(c"pk_...")` e o `devui::start` com `NotSupported`. Agora o `Config::default()` leva ao endereço certo, como em C. O defeito
+  também está nas versões anteriores. Quem já escrevia o `host` no programa não era afetado.
+  - **Confira o seu `build.rs`:** a linha `embuild::espidf::sysenv::output();` faltava no guia, e sem ela a compilação falha no fim. Ela pede o
+    `embuild` em `[build-dependencies]` ([o guia corrigido](../bindings/rust/README.md)).
+  - **Um exemplo pronto para gravar:** a [Casa em Rust](../examples/casa-rust/README.md), com a página. Compila para o ESP32, o ESP32-S3, o C3, o C6 e o P4; foi provado
+    numa placa com ESP32-S3.
+  - **A página também sai da compilação:** `devui_build::page("casa.json", "web")`, no `build.rs`, gera o `casa.js` e empacota a página para o firmware.
+  - **Quando o C do SDK fica fora do build,** a compilação para e diz o que conferir.
+  - **Para usar o `thing` em outra thread,** dê a ela 8 KB de pilha: os 3 KB de fábrica do ESP-IDF não bastam.
+- **Um programa que manda sem parar não atrasa mais os pedidos.** Com um `devui_send` a cada volta do laço, a placa demorava a ler o que vinha da
+  página: num ESP32-S3, um pedido chegou a esperar 5,6 s. Agora, com as mesmas mensagens, espera até 0,1 s. Vale para a família ESP32, no ESP-IDF, no Arduino e
+  em Rust, e para o computador. A ordem das mensagens é a mesma, e nada muda no seu código.
+- **As senhas não ficam mais na memória do SDK.** Quando uma action do [esquema](esquema.md) recebe uma senha, o SDK já apagava a mensagem depois do uso, mas podiam
+  sobrar cópias na memória da conexão e em mensagens descartadas. Agora elas também são apagadas: no ESP8266, na família ESP32 e no computador, com
+  o OpenSSL 3, que é o dos pacotes prontos. A cópia que o seu programa guardar continua por conta dele.
+- **ESP8266: a conta de RAM do [esquema](esquema.md) mostrava 48 B a menos,** no `casa.h` e no `schema gen`. Agora mostra o valor certo; o uso real não mudou.
+- **Canal direto, no Linux: uma mensagem grande não chega mais embaralhada.** Em casos raros, com a máquina atrasada, a página mandava mais de cerca de 16 KB logo na abertura e o programa recebia a mensagem
+  com o tamanho certo e o conteúdo trocado, sem erro. Duas mensagens pequenas seguidas também podiam trocar de ordem. Vale para programas em C, C++ e Rust que usam o canal direto, desde a primeira versão com ele. As
+  placas e o Windows não eram afetados.
+- **SDK de computador:** compilar o repositório em Release com o gcc do Ubuntu não para mais num aviso falso do compilador.
+
+### Documentação
+
+- **Mande quando o valor mudar,** e não a cada volta do laço: o conselho está nos guias do [Arduino](arduino.md) e do [computador](sdk-de-computador.md), com o motivo.
+
 ## 1.33.0 (30/12/2026), protocolo 1.2
 
 - **O esquema: você descreve a placa num arquivo, e o SDK cuida das mensagens.** Um arquivo pequeno diz o que a sua placa tem (a temperatura, a luz

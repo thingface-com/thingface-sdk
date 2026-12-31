@@ -5,7 +5,7 @@
  *   pedido de action: até 23 B (ordenar)
  *   resposta de action: até 604 B (ler)
  *   action para o front: até 310 B (avisar)
- *   RAM no ESP8266: até 3.460 B (motor 400, fila dos pedidos 1.096, variáveis 604, funções 16, tela 1.172, esquema 140, actions 32)
+ *   RAM no ESP8266: até 3.508 B (motor 448, fila dos pedidos 1.096, variáveis 604, funções 16, tela 1.172, esquema 140, actions 32)
  *   memória livre que uma função usa enquanto roda: até 620 B, por não caber na pilha
  *   flash: 560 B de tabelas, além do código do SDK
  */

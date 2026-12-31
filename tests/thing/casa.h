@@ -9,7 +9,7 @@
  *   pedido de action: até 8 B (portao.abrir)
  *   resposta de action: até 2 B (portao.abrir)
  *   action para o front: até 8 B (portao.abrir)
- *   RAM no ESP8266: até 1.364 B (motor 400, histórico 512, fila dos pedidos 256, variáveis 20, funções 12, tela 12, esquema 136, actions 16)
+ *   RAM no ESP8266: até 1.412 B (motor 448, histórico 512, fila dos pedidos 256, variáveis 20, funções 12, tela 12, esquema 136, actions 16)
  *   flash: 248 B de tabelas, além do código do SDK
  */
 #ifndef CASA_H
