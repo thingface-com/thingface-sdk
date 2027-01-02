@@ -17,7 +17,7 @@ acabou de acontecer, use o aviso. Deixe o alerta para o que faz alguém levantar
 
 **Funciona no aplicativo para Android.** No navegador, a sua interface abre do mesmo jeito, sem esses recursos.
 
-> **Ainda não está no aplicativo da Google Play (31/12/2026).** Você já pode declarar os recursos, escrever o código e testar no simulador. Nos celulares, eles passam a funcionar quando sair a versão do aplicativo com os recursos: até lá, a placa manda e nada chega.
+> **A partir da versão 0.1.18 do aplicativo,** na Google Play desde 1º/01/2027. Num celular com uma versão anterior, a placa manda e nada chega: é preciso atualizar o aplicativo.
 
 ## Três permissões, e as três precisam existir
 

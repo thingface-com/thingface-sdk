@@ -30,7 +30,7 @@ que fala; a API v1 está congelada desde 16/10/2026, e daqui em diante ela só c
 - **A placa usa os recursos do celular:** manda avisos e alertas, e programa alarmes que tocam mesmo com ela desligada. Vale para o ESP32, o ESP8266, o computador e
   Rust. O produto precisa declarar o recurso, e a pessoa precisa permitir no aplicativo. Enquanto a nuvem não tiver os recursos, `devui_notify`
   responde `ESP_ERR_NOT_SUPPORTED`, e a lista de alarmes volta com `DEVUI_DB_INVALID`. O guia é [Recursos do celular](recursos-do-celular.md).
-  Eles ainda não estão no aplicativo da Google Play: chegam aos celulares numa próxima versão dele.
+  Nos celulares, funcionam no aplicativo da Google Play a partir da versão 0.1.18, de 1º/01/2027.
   - **`devui_notify(texto, tipo, nível, rota)`** manda um aviso (`DEVUI_NOTICE`) ou um alerta (`DEVUI_ALERT`), mesmo sem ninguém com a
     interface aberta. Vai no máximo uma vez, e nada fica guardado para depois. Acima do limite da nuvem, responde `DEVUI_ERR_OVER_QUOTA`
     até a espera acabar; o alerta não espera pelo limite dos avisos. No modo cofre, só o tipo e o nível saem da placa.

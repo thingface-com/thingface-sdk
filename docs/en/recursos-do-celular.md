@@ -19,7 +19,7 @@ has just happened, use the notice. Keep the alert for what gets somebody out of 
 
 **It works in the app for Android.** In the browser, your interface opens just the same, without these features.
 
-> **Not in the Google Play app yet (31 December 2026).** You can already declare the features, write the code and test it in the simulator. On phones, they start to work when the version of the app with these features comes out: until then, the board sends and nothing arrives.
+> **From version 0.1.18 of the app on,** on Google Play since 1 January 2027. On a phone with an earlier version, the board sends and nothing arrives: the app has to be updated.
 
 ## Three permissions, and all three must be there
 

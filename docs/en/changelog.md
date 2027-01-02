@@ -32,7 +32,7 @@ the `devui.1` protocol it speaks; the v1 API is frozen since 16/10/2026, and fro
 - **The board uses the phone's features:** it sends notices and alerts, and sets alarms that ring even with the board off. This is for the ESP32, the ESP8266, the
   computer and Rust. The product has to declare the feature, and the person has to allow it in the app. While the cloud does not have these features,
   `devui_notify` answers `ESP_ERR_NOT_SUPPORTED`, and the list of alarms comes back with `DEVUI_DB_INVALID`. The guide is [Phone features](recursos-do-celular.md).
-  They are not in the Google Play app yet: they get to the phones in a coming version of it.
+  On phones, they work in the Google Play app from version 0.1.18 on, of 1 January 2027.
   - **`devui_notify(text, kind, level, route)`** sends a notice (`DEVUI_NOTICE`) or an alert (`DEVUI_ALERT`), even with nobody with the UI
     open. It goes at most once, and nothing is kept for later. Above the cloud's limit, it answers `DEVUI_ERR_OVER_QUOTA` until the wait
     ends; an alert does not wait for the notices' limit. In the vault mode, only the kind and the level leave the board.
